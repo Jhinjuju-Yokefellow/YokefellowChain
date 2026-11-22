@@ -1,0 +1,27 @@
+# Credentials, secrets, private validator material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.key.json
+*mnemonic*
+*priv_validator_key.json
+*node_key.json
+
+# Local chain state, vendored upstream and disposable testing
+.sandbox/
+.local/
+.data/
+.cache/
+.terraform/
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+
+# Go/build outputs
+bin/
+build/
+dist/
+coverage.out

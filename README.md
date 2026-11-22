@@ -23,27 +23,27 @@ An isolated feasibility project for an **independent, EVM-compatible Yokefellow 
 
 | Source | Pinned reference |
 |---|---|
-| YokefellowNetwork \`main\` | \`8f5533fa00248f3632fc4237b738c4ea5c81af42\` |
-| YokefellowV2 \`main\` | \`b45c56fdecf13f95d8a024a4c9c425fae7c1a31c\` |
-| Upstream \`cosmos/evm\` | \`b700a9e3c674efde774304da7528bc75c6652582\` |
+| YokefellowNetwork `main` | `8f5533fa00248f3632fc4237b738c4ea5c81af42` |
+| YokefellowV2 `main` | `b45c56fdecf13f95d8a024a4c9c425fae7c1a31c` |
+| Upstream `cosmos/evm` | `b700a9e3c674efde774304da7528bc75c6652582` |
 
 The upstream pin is a reproducibility reference, **not** a security endorsement or version selection for production.
 
 ## Repository map
 
-- [\`docs/architecture.md\`](docs/architecture.md) — boundaries and design rules
-- [\`docs/evaluation.md\`](docs/evaluation.md) — staged proof-of-concept with pass/fail criteria
-- [\`docs/decisions.md\`](docs/decisions.md) — unresolved design choices
-- [\`scripts/bootstrap-upstream.sh\`](scripts/bootstrap-upstream.sh) — download pinned upstream Cosmos EVM sources into ignored local sandbox
-- [\`scripts/check-prerequisites.ps1\`](scripts/check-prerequisites.ps1) — non-destructive Windows development-environment checks
-- [\`chain/README.md\`](chain/README.md) — where a Yokefellow-specific chain implementation will live **after** the baseline boots
+- [`docs/architecture.md`](docs/architecture.md) — boundaries and design rules
+- [`docs/evaluation.md`](docs/evaluation.md) — staged proof-of-concept with pass/fail criteria
+- [`docs/decisions.md`](docs/decisions.md) — unresolved design choices
+- [`scripts/bootstrap-upstream.sh`](scripts/bootstrap-upstream.sh) — download pinned upstream Cosmos EVM sources into ignored local sandbox
+- [`scripts/check-prerequisites.ps1`](scripts/check-prerequisites.ps1) — non-destructive Windows development-environment checks
+- [`chain/README.md`](chain/README.md) — where a Yokefellow-specific chain implementation will live **after** the baseline boots
 
 ## First local action
 
-Run \`scripts/check-prerequisites.ps1\` from PowerShell. Then from WSL or Linux run \`bash scripts/bootstrap-upstream.sh\`. This **downloads only** the pinned Cosmos EVM sources; it does not run a chain or modify any existing Yokefellow database.
+Run `scripts/check-prerequisites.ps1` from PowerShell. Then from WSL or Linux run `bash scripts/bootstrap-upstream.sh`. This **downloads only** the pinned Cosmos EVM sources; it does not run a chain or modify any existing Yokefellow database.
 
-After verifying the upstream example runs unchanged, fork its **chain application** into \`chain/\` and introduce native test YES in a reviewable commit. We do not rename a display token and claim that native gas, staking, billing, and reward semantics are implemented.
+After verifying the upstream example runs unchanged, fork its **chain application** into `chain/` and introduce native test YES in a reviewable commit. We do not rename a display token and claim that native gas, staking, billing, and reward semantics are implemented.
 
 ## Separation rule
 
-All endpoints, chain IDs, keys, genesis files, databases, and deployments created here must be independent from YokefellowNetwork, YokefellowV2, Base Sepolia, Base mainnet, and the current disposable Anvil environment. No real private keys, genesis validator keys, or \`.env\` values belong in Git.
+All endpoints, chain IDs, keys, genesis files, databases, and deployments created here must be independent from YokefellowNetwork, YokefellowV2, Base Sepolia, Base mainnet, and the current disposable Anvil environment. No real private keys, genesis validator keys, or `.env` values belong in Git.
