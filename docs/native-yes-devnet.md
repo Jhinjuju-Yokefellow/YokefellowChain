@@ -22,6 +22,8 @@ These amounts are **disposable fixtures**, not a founder/community allocation, Y
 
 Requires Python 3.11+, Go/gofmt, git and the pinned upstream checkout at ~/cosmos-evm.
 
+For a **fresh** worktree:
+
 ~~~bash
 git switch work/chain-devnet-foundation
 git pull --ff-only
@@ -33,6 +35,26 @@ cd ../..
 python3 scripts/native_yes_devnet.py genesis
 python3 scripts/native_yes_devnet.py verify
 ~~~
+
+### Recovery from a partial fork
+
+If the initial fork failed while patching the pinned testnet source, the new worktree may be partly modified, and any previously generated genesis may have been built with the **incomplete** patch. Do not use that genesis for testing. Keep it for inspection; do not overwrite or delete it. After pulling the correction, run:
+
+~~~bash
+git switch work/chain-devnet-foundation
+git pull --ff-only
+python3 -m unittest discover -s scripts -p 'test_native_yes_devnet.py' -v
+python3 scripts/native_yes_devnet.py fork --resume --upstream "$HOME/cosmos-evm"
+cd .sandbox/yokefellow-evm
+make build
+cd ../..
+python3 scripts/native_yes_devnet.py genesis --output .sandbox/native-yes-genesis-v2
+python3 scripts/native_yes_devnet.py verify --output .sandbox/native-yes-genesis-v2
+~~~
+
+For that recovered network, start each node using `--home "$PWD/.sandbox/native-yes-genesis-v2/node$i/evmd"` and otherwise use the commands below.
+
+The resume command checks that the existing target is the correct isolated pinned Git worktree. It does not recreate the worktree or modify the upstream checkout. Generation refuses to overwrite an existing output path.
 
 Forking checks exact upstream SHA b700a9e3c674efde774304da7528bc75c6652582 and creates an isolated Git worktree. The overlay changes the example-chain Bech32 prefix, EVM ID, native staking/gas denomination, local allocations, and ports. It sets the staking bond denom **before signing/collecting validator genesis transactions**.
 
