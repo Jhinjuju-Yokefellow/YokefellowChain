@@ -281,14 +281,16 @@ def configure_ports(out: Path):
                 in_p2p = line.strip() == "[p2p]"
             if not in_p2p:
                 continue
-            match = re.match(r'^(\s*)(laddr|persistent_peers)(\s*=\s*)"([^"]*)"(.*)$', line)
+            newline = "\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
+            body = line[:-len(newline)] if newline else line
+            match = re.match(r'^(\s*)(laddr|persistent_peers)(\s*=\s*)"([^"]*)"(.*)$', body)
             if match:
                 prefix, key, equal, old_value, tail = match.groups()
                 if key in changed:
                     raise ValueError(f"Duplicate [p2p] {key} on node {i}")
                 if old_value != p2p[key]:
                     raise ValueError(f"Unrecognized P2P setting on node {i}")
-                lines[j] = f'{prefix}{key}{equal}"{new_values[key]}"{tail}'
+                lines[j] = f'{prefix}{key}{equal}"{new_values[key]}"{tail}{newline}'
                 changed.add(key)
         if changed != set(new_values):
             raise ValueError(f"Missing P2P keys on node {i}: {set(new_values) - changed}")
