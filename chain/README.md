@@ -43,10 +43,11 @@ the normal onchain validator registration path. See
 [validator onboarding and rotation](../docs/validator-rotation.md), plus
 [scripts/validator_rotation.py](../scripts/validator_rotation.py).
 
-**The current test validator voting powers are unequal:** the 1 YES stake
-delegated to original validator 1 dominates the small genesis self-bonds.
-Do not interpret four or five node count as equal-voting-power fault tolerance,
-and do not stop the dominant validator as part of the first rotation.
+**Validator voting powers are not necessarily equal:** the genesis self-bond
+is 100 YES for each original validator; the later 1 YES delegation to validator
+1 increases its stake slightly. Real voting power must be checked onchain
+before rotation, since future delegations can change it. Node count alone is
+not a fault-tolerance proof.
 
 ## Completed native YES foundation criteria
 
