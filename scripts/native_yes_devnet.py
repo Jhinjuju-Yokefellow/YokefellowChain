@@ -18,6 +18,9 @@ NODES = 4
 NATIVE_ERC20 = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 # Strictly disposable 1,000 YES per locally-generated validator account. No public issuance.
 TEST_ACCOUNT_AYES = 1000 * 10**18
+RPC_PORT_START = 36657
+P2P_PORT_START = 37656
+LEGACY_P2P_PORT_START = 36656
 
 
 def run(*args):
@@ -132,7 +135,7 @@ def fork(upstream: Path, target: Path, resume: bool = False):
         ("evmJSONRPCWS       = 8546", "evmJSONRPCWS       = 28546"),
         ("evmJSONRPCMetrics  = 6065", "evmJSONRPCMetrics  = 16065"),
         ("evmGethMetricsPort = 8100", "evmGethMetricsPort = 18100"),
-        ("p2pPortStart = 16656", "p2pPortStart = 36656"),
+        ("p2pPortStart = 16656", "p2pPortStart = 37656"),
     ):
         patch(testnet, old, new)
     run("gofmt", "-w", str(bech), str(root), str(testnet))
@@ -223,6 +226,85 @@ def configure_mempool(out: Path):
     print("All four isolated validator mempools configured for Cosmos EVM")
 
 
+def configure_ports(out: Path):
+    """Use distinct local P2P and RPC ranges, preserving validator IDs and genesis.
+
+    Changes only the [p2p] laddr and persistent_peers keys in config.toml.
+    Accepts either the original overlapping 36656-36659 ports or the corrected
+    37656-37659 ports. Checks all four configurations before changing any.
+    """
+    verify(out, check_toml=False)
+    planned = []
+    for i in range(NODES):
+        path = out / f"node{i}/evmd/config/config.toml"
+        source = path.read_text()
+        parsed = tomllib.loads(source)
+        rpc = parsed.get("rpc", {}).get("laddr", "")
+        if not rpc.endswith(f":{RPC_PORT_START + i}"):
+            raise ValueError(f"Unexpected CometBFT RPC listener for node {i}: {rpc!r}")
+
+        p2p = parsed.get("p2p", {})
+        if not p2p.get("laddr") or not p2p.get("persistent_peers"):
+            raise ValueError(f"Missing P2P listener or persistent peers on node {i}")
+
+        def move_port(value: str) -> str:
+            host, sep, port_text = value.rpartition(":")
+            if not sep or not port_text.isdecimal():
+                raise ValueError(f"Invalid local P2P address for node {i}: {value!r}")
+            port = int(port_text)
+            if LEGACY_P2P_PORT_START <= port < LEGACY_P2P_PORT_START + NODES:
+                port = P2P_PORT_START + (port - LEGACY_P2P_PORT_START)
+            elif not P2P_PORT_START <= port < P2P_PORT_START + NODES:
+                raise ValueError(f"Unrecognized local P2P port for node {i}: {port}")
+            return f"{host}:{port}"
+
+        expected_laddr = f"tcp://0.0.0.0:{P2P_PORT_START + i}"
+        if move_port(p2p["laddr"]) != expected_laddr:
+            raise ValueError(f"Unexpected node {i} P2P listen address")
+        peers = p2p["persistent_peers"].split(",")
+        if len(peers) != NODES - 1:
+            raise ValueError(f"Unexpected persistent peer count on node {i}")
+        updated_peers = [move_port(peer) for peer in peers]
+        peer_ports = [int(peer.rpartition(":")[2]) for peer in updated_peers]
+        if sorted(peer_ports) != [P2P_PORT_START + j for j in range(NODES) if j != i]:
+            raise ValueError(f"Unexpected peer topology on node {i}")
+
+        new_values = {
+            "laddr": expected_laddr,
+            "persistent_peers": ",".join(updated_peers),
+        }
+        changed = set()
+        in_p2p = False
+        lines = source.splitlines(keepends=True)
+        for j, line in enumerate(lines):
+            if re.match(r"^\s*\[[^\]]+\]", line):
+                in_p2p = line.strip() == "[p2p]"
+            if not in_p2p:
+                continue
+            match = re.match(r'^(\s*)(laddr|persistent_peers)(\s*=\s*)"([^"]*)"(.*)$', line)
+            if match:
+                prefix, key, equal, old_value, tail = match.groups()
+                if key in changed:
+                    raise ValueError(f"Duplicate [p2p] {key} on node {i}")
+                if old_value != p2p[key]:
+                    raise ValueError(f"Unrecognized P2P setting on node {i}")
+                lines[j] = f'{prefix}{key}{equal}"{new_values[key]}"{tail}'
+                changed.add(key)
+        if changed != set(new_values):
+            raise ValueError(f"Missing P2P keys on node {i}: {set(new_values) - changed}")
+        revised = "".join(lines)
+        parsed_revised = tomllib.loads(revised)
+        if any(parsed_revised["p2p"][k] != val for k, val in new_values.items()):
+            raise ValueError(f"Invalid postpatch P2P settings on node {i}")
+        if parsed_revised["rpc"] != parsed["rpc"]:
+            raise ValueError(f"RPC configuration changed unexpectedly on node {i}")
+        planned.append((path, revised))
+    for path, revised in planned:
+        if path.read_text() != revised:
+            path.write_text(revised)
+    print("All four isolated validator P2P ports set to 37656-37659; RPC ports unchanged")
+
+
 def genesis_paths(out: Path):
     return [out / f"node{i}" / "evmd" / "config" / "genesis.json" for i in range(NODES)]
 
@@ -282,6 +364,15 @@ def verify(out: Path, check_toml=True) -> dict:
             comet = tomllib.loads((out / f"node{i}/evmd/config/config.toml").read_text())
             if comet.get("mempool", {}).get("type") != "app":
                 raise ValueError(f"Node {i} requires CometBFT mempool.type = app")
+            if not comet.get("rpc", {}).get("laddr", "").endswith(f":{RPC_PORT_START + i}"):
+                raise ValueError(f"Node {i} has unexpected CometBFT RPC port")
+            if not comet.get("p2p", {}).get("laddr", "").endswith(f":{P2P_PORT_START + i}"):
+                raise ValueError(f"Node {i} P2P port conflicts with RPC range")
+            peers = comet.get("p2p", {}).get("persistent_peers", "").split(",")
+            if sorted(int(peer.rpartition(":")[2]) for peer in peers) != [
+                P2P_PORT_START + j for j in range(NODES) if j != i
+            ]:
+                raise ValueError(f"Node {i} has incorrect P2P peer addresses")
     return {
         "passed": True, "cosmos_chain_id": CHAIN_ID, "evm_chain_id": EVM_ID,
         "native_denom": DENOM, "genesis_sha256": hashlib.sha256(bytes_list[0]).hexdigest(),
@@ -306,6 +397,7 @@ def generate(binary: Path, out: Path):
     for p in genesis_paths(out):
         p.write_text(json.dumps(updated, sort_keys=True, indent=2) + "\n")
     configure_mempool(out)
+    configure_ports(out)
     result = verify(out)
     for i in range(NODES):
         run(str(binary), "genesis", "validate-genesis", "--home", str(out / f"node{i}/evmd"))
@@ -327,6 +419,8 @@ def main():
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
     p = cmd.add_parser("configure-mempool", help="Fix existing verified native YES validator configurations")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    p = cmd.add_parser("configure-ports", help="Safely fix isolated four-node P2P/RPC port conflicts")
+    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
     args = parser.parse_args()
     try:
         if args.command == "fork":
@@ -335,6 +429,9 @@ def main():
             generate(args.binary.resolve(), args.output.resolve())
         elif args.command == "configure-mempool":
             configure_mempool(args.output.resolve())
+            print(json.dumps(verify(args.output.resolve(), check_toml=False), indent=2))
+        elif args.command == "configure-ports":
+            configure_ports(args.output.resolve())
             print(json.dumps(verify(args.output.resolve()), indent=2))
         else:
             print(json.dumps(verify(args.output.resolve()), indent=2))
