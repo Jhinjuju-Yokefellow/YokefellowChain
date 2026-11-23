@@ -33,7 +33,7 @@ def replace_once(path: Path, old: str, new: str, count: int = 1, resume: bool = 
         return
     if resume and found == 0 and ((new and source.count(new) == count) or not new):
         return
-    raise ValueError(f"Path does not match pinned source or an already-applied patch: {path}; expected {count} matches, found {found}: {old!r}")
+    raise ValueError(f"Pinned source drift: {path} does not match pinned source or an already-applied patch; expected {count} matches, found {found}: {old!r}")
 
 
 def fork(upstream: Path, target: Path, resume: bool = False):
