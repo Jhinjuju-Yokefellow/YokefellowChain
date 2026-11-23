@@ -71,7 +71,7 @@ class FifthNodeTests(unittest.TestCase):
         }
 
     def test_bond_is_taken_from_real_genesis_not_new_issuance(self):
-        self.assertEqual(rotation.test_bond_ayes(self.genesis), 100000000)
+        self.assertEqual(rotation.test_bond_ayes(self.genesis), rotation.MAXIMUM_INITIAL_BOND_AYES)
         self.genesis["app_state"]["genutil"]["gen_txs"][2]["body"]["messages"][0]["value"]["amount"] = "999"
         with self.assertRaisesRegex(ValueError, "differing"):
             rotation.test_bond_ayes(self.genesis)
@@ -81,7 +81,7 @@ class FifthNodeTests(unittest.TestCase):
             tx["body"]["messages"][0]["value"]["amount"] = str(
                 rotation.MAXIMUM_INITIAL_BOND_AYES + 1
             )
-        with self.assertRaisesRegex(ValueError, "safe test bounds"):
+        with self.assertRaisesRegex(ValueError, "outside the approved"):
             rotation.test_bond_ayes(self.genesis)
 
     def test_wrong_live_genesis_pin_is_rejected(self):
