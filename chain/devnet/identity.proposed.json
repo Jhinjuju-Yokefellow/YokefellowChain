@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "status": "PROPOSED_LOCAL_DEVNET_ONLY_NOT_APPLIED",
+  "cosmos_chain_id": "yokefellow-dev-1",
+  "evm_chain_id": 84532026,
+  "bech32_prefix": "yoke",
+  "native_asset": {
+    "symbol": "YES",
+    "base_denom": "ayes",
+    "display_denom": "YES",
+    "decimals": 18
+  },
+  "distribution": "UNSET_REQUIRES_APPROVED_ALLOCATION_AND_EMISSION_SPEC",
+  "gas_fee_denom": "ayes",
+  "consensus": "UPSTREAM_COMETBFT_UNMODIFIED",
+  "validator_rotation": "NOT_IMPLEMENTED",
+  "warning": "Specification only. No chain binary/genesis/SDK modules have yet been changed to enforce these values."
+}
