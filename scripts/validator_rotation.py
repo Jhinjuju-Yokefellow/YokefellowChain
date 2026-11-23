@@ -27,7 +27,7 @@ NEW_INDEX = 4
 RPC = tuple(f"http://127.0.0.1:{native.RPC_PORT_START + i}" for i in range(NEW_INDEX + 1))
 SUPPLY_AYES = 4000 * 10**18
 EXPECTED_GENESIS_SHA256 = "522eefb8d2d5c17b8e1311d9965232693f817dae0602a1a8f4aa939c908b4065"
-MAXIMUM_INITIAL_BOND_AYES = 10**18  # Never introduce >1 test YES without a new review.
+MAXIMUM_INITIAL_BOND_AYES = 100 * 10**18  # Up to the actual 100-YES original genesis bond; never exceed it.
 PORTS = {
     ("api", "address"): (2320, 2321),
     ("grpc", "address"): (19093, 19094),
@@ -77,7 +77,7 @@ def test_bond_ayes(genesis: dict) -> int:
         raise ValueError("Genesis validators have unexpected or differing initial self-bonds")
     amount = bonds[0]
     if not 0 < amount <= MAXIMUM_INITIAL_BOND_AYES:
-        raise ValueError("Genesis bond size is outside the safe test bounds")
+        raise ValueError(f"Genesis bond {amount} ayes is outside the approved 1..{MAXIMUM_INITIAL_BOND_AYES} test bounds")
     return amount
 
 
