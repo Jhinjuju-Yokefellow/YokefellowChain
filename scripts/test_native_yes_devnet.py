@@ -43,7 +43,10 @@ class NativeYESDevnetTests(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(genesis, sort_keys=True))
             (path.parent / "app.toml").write_text(
-                '[evm]\nevm-chain-id = 84532026\nminimum-gas-prices = "0.000006ayes"\n'
+                'minimum-gas-prices = "0.000006ayes"\n[evm]\nevm-chain-id = 84532026\n'
+            )
+            (path.parent / "config.toml").write_text(
+                '[mempool]\ntype = "flood"\nsize = 5000\n[p2p]\ntype = "flood"\n'
             )
 
     def test_native_yes_consistency(self):
@@ -131,6 +134,28 @@ class NativeYESDevnetTests(unittest.TestCase):
         f.write_text("unknown source")
         with self.assertRaisesRegex(ValueError, "pinned source"):
             app.replace_once(f, "old source", "new source", resume=True)
+
+    def test_comet_mempool_mode_repair_and_reverification(self):
+        self.write(app.customize(sample()))
+        with self.assertRaisesRegex(ValueError, "mempool.type = app"):
+            app.verify(self.out)
+        app.configure_mempool(self.out)
+        self.assertTrue(app.verify(self.out)["passed"])
+        for i in range(app.NODES):
+            config = (self.out / f"node{i}/evmd/config/config.toml").read_text()
+            self.assertIn('[mempool]\ntype = "app"', config)
+            self.assertIn('[p2p]\ntype = "flood"', config)
+        app.configure_mempool(self.out)  # Idempotent, no reset.
+        self.assertTrue(app.verify(self.out)["passed"])
+
+    def test_comet_mempool_invalid_node_does_not_partially_write(self):
+        self.write(app.customize(sample()))
+        last = self.out / "node3/evmd/config/config.toml"
+        last.write_text(last.read_text().replace('type = "flood"', 'type = "bogus"', 1))
+        with self.assertRaisesRegex(ValueError, "Unknown CometBFT"):
+            app.configure_mempool(self.out)
+        first = (self.out / "node0/evmd/config/config.toml").read_text()
+        self.assertIn('[mempool]\ntype = "flood"', first)
 
     def test_source_drift_rejected(self):
         f = self.out / "go.go"
