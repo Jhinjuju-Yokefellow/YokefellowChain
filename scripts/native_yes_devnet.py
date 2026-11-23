@@ -4,6 +4,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import tomllib
@@ -187,6 +188,41 @@ def customize(genesis: dict) -> dict:
     return g
 
 
+def configure_mempool(out: Path):
+    """Repair only the isolated validator CometBFT mempool configurations."""
+    verify(out, check_toml=False)
+    planned = []
+    for i in range(NODES):
+        path = out / f"node{i}/evmd/config/config.toml"
+        source = path.read_text()
+        current = tomllib.loads(source).get("mempool", {}).get("type")
+        if current not in ("app", "flood"):
+            raise ValueError(f"Unknown CometBFT mempool.type for node {i}: {current!r}")
+        if current == "app":
+            planned.append((path, source))
+            continue
+        lines = source.splitlines(keepends=True)
+        in_mempool = False
+        changes = 0
+        for j, line in enumerate(lines):
+            if re.match(r"^\s*\[[^\]]+\]", line):
+                in_mempool = line.strip() == "[mempool]"
+            if in_mempool and re.match(r'^\s*type\s*=\s*"flood"\s*(?:#.*)?$', line):
+                lines[j] = line.replace('"flood"', '"app"', 1)
+                changes += 1
+        if changes != 1:
+            raise ValueError(f"Expected exactly one flood setting in node {i} [mempool]; got {changes}")
+        revised = "".join(lines)
+        if tomllib.loads(revised)["mempool"]["type"] != "app":
+            raise ValueError(f"Invalid repaired CometBFT config for node {i}")
+        planned.append((path, revised))
+    # Do not write any file until all four pass validation.
+    for path, revised in planned:
+        if path.read_text() != revised:
+            path.write_text(revised)
+    print("All four isolated validator mempools configured for Cosmos EVM")
+
+
 def genesis_paths(out: Path):
     return [out / f"node{i}" / "evmd" / "config" / "genesis.json" for i in range(NODES)]
 
@@ -243,6 +279,9 @@ def verify(out: Path, check_toml=True) -> dict:
                 raise ValueError(f"Node {i} does not configure EVM chain ID {EVM_ID}")
             if DENOM not in app.get("minimum-gas-prices", ""):
                 raise ValueError(f"Node {i} gas pricing is not in ayes")
+            comet = tomllib.loads((out / f"node{i}/evmd/config/config.toml").read_text())
+            if comet.get("mempool", {}).get("type") != "app":
+                raise ValueError(f"Node {i} requires CometBFT mempool.type = app")
     return {
         "passed": True, "cosmos_chain_id": CHAIN_ID, "evm_chain_id": EVM_ID,
         "native_denom": DENOM, "genesis_sha256": hashlib.sha256(bytes_list[0]).hexdigest(),
@@ -266,6 +305,7 @@ def generate(binary: Path, out: Path):
     updated = customize(originals[0])
     for p in genesis_paths(out):
         p.write_text(json.dumps(updated, sort_keys=True, indent=2) + "\n")
+    configure_mempool(out)
     result = verify(out)
     for i in range(NODES):
         run(str(binary), "genesis", "validate-genesis", "--home", str(out / f"node{i}/evmd"))
@@ -285,12 +325,17 @@ def main():
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
     p = cmd.add_parser("verify")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    p = cmd.add_parser("configure-mempool", help="Fix existing verified native YES validator configurations")
+    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
     args = parser.parse_args()
     try:
         if args.command == "fork":
             fork(args.upstream.resolve(), args.target.resolve(), resume=args.resume)
         elif args.command == "genesis":
             generate(args.binary.resolve(), args.output.resolve())
+        elif args.command == "configure-mempool":
+            configure_mempool(args.output.resolve())
+            print(json.dumps(verify(args.output.resolve()), indent=2))
         else:
             print(json.dumps(verify(args.output.resolve()), indent=2))
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
