@@ -100,6 +100,38 @@ class NativeYESDevnetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Validator genesis"):
             app.verify(self.out, check_toml=False)
 
+    def test_nullable_governance_deposit_params(self):
+        g = app.customize(sample())
+        g["app_state"]["gov"]["deposit_params"] = None
+        self.write(g)
+        self.assertTrue(app.verify(self.out, check_toml=False)["passed"])
+
+    def test_resume_patches_when_replacement_is_substring(self):
+        f = self.out / "go.go"
+        f.write_text("sdk.NewCoin(TEST_DENOM, accTokens),\n\t\tsdk.NewCoin(sdk.DefaultBondDenom, accStakingTokens),")
+        app.replace_once(
+            f,
+            "sdk.NewCoin(TEST_DENOM, accTokens),\n\t\tsdk.NewCoin(sdk.DefaultBondDenom, accStakingTokens),",
+            "sdk.NewCoin(TEST_DENOM, accTokens),",
+            resume=True,
+        )
+        self.assertEqual(f.read_text(), "sdk.NewCoin(TEST_DENOM, accTokens),")
+
+    def test_resume_accepts_exact_already_applied_value(self):
+        f = self.out / "go.go"
+        f.write_text("evm.EVMChainID = 84532026")
+        app.replace_once(
+            f, "evm.EVMChainID = evmtypes.DefaultEVMChainID",
+            "evm.EVMChainID = 84532026", resume=True,
+        )
+        self.assertEqual(f.read_text(), "evm.EVMChainID = 84532026")
+
+    def test_resume_rejects_unrecognized_source(self):
+        f = self.out / "go.go"
+        f.write_text("unknown source")
+        with self.assertRaisesRegex(ValueError, "pinned source"):
+            app.replace_once(f, "old source", "new source", resume=True)
+
     def test_source_drift_rejected(self):
         f = self.out / "go.go"
         f.write_text("expected once")
