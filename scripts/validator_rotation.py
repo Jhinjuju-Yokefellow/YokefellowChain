@@ -26,6 +26,7 @@ DEFAULT_BINARY = ROOT / ".sandbox/yokefellow-evm/build/evmd"
 NEW_INDEX = 4
 RPC = tuple(f"http://127.0.0.1:{native.RPC_PORT_START + i}" for i in range(NEW_INDEX + 1))
 SUPPLY_AYES = 4000 * 10**18
+EXPECTED_GENESIS_SHA256 = "522eefb8d2d5c17b8e1311d9965232693f817dae0602a1a8f4aa939c908b4065"
 MAXIMUM_INITIAL_BOND_AYES = 10**18  # Never introduce >1 test YES without a new review.
 PORTS = {
     ("api", "address"): (2320, 2321),
@@ -56,6 +57,8 @@ def baseline(base: Path) -> tuple[str, dict]:
         raise ValueError("Four-validator native YES genesis did not verify")
     current_genesis = json.loads((base / "node0/evmd/config/genesis.json").read_text())
     genesis_sha = result["genesis_sha256"]
+    if genesis_sha != EXPECTED_GENESIS_SHA256:
+        raise ValueError("Genesis hash differs from the live-verified yokefellow-dev-1 chain; refusing to continue")
     if int(result["test_supply_ayes"]) != SUPPLY_AYES:
         raise ValueError("Unrecognized four-validator test YES supply")
     return genesis_sha, current_genesis
@@ -76,6 +79,21 @@ def test_bond_ayes(genesis: dict) -> int:
     if not 0 < amount <= MAXIMUM_INITIAL_BOND_AYES:
         raise ValueError("Genesis bond size is outside the safe test bounds")
     return amount
+
+
+def original_valopers(genesis: dict) -> set[str]:
+    original = set()
+    for tx in genesis["app_state"]["genutil"]["gen_txs"]:
+        for msg in tx.get("body", {}).get("messages", []):
+            if msg.get("@type", "").endswith("MsgCreateValidator"):
+                operator = msg.get("validator_address")
+                if not isinstance(operator, str) or not re.fullmatch(
+                        r"yokevaloper1[0-9a-z]{20,100}", operator):
+                    raise ValueError("Missing original genesis validator operator identity")
+                original.add(operator)
+    if len(original) != NEW_INDEX:
+        raise ValueError("Expected exactly four distinct genesis validator identities")
+    return original
 
 
 def live_agreement(endpoints: tuple[str, ...]) -> dict:
@@ -326,6 +344,9 @@ def validator_status(base: Path, binary: Path, operator: str) -> dict:
 
 def rotation_plan(base: Path, binary: Path, incoming: str, retiring: str) -> dict:
     report = validator_status(base, binary, incoming)
+    _, genesis = baseline(base)
+    if retiring not in original_valopers(genesis):
+        raise ValueError("Retiring validator must be one of the four original genesis validators")
     if not re.fullmatch(r"yokevaloper1[0-9a-z]{20,100}", retiring) or retiring == incoming:
         raise ValueError("Specify a different bonded validator to retire")
     query = call_json(str(binary), "query", "staking", "validators", "--node",
@@ -339,6 +360,10 @@ def rotation_plan(base: Path, binary: Path, incoming: str, retiring: str) -> dic
     remaining = [v for v in active if v.get("operator_address") != retiring]
     if len(remaining) < 4:
         raise ValueError("Retirement would leave fewer than four bonded validators")
+    total_bond = sum(int(v["tokens"]) for v in active)
+    retiring_bond = int(original[0]["tokens"])
+    if retiring_bond * 3 >= total_bond:
+        raise ValueError("Refusing retirement plan: selected validator controls at least one-third of bonded voting power")
     return {
         "ready_for_manual_review": True,
         "incoming": incoming,
@@ -346,6 +371,7 @@ def rotation_plan(base: Path, binary: Path, incoming: str, retiring: str) -> dic
         "active_before": len(active),
         "expected_active_after": len(remaining),
         "retiring_bonded_ayes": original[0]["tokens"],
+        "retiring_share": retiring_bond / total_bond,
         "largest_current_power_fraction": report["largest_validator_share"],
         "warning": (
             "Not an automatic retirement: verify owner self-delegation, all other delegations, "
