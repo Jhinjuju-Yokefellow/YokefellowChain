@@ -32,10 +32,11 @@ class Policy:
     detection_delay: int = 1
     challenge_epochs: int = 2
     slash_bps_equivocation: int = 10000
-    slash_bps_repeated_miss: int = 1000
     slash_bps_false_attestation: int = 10000
-    missed_duty_threshold: int = 2
-    suspension_epochs: int = 8
+    # Reliability affects *bond release timing*, never confiscation.
+    cooldown_mode: str = 'performance'  # performance or static (control case)
+    miss_cooldown_base: int = 2
+    miss_cooldown_cap: int = 16
     attack_epoch: int = 20
     attack_mode: str = 'withhold'  # withhold or equivocate
     identity_proof_epoch: int = 25
@@ -55,9 +56,9 @@ class Policy:
                      'adversaries_per_band', 'attacker_aliases', 'attacker_bonds_per_controller',
                      'honest_bonds', 'foundation_nodes', 'foundation_bonds', 'bond_yes',
                      'evidence_epochs', 'detection_delay', 'challenge_epochs',
-                     'slash_bps_equivocation', 'slash_bps_repeated_miss',
-                     'slash_bps_false_attestation', 'missed_duty_threshold',
-                     'suspension_epochs', 'attack_epoch', 'identity_proof_epoch',
+                     'slash_bps_equivocation', 'slash_bps_false_attestation',
+                     'miss_cooldown_base', 'miss_cooldown_cap',
+                     'attack_epoch', 'identity_proof_epoch',
                      'max_provider_seats', 'max_provisional_seats',
                      'max_low_confidence_seats', 'reward_yes', 'epochs', 'trials', 'seed'):
             value = getattr(self, name)
@@ -65,7 +66,7 @@ class Policy:
                 raise ValueError(f'{name} must be a nonnegative integer')
         for name in ('seats', 'attacker_aliases', 'attacker_bonds_per_controller',
                      'honest_bonds', 'foundation_bonds', 'bond_yes', 'foundation_nodes',
-                     'missed_duty_threshold', 'epochs', 'trials', 'max_provider_seats'):
+                     'epochs', 'trials', 'max_provider_seats'):
             if getattr(self, name) == 0:
                 raise ValueError(f'{name} must be positive')
         if self.seats < 4 or self.foundation_seats > self.seats:
@@ -76,12 +77,15 @@ class Policy:
             raise ValueError('reserved and bracket quotas must sum to committee seats')
         if self.adversaries_per_band and self.attacker_aliases > self.attacker_bonds_per_controller:
             raise ValueError('each adversarial alias needs one real X collateral commitment')
-        for name in ('slash_bps_equivocation', 'slash_bps_repeated_miss',
-                     'slash_bps_false_attestation'):
+        for name in ('slash_bps_equivocation', 'slash_bps_false_attestation'):
             if getattr(self, name) > 10000:
                 raise ValueError('slash basis points cannot exceed 10000')
         if self.attack_mode not in ('withhold', 'equivocate'):
             raise ValueError('attack_mode must be withhold or equivocate')
+        if self.cooldown_mode not in ('performance', 'static'):
+            raise ValueError('cooldown_mode must be performance or static')
+        if self.miss_cooldown_base > self.miss_cooldown_cap:
+            raise ValueError('miss cooldown cap must not be below its base')
         for name in ('identity_proof_fraction', 'honest_uptime'):
             f = getattr(self, name)
             if not math.isfinite(f) or not 0 <= f <= 1:
@@ -160,6 +164,7 @@ class Bond:
     owner: str
     principal: int
     lock_until: int = 0
+    liability_until: int = 0  # separate malicious-evidence deadline; never extended by downtime
     pending: int = 0
 
     def available(self, epoch, required):
@@ -176,10 +181,9 @@ class Operator:
     record: Record
     bonds: list
     banned: bool = False
-    suspended_until: int = 0
 
     def available_bond(self, epoch, required):
-        if self.banned or epoch < self.suspended_until:
+        if self.banned:
             return None
         return next((b for b in self.bonds if b.available(epoch, required)), None)
 
@@ -242,7 +246,7 @@ class Trial:
 
     def claim(self, kind, operator, bond, observed, valid=True):
         p = self.p
-        if kind not in ('equivocation', 'repeated_miss', 'false_attestation'):
+        if kind not in ('equivocation', 'false_attestation'):
             raise ValueError('unknown evidence category')
         if bond.owner != operator.identity:
             raise ValueError('claim must refer to an actual collateral owner')
@@ -260,7 +264,7 @@ class Trial:
                 # Misconduct evidence submitted after an assignment's liability
                 # deadline cannot seize already-released collateral in this model.
                 # Registration fraud can be challenged while its bond exists.
-                if (c.kind != 'false_attestation' and epoch >= b.lock_until) or b.principal == 0:
+                if (c.kind != 'false_attestation' and epoch >= b.liability_until) or b.principal == 0:
                     c.status = 'expired'
                     self.stats['expired_claims'] += 1
                     continue
@@ -273,8 +277,8 @@ class Trial:
                     c.status = 'rejected'
                     self.stats['rejected_claims'] += 1
                     continue
+                # Only adjudicated malicious protocol violations can transfer YES.
                 basis = {'equivocation': self.p.slash_bps_equivocation,
-                         'repeated_miss': self.p.slash_bps_repeated_miss,
                          'false_attestation': self.p.slash_bps_false_attestation}[c.kind]
                 seized = (b.principal*basis + 9999)//10000  # ceil, capped
                 seized = min(seized, b.principal)
@@ -284,15 +288,10 @@ class Trial:
                     self.adversarial_slash_yes += seized
                 self.stats['yes_seized'] += seized
                 self.stats['upheld_'+c.kind] += 1
-                if c.kind in ('equivocation', 'false_attestation'):
-                    op.banned = True
-                    op.record.proven_faults += 1
-                    if c.kind == 'false_attestation':
-                        self.known_controllers.add(op.controller)
-                else:
-                    op.suspended_until = max(op.suspended_until,
-                                             epoch+self.p.suspension_epochs)
-                    op.record.consecutive_misses = 0
+                op.banned = True
+                op.record.proven_faults += 1
+                if c.kind == 'false_attestation':
+                    self.known_controllers.add(op.controller)
                 c.status = 'upheld'
         assert self.original_total == sum(b.principal for b in self.bonds.values()) + self.treasury_yes
         assert all(b.pending >= 0 for b in self.bonds.values())
@@ -364,8 +363,29 @@ class Trial:
                 accept(op)
         for op, b in selected:
             assert b.available(epoch, p.bond_yes)
-            b.lock_until = epoch + p.evidence_epochs + 1
+            b.liability_until = epoch + p.evidence_epochs + 1
+            b.lock_until = b.liability_until
         return selected
+
+    def extend_miss_cooldown(self, op, bond):
+        """Extend only the selected bond's release; never seize YES for a missed duty.
+
+        Extra delay increases with consecutive missed assignments, capped by
+        policy. A later successful duty resets the streak for *future* bonds;
+        it never prematurely releases a previously delayed commitment.
+        """
+        if self.p.cooldown_mode == 'static':
+            return
+        if op.record.consecutive_misses < 1:
+            raise ValueError('miss cooldown requires a recorded missed duty')
+        exponent = min(20, op.record.consecutive_misses - 1)
+        extra = min(self.p.miss_cooldown_cap,
+                    self.p.miss_cooldown_base * (1 << exponent))
+        old = bond.lock_until
+        bond.lock_until = max(old, bond.liability_until + extra)
+        if bond.lock_until > old:
+            self.stats['miss_cooldowns_extended'] += 1
+            self.stats['additional_lock_epochs'] += bond.lock_until - old
 
     def tick(self, epoch):
         p = self.p
@@ -397,15 +417,16 @@ class Trial:
                 op.record.observe('success', epoch)
             elif outcome == 'equivocation':
                 self.stats['equivocation_events'] += 1
-                op.record.observe('miss', epoch)  # unproven until challenge resolved
+                op.record.observe('miss', epoch)  # not maliciously proven yet
+                self.extend_miss_cooldown(op, bond)
                 if p.enforcement:
                     self.claim('equivocation', op, bond, epoch)
             else:
                 self.stats['missed_votes'] += 1
                 op.record.observe('miss', epoch)
-                if (p.enforcement and op.record.consecutive_misses >= p.missed_duty_threshold):
-                    self.claim('repeated_miss', op, bond, epoch)
-                    op.record.consecutive_misses = 0  # one claim per completed streak
+                self.extend_miss_cooldown(op, bond)
+                # Missed assignments are poor performance, NOT provable malice.
+                # Eligibility slows because that bond remains locked longer.
         if votes < (2*p.seats)//3 + 1:
             self.stats['stalls'] += 1
             if epoch >= p.attack_epoch:
@@ -427,7 +448,9 @@ class Trial:
                 'evidence_epochs': self.p.evidence_epochs,
                 'detection_delay': self.p.detection_delay,
                 'challenge_epochs': self.p.challenge_epochs,
-                'missed_duty_threshold': self.p.missed_duty_threshold,
+                'cooldown_mode': self.p.cooldown_mode,
+                'miss_cooldown_base': self.p.miss_cooldown_base,
+                'miss_cooldown_cap': self.p.miss_cooldown_cap,
                 'enforcement': self.p.enforcement,
             },
             'metrics': {
@@ -444,7 +467,8 @@ class Trial:
                 'expired_claims': self.stats['expired_claims'],
                 'rejected_claims': self.stats['rejected_claims'],
                 'upheld_equivocations': self.stats['upheld_equivocation'],
-                'upheld_repeated_misses': self.stats['upheld_repeated_miss'],
+                'miss_cooldowns_extended': self.stats['miss_cooldowns_extended'],
+                'additional_lock_epochs': self.stats['additional_lock_epochs'],
                 'upheld_false_attestations': self.stats['upheld_false_attestation'],
                 'proven_linked_controllers': self.stats['controllers_with_assumed_identity_proof'],
                 'completed_assignments': self.stats['completed_assignments'],
@@ -498,7 +522,8 @@ def simulate(p):
             'worst_adversarial_seats': max_attacker,
             'attack_seat_assignments': combined['attacker_seats_after_activation'],
             'upheld_equivocations': combined['upheld_equivocation'],
-            'upheld_repeated_misses': combined['upheld_repeated_miss'],
+            'miss_cooldowns_extended': combined['miss_cooldowns_extended'],
+            'additional_lock_epochs': combined['additional_lock_epochs'],
             'upheld_false_attestations': combined['upheld_false_attestation'],
             'claims_submitted': combined['claims_submitted'],
             'claims_expired': combined['expired_claims'],
@@ -517,6 +542,8 @@ def simulate(p):
         'limitations': [
             'This is an offline Monte Carlo research model, NOT CometBFT validator policy.',
             'External cryptographic and identity-fraud proof validity are assumed, not verified by software.',
+            'Missed work extends collateral cooldown but never slashes YES or independently suspends a validator.',
+            'Only verified equivocation or proven false attestation can seize collateral in this model.',
             'A real protocol must separate absence from malicious intent and allow objective appeals.',
             'Controller links and physical provider labels are not discoverable from ELO or IP alone.',
             'Identity-proof fraction is an oracle assumption, not a Sybil-defense accomplishment.',
