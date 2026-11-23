@@ -2,7 +2,7 @@
 
 An isolated feasibility project for an **independent, EVM-compatible Yokefellow Layer 1**, built from Cosmos SDK, Cosmos EVM, and CometBFT components.
 
-**Status:** research / local prototype only. This repository does **not** contain a deployed YES chain, a validated native-YES runtime, a validator reward system, or a production-ready bridge. The devnet branch contains an **isolated native-YES/genesis preparation tool** pending live executable validation.
+**Status:** local prototype only. The isolated native-YES Cosmos EVM development chain has been built and live-tested on four local validators. The operator has verified block consensus, native YES bank/EVM transfers, staking, fee distribution, stable supply and validator restarts. This is **not** a secure public network, approved monetary policy, production bridge or deployed mainnet. Fifth-node registration and validator rotation are the next unverified milestone.
 
 ## Objectives
 
@@ -39,6 +39,8 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`chain/README.md`](chain/README.md) — the upstream four-node baseline and native-YES development boundary
 - [`docs/native-yes-devnet.md`](docs/native-yes-devnet.md) — isolated native YES and genesis procedure, test allocations, and acceptance checks
 - [`scripts/native_yes_devnet.py`](scripts/native_yes_devnet.py) — pinned-source worktree fork and four-node local YES genesis builder
+- [`scripts/validator_rotation.py`](scripts/validator_rotation.py) — isolated fifth-node preparation, unsigned validator manifest and read-only membership/retirement checks
+- [`docs/validator-rotation.md`](docs/validator-rotation.md) — the step-by-step local fifth-validator onboarding and controlled rotation procedure
 
 ## First local action
 
