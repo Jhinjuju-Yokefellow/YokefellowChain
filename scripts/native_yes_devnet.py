@@ -4,6 +4,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import tomllib
@@ -185,6 +186,162 @@ def customize(genesis: dict) -> dict:
     # Local test chain must not burn YES via EIP-1559 base fees.
     state["feemarket"]["params"]["no_base_fee"] = True
     return g
+
+
+
+def configure_mempool(out: Path):
+    """Repair only the isolated validator's CometBFT mempool, not genesis."""
+    verify(out, check_toml=False)
+    planned = []
+    for i in range(NODES):
+        path = out / f"node{i}/evmd/config/config.toml"
+        source = path.read_text()
+        current = tomllib.loads(source).get("mempool", {}).get("type")
+        if current not in ("app", "flood"):
+            raise ValueError(f"Unknown CometBFT mempool.type for node {i}: {current!r}")
+        if current == "app":
+            planned.append((path, source))
+            continue
+        lines = source.splitlines(keepends=True)
+        in_mempool = False
+        changes = 0
+        for j, line in enumerate(lines):
+            if re.match(r"^\s*\[[^\]]+\]", line):
+                in_mempool = line.strip() == "[mempool]"
+            if in_mempool and re.match(r'^\s*type\s*=\s*"flood"\s*(?:#.*)?
+    return [out / f"node{i}" / "evmd" / "config" / "genesis.json" for i in range(NODES)]
+
+
+def verify(out: Path, check_toml=True) -> dict:
+    paths = genesis_paths(out)
+    bytes_list = [p.read_bytes() for p in paths]
+    if len(set(bytes_list)) != 1:
+        raise ValueError("The four validator genesis files differ")
+    g = json.loads(bytes_list[0])
+    s = g["app_state"]
+    if g["chain_id"] != CHAIN_ID:
+        raise ValueError("Unexpected Cosmos chain ID")
+    for mod, path in (("staking", "bond_denom"), ("evm", "evm_denom"), ("mint", "mint_denom")):
+        if s[mod]["params"][path] != DENOM:
+            raise ValueError(f"{mod} is not denominated in native YES")
+    if s["bank"]["denom_metadata"] != [native_yes_metadata()]:
+        raise ValueError("Wrong bank YES metadata")
+    if s["erc20"].get("token_pairs") != [{
+        "contract_owner": 1, "erc20_address": NATIVE_ERC20,
+        "denom": DENOM, "enabled": True,
+    }]:
+        raise ValueError("Native EVM token pair is not YES")
+    if not s["feemarket"]["params"]["no_base_fee"]:
+        raise ValueError("Unapproved base-fee burning is enabled")
+    if any(s["mint"]["params"][k] != "0.000000000000000000"
+           for k in ("inflation_min", "inflation_max", "inflation_rate_change")):
+        raise ValueError("Unapproved inflation is enabled")
+    for key in ("params", "deposit_params"):
+        for field in ("min_deposit", "expedited_min_deposit"):
+            for coin in (s["gov"].get(key) or {}).get(field, []) or []:
+                if coin["denom"] != DENOM:
+                    raise ValueError("Governance deposits do not use native YES")
+    balances = s["bank"]["balances"]
+    if len(balances) != NODES or any(
+        len(b["coins"]) != 1 or b["coins"][0]["denom"] != DENOM
+        or int(b["coins"][0]["amount"]) != TEST_ACCOUNT_AYES
+        for b in balances
+    ):
+        raise ValueError("Unexpected local-only YES allocations")
+    if s["bank"]["supply"] != [{"denom": DENOM, "amount": str(NODES * TEST_ACCOUNT_AYES)}]:
+        raise ValueError("Supply does not equal four allocated validator balances")
+    txs = s["genutil"]["gen_txs"]
+    validator_msgs = [msg for tx in txs for msg in tx.get("body", {}).get("messages", [])
+                      if msg.get("@type", "").endswith("MsgCreateValidator")]
+    if len(txs) != NODES or len(validator_msgs) != NODES or any(
+        msg.get("value", {}).get("denom") != DENOM for msg in validator_msgs
+    ):
+        raise ValueError("Validator genesis transactions are missing or not native YES")
+    if check_toml:
+        for i in range(NODES):
+            app = tomllib.loads((out / f"node{i}/evmd/config/app.toml").read_text())
+            if int(app.get("evm", {}).get("evm-chain-id", -1)) != EVM_ID:
+                raise ValueError(f"Node {i} does not configure EVM chain ID {EVM_ID}")
+            if DENOM not in app.get("minimum-gas-prices", ""):
+                raise ValueError(f"Node {i} gas pricing is not in ayes")
+            comet = tomllib.loads((out / f"node{i}/evmd/config/config.toml").read_text())
+            if comet.get("mempool", {}).get("type") != "app":
+                raise ValueError(f"Node {i} requires CometBFT mempool.type = app")
+    return {
+        "passed": True, "cosmos_chain_id": CHAIN_ID, "evm_chain_id": EVM_ID,
+        "native_denom": DENOM, "genesis_sha256": hashlib.sha256(bytes_list[0]).hexdigest(),
+        "validators": len(txs), "test_supply_ayes": str(NODES * TEST_ACCOUNT_AYES),
+        "inflation_enabled": False, "base_fee_burn_enabled": False,
+    }
+
+
+def generate(binary: Path, out: Path):
+    if not binary.is_file():
+        raise ValueError(f"Build the isolated evmd binary first: {binary}")
+    if out.exists():
+        raise ValueError(f"Refusing to overwrite generated chain data: {out}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    run(str(binary), "testnet", "init-files", "--validator-count", str(NODES),
+        "--output-dir", str(out), "--chain-id", CHAIN_ID,
+        "--minimum-gas-prices", "0.000006ayes", "--keyring-backend", "test", "--single-host")
+    originals = [json.loads(p.read_text()) for p in genesis_paths(out)]
+    if any(g != originals[0] for g in originals):
+        raise ValueError("Generated genesis files differ before customization")
+    updated = customize(originals[0])
+    for p in genesis_paths(out):
+        p.write_text(json.dumps(updated, sort_keys=True, indent=2) + "\n")
+    configure_mempool(out)
+    result = verify(out)
+    for i in range(NODES):
+        run(str(binary), "genesis", "validate-genesis", "--home", str(out / f"node{i}/evmd"))
+    (out / "native-yes-verification.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps(result, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    cmd = parser.add_subparsers(dest="command", required=True)
+    p = cmd.add_parser("fork")
+    p.add_argument("--upstream", type=Path, default=Path.home() / "cosmos-evm")
+    p.add_argument("--target", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-evm")
+    p.add_argument("--resume", action="store_true", help="Resume only an existing, pinned, isolated partial worktree")
+    p = cmd.add_parser("genesis")
+    p.add_argument("--binary", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-evm/build/evmd")
+    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    p = cmd.add_parser("verify")
+    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    p = cmd.add_parser("configure-mempool", help="Fix existing verified native YES validator configurations")
+    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    args = parser.parse_args()
+    try:
+        if args.command == "fork":
+            fork(args.upstream.resolve(), args.target.resolve(), resume=args.resume)
+        elif args.command == "genesis":
+            generate(args.binary.resolve(), args.output.resolve())
+        elif args.command == "configure-mempool":
+            configure_mempool(args.output.resolve())
+            print(json.dumps(verify(args.output.resolve()), indent=2))
+        else:
+            print(json.dumps(verify(args.output.resolve()), indent=2))
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+        parser.exit(1, f"Native YES preparation failed: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()
+, line):
+                lines[j] = line.replace('"flood"', '"app"', 1)
+                changes += 1
+        if changes != 1:
+            raise ValueError(f"Expected one [mempool] type=flood in node {i}; got {changes}")
+        revised = "".join(lines)
+        if tomllib.loads(revised)["mempool"]["type"] != "app":
+            raise ValueError(f"Invalid CometBFT config for node {i}")
+        planned.append((path, revised))
+    for path, revised in planned:
+        if path.read_text() != revised:
+            path.write_text(revised)
+    print("All four isolated CometBFT mempools use app mode")
 
 
 def genesis_paths(out: Path):
