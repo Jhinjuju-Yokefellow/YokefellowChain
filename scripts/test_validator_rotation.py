@@ -24,13 +24,17 @@ class FifthNodeTests(unittest.TestCase):
                 "genutil": {"gen_txs": [
                     {"body": {"messages": [{
                         "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                        "validator_address": "yokevaloper1" + str(i) * 38,
                         "value": {"denom": "ayes", "amount": "100000000"},
                     }]}}
-                    for _ in range(4)
+                    for i in range(4)
                 ]}
             },
         }
         self.sha = hashlib.sha256(json.dumps(self.genesis).encode()).hexdigest()
+        pin = mock.patch.object(rotation, "EXPECTED_GENESIS_SHA256", self.sha)
+        pin.start()
+        self.addCleanup(pin.stop)
         for i in range(4):
             config = self.base / f"node{i}/evmd/config"
             config.mkdir(parents=True)
@@ -71,6 +75,22 @@ class FifthNodeTests(unittest.TestCase):
         self.genesis["app_state"]["genutil"]["gen_txs"][2]["body"]["messages"][0]["value"]["amount"] = "999"
         with self.assertRaisesRegex(ValueError, "differing"):
             rotation.test_bond_ayes(self.genesis)
+
+    def test_wrong_live_genesis_pin_is_rejected(self):
+        with mock.patch.object(rotation, "EXPECTED_GENESIS_SHA256", "0" * 64):
+            with self.assertRaisesRegex(ValueError, "Genesis hash differs"):
+                rotation.baseline(self.base)
+
+    def test_retirement_plan_requires_genesis_operator(self):
+        correct = rotation.original_valopers(self.genesis)
+        self.assertEqual(len(correct), 4)
+        self.assertIn("yokevaloper1" + "0" * 38, correct)
+        report = {"largest_validator_share": 0.75}
+        with mock.patch.object(rotation, "validator_status", return_value=report):
+            with self.assertRaisesRegex(ValueError, "original genesis"):
+                rotation.rotation_plan(self.base, self.binary,
+                                      "yokevaloper1" + "4" * 38,
+                                      "yokevaloper1" + "9" * 38)
 
     def test_exact_config_rewrites_preserve_other_fields(self):
         source = (
