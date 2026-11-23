@@ -167,6 +167,7 @@ def seeded_evidence(group_index):
     e = Evidence()
     for i in range(n):
         e.observe('success', -n + i)
+    e.last_epoch = 0  # synthetic histories end just before the first simulated epoch
     return e
 
 
