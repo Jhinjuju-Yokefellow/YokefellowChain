@@ -140,11 +140,11 @@ contains only the public consensus key and the original validator-sized bond.
 
 ## 4. Fund the new account with *existing* disposable YES
 
-This transfers 1 test YES from node0; it does not mint YES:
+This transfers **101 test YES** from node0; it does not mint YES. The new validator needs **100 YES** for the original-sized self-bond and a remaining balance for fees and subsequent transactions. This amount was confirmed against the original genesis rather than assumed from the node count:
 
 ~~~bash
 "$BIN" tx bank send node0 "$NODE4_ADDR" \
-  1000000000000000000ayes \
+  101000000000000000000ayes \
   --home "$NODE0" --keyring-backend test \
   --chain-id yokefellow-dev-1 \
   --node tcp://127.0.0.1:36657 \
