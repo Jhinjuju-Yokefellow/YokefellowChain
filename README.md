@@ -44,6 +44,9 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`scripts/validator_lottery_sim.py`](scripts/validator_lottery_sim.py) — offline research simulator for reserved Yokefellow consensus seats, ELO band lotteries, assignment collateral and adversarial Sybil splits
 - [`scripts/test_validator_lottery_sim.py`](scripts/test_validator_lottery_sim.py) — deterministic tests for seat selection, collateral release and fixed-capital splitting
 - [`docs/validator-lottery-simulation.md`](docs/validator-lottery-simulation.md) — model assumptions, example scenarios and limitations
+- [`scripts/reputation_committee_sim.py`](scripts/reputation_committee_sim.py) — research v2: evolving evidence-based reputation, constrained bracket selection, and coordinated long-con attacks
+- [`scripts/test_reputation_committee_sim.py`](scripts/test_reputation_committee_sim.py) — tests for confidence, rating changes, stake reuse, committee caps, and attacker behavior
+- [`docs/reputation-committee-simulation.md`](docs/reputation-committee-simulation.md) — experiment assumptions, CLI comparisons and limitations
 
 ## First local action
 
@@ -64,3 +67,13 @@ python3 scripts/validator_lottery_sim.py --sybils-per-attacker 4
 ```
 
 Both examples hold attacker collateral constant while changing how many identities control it. This is an **offline, security-unverified experiment**: it does not change CometBFT's validator selection, staking, YES supply, or the running devnet. Inputs are not production policy.
+
+## Test evolving reputation and long-con committee attacks
+
+```bash
+python3 -m unittest discover -s scripts -p 'test_reputation_committee_sim.py' -v
+python3 scripts/reputation_committee_sim.py --attacker-aliases 1
+python3 scripts/reputation_committee_sim.py --attacker-aliases 4
+```
+
+These are **offline research simulations only**. The actual chain still uses the existing CometBFT/Cosmos staking rules. Reputation bands, founder seats and ELO-lottery selection are not implemented in consensus. See [`docs/reputation-committee-simulation.md`](docs/reputation-committee-simulation.md).
