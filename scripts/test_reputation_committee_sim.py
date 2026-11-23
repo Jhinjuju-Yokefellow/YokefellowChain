@@ -27,6 +27,11 @@ class ReputationTests(unittest.TestCase):
         self.assertEqual(m.seeded_evidence(2).band(0), 'established')
         self.assertEqual(m.seeded_evidence(3).band(0), 'veteran')
 
+    def test_inactivity_reduces_rating_without_false_misconduct(self):
+        e = m.seeded_evidence(3)
+        self.assertLess(e.rating(100), e.rating(0))
+        self.assertEqual(e.faults, 0)
+
     def test_missed_duties_reduce_score(self):
         good = m.seeded_evidence(3)
         bad = m.seeded_evidence(3)
