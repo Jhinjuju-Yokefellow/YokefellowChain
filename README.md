@@ -2,7 +2,7 @@
 
 An isolated feasibility project for an **independent, EVM-compatible Yokefellow Layer 1**, built from Cosmos SDK, Cosmos EVM, and CometBFT components.
 
-**Status:** research / local prototype only. This repository does **not** contain a deployed chain, native YES implementation, validator reward system, or production-ready bridge.
+**Status:** research / local prototype only. This repository does **not** contain a deployed YES chain, a validated native-YES runtime, a validator reward system, or a production-ready bridge. The devnet branch contains an **isolated native-YES/genesis preparation tool** pending live executable validation.
 
 ## Objectives
 
@@ -36,13 +36,15 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`docs/decisions.md`](docs/decisions.md) — unresolved design choices
 - [`scripts/bootstrap-upstream.sh`](scripts/bootstrap-upstream.sh) — download pinned upstream Cosmos EVM sources into ignored local sandbox
 - [`scripts/check-prerequisites.ps1`](scripts/check-prerequisites.ps1) — non-destructive Windows development-environment checks
-- [`chain/README.md`](chain/README.md) — where a Yokefellow-specific chain implementation will live **after** the baseline boots
+- [`chain/README.md`](chain/README.md) — the upstream four-node baseline and native-YES development boundary
+- [`docs/native-yes-devnet.md`](docs/native-yes-devnet.md) — isolated native YES and genesis procedure, test allocations, and acceptance checks
+- [`scripts/native_yes_devnet.py`](scripts/native_yes_devnet.py) — pinned-source worktree fork and four-node local YES genesis builder
 
 ## First local action
 
 Run `scripts/check-prerequisites.ps1` from PowerShell. Then from WSL or Linux run `bash scripts/bootstrap-upstream.sh`. This **downloads only** the pinned Cosmos EVM sources; it does not run a chain or modify any existing Yokefellow database.
 
-After verifying the upstream example runs unchanged, fork its **chain application** into `chain/` and introduce native test YES in a reviewable commit. We do not rename a display token and claim that native gas, staking, billing, and reward semantics are implemented.
+The pinned upstream example has already passed the four-node baseline test. Use the isolated worktree procedure documented in `docs/native-yes-devnet.md` to prepare and test native YES **without modifying the verified upstream**. We do not rename a display token and claim that native gas, staking, billing, and reward semantics are implemented.
 
 ## Separation rule
 
