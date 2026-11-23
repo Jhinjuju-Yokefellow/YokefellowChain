@@ -25,7 +25,7 @@ class FifthNodeTests(unittest.TestCase):
                     {"body": {"messages": [{
                         "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
                         "validator_address": "yokevaloper1" + str(i) * 38,
-                        "value": {"denom": "ayes", "amount": "100000000"},
+                        "value": {"denom": "ayes", "amount": "100000000000000000000"},
                     }]}}
                     for i in range(4)
                 ]}
@@ -74,6 +74,14 @@ class FifthNodeTests(unittest.TestCase):
         self.assertEqual(rotation.test_bond_ayes(self.genesis), 100000000)
         self.genesis["app_state"]["genutil"]["gen_txs"][2]["body"]["messages"][0]["value"]["amount"] = "999"
         with self.assertRaisesRegex(ValueError, "differing"):
+            rotation.test_bond_ayes(self.genesis)
+
+    def test_genesis_bond_limit_rejects_above_actual_100_yes(self):
+        for tx in self.genesis["app_state"]["genutil"]["gen_txs"]:
+            tx["body"]["messages"][0]["value"]["amount"] = str(
+                rotation.MAXIMUM_INITIAL_BOND_AYES + 1
+            )
+        with self.assertRaisesRegex(ValueError, "safe test bounds"):
             rotation.test_bond_ayes(self.genesis)
 
     def test_wrong_live_genesis_pin_is_rejected(self):
@@ -132,7 +140,7 @@ class FifthNodeTests(unittest.TestCase):
                 mock.patch.object(rotation.subprocess, "run", side_effect=simulated_evmd):
             report = rotation.prepare(self.base, self.binary)
         self.assertEqual(report["rpc"], "http://127.0.0.1:36661")
-        self.assertEqual(report["bond_ayes"], "100000000")
+        self.assertEqual(report["bond_ayes"], "100000000000000000000")
         self.assertTrue((self.base / "node4/evmd/config/priv_validator_key.json").exists())
         self.assertFalse((self.base / ".node4-preparing").exists())
         self.assertEqual(initial, [
@@ -174,9 +182,9 @@ class FifthNodeTests(unittest.TestCase):
             result = rotation.validator_file(self.base, self.binary)
             result_again = rotation.validator_file(self.base, self.binary)
         self.assertEqual(result, result_again)
-        self.assertEqual(result["self_bond_ayes"], "100000000")
+        self.assertEqual(result["self_bond_ayes"], "100000000000000000000")
         manifest = json.loads((cfg / "validator.json").read_text())
-        self.assertEqual(manifest["amount"], "100000000ayes")
+        self.assertEqual(manifest["amount"], "100000000000000000000ayes")
         self.assertEqual(manifest["min-self-delegation"], "1")
         self.assertNotIn("priv_key", (cfg / "validator.json").read_text())
 
@@ -198,7 +206,7 @@ class FifthNodeTests(unittest.TestCase):
         active = [
             {"operator_address": "yokevaloper1" + str(i) * 38,
              "status": "BOND_STATUS_BONDED", "jailed": False,
-             "tokens": "100000000"}
+             "tokens": "100000000000000000000"}
             for i in range(5)
         ]
         with mock.patch.object(rotation, "validator_status", return_value=report), \
