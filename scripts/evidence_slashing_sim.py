@@ -1,0 +1,558 @@
+#!/usr/bin/env python3
+"""Offline Yokefellow committee experiment: identities, claims, bonds, penalties.
+
+Research model ONLY. Not chain consensus, cryptographic proof verification,
+operator identification, an implemented slashing module, or YES monetary policy.
+All quantities are illustrative integers in YES, with no minting or burning.
+"""
+import argparse
+from collections import Counter
+from dataclasses import dataclass, field
+import json
+import math
+import random
+
+BANDS = ('provisional', 'developing', 'established', 'veteran')
+
+
+@dataclass(frozen=True)
+class Policy:
+    seats: int = 20
+    foundation_seats: int = 4
+    quotas: tuple = (4, 4, 4, 4)
+    honest_per_band: int = 35
+    adversaries_per_band: int = 3
+    attacker_aliases: int = 4
+    attacker_bonds_per_controller: int = 4
+    honest_bonds: int = 2
+    foundation_nodes: int = 4
+    foundation_bonds: int = 5
+    bond_yes: int = 100
+    evidence_epochs: int = 4
+    detection_delay: int = 1
+    challenge_epochs: int = 2
+    slash_bps_equivocation: int = 10000
+    slash_bps_repeated_miss: int = 1000
+    slash_bps_false_attestation: int = 10000
+    missed_duty_threshold: int = 2
+    suspension_epochs: int = 8
+    attack_epoch: int = 20
+    attack_mode: str = 'withhold'  # withhold or equivocate
+    identity_proof_epoch: int = 25
+    identity_proof_fraction: float = 0.0  # independent, verified evidence assumed
+    max_provider_seats: int = 4
+    max_provisional_seats: int = 6
+    max_low_confidence_seats: int = 6
+    honest_uptime: float = 0.995
+    reward_yes: int = 1
+    epochs: int = 60
+    trials: int = 100
+    seed: int = 42
+    enforcement: bool = True
+
+    def validate(self):
+        for name in ('seats', 'foundation_seats', 'honest_per_band',
+                     'adversaries_per_band', 'attacker_aliases', 'attacker_bonds_per_controller',
+                     'honest_bonds', 'foundation_nodes', 'foundation_bonds', 'bond_yes',
+                     'evidence_epochs', 'detection_delay', 'challenge_epochs',
+                     'slash_bps_equivocation', 'slash_bps_repeated_miss',
+                     'slash_bps_false_attestation', 'missed_duty_threshold',
+                     'suspension_epochs', 'attack_epoch', 'identity_proof_epoch',
+                     'max_provider_seats', 'max_provisional_seats',
+                     'max_low_confidence_seats', 'reward_yes', 'epochs', 'trials', 'seed'):
+            value = getattr(self, name)
+            if type(value) is not int or value < 0:
+                raise ValueError(f'{name} must be a nonnegative integer')
+        for name in ('seats', 'attacker_aliases', 'attacker_bonds_per_controller',
+                     'honest_bonds', 'foundation_bonds', 'bond_yes', 'foundation_nodes',
+                     'missed_duty_threshold', 'epochs', 'trials', 'max_provider_seats'):
+            if getattr(self, name) == 0:
+                raise ValueError(f'{name} must be positive')
+        if self.seats < 4 or self.foundation_seats > self.seats:
+            raise ValueError('invalid committee size or foundation seats')
+        if len(self.quotas) != 4 or any(type(q) is not int or q < 0 for q in self.quotas):
+            raise ValueError('quotas must have four nonnegative integers')
+        if self.foundation_seats + sum(self.quotas) != self.seats:
+            raise ValueError('reserved and bracket quotas must sum to committee seats')
+        if self.adversaries_per_band and self.attacker_aliases > self.attacker_bonds_per_controller:
+            raise ValueError('each adversarial alias needs one real X collateral commitment')
+        for name in ('slash_bps_equivocation', 'slash_bps_repeated_miss',
+                     'slash_bps_false_attestation'):
+            if getattr(self, name) > 10000:
+                raise ValueError('slash basis points cannot exceed 10000')
+        if self.attack_mode not in ('withhold', 'equivocate'):
+            raise ValueError('attack_mode must be withhold or equivocate')
+        for name in ('identity_proof_fraction', 'honest_uptime'):
+            f = getattr(self, name)
+            if not math.isfinite(f) or not 0 <= f <= 1:
+                raise ValueError(f'{name} must be between 0 and 1')
+        if type(self.enforcement) is not bool:
+            raise ValueError('enforcement must be a boolean')
+
+
+@dataclass
+class Record:
+    assignments: int = 0
+    successes: int = 0
+    misses: int = 0
+    proven_faults: int = 0
+    last_epoch: int = 0
+    recent: list = field(default_factory=list)
+    consecutive_misses: int = 0
+
+    def observe(self, outcome, epoch):
+        if outcome not in ('success', 'miss'):
+            raise ValueError('invalid observation')
+        self.assignments += 1
+        self.last_epoch = epoch
+        self.recent.append(1 if outcome == 'success' else 0)
+        self.recent[:] = self.recent[-20:]
+        if outcome == 'success':
+            self.successes += 1
+            self.consecutive_misses = 0
+        else:
+            self.misses += 1
+            self.consecutive_misses += 1
+
+    def lower_bound(self):
+        n = self.assignments
+        if n == 0:
+            return 0.0
+        z = 1.96
+        p = self.successes / n
+        return max(0.0, (p + z*z/(2*n) - z*math.sqrt((p*(1-p) + z*z/(4*n))/n))
+                   / (1 + z*z/n))
+
+    def score(self, epoch):
+        confidence = self.lower_bound()
+        recent = sum(self.recent)/len(self.recent) if self.recent else 0
+        experience = min(1, math.log1p(self.assignments)/math.log1p(180))
+        inactive = max(0, epoch - self.last_epoch - 12)
+        return max(0.0, 400 + 350*confidence + 100*recent + 150*experience
+                   - 6*inactive - 12*self.misses - 250*self.proven_faults)
+
+    def band(self, epoch):
+        bound = self.lower_bound()
+        score = self.score(epoch)
+        if self.assignments >= 120 and bound >= .92 and score >= 850:
+            return 'veteran'
+        if self.assignments >= 45 and bound >= .85 and score >= 760:
+            return 'established'
+        if self.assignments >= 12 and bound >= .72 and score >= 680:
+            return 'developing'
+        return 'provisional'
+
+    def low_confidence(self):
+        return self.assignments < 12 or self.lower_bound() < .70
+
+
+def seed_record(n):
+    record = Record()
+    for t in range(n):
+        record.observe('success', -n + t)
+    record.last_epoch = 0
+    return record
+
+
+@dataclass
+class Bond:
+    name: str
+    owner: str
+    principal: int
+    lock_until: int = 0
+    pending: int = 0
+
+    def available(self, epoch, required):
+        return self.principal >= required and self.lock_until <= epoch and not self.pending
+
+
+@dataclass
+class Operator:
+    identity: str
+    controller: str
+    provider: str
+    foundation: bool
+    malicious: bool
+    record: Record
+    bonds: list
+    banned: bool = False
+    suspended_until: int = 0
+
+    def available_bond(self, epoch, required):
+        if self.banned or epoch < self.suspended_until:
+            return None
+        return next((b for b in self.bonds if b.available(epoch, required)), None)
+
+
+@dataclass
+class Claim:
+    kind: str
+    operator: str
+    bond: str
+    observed: int
+    detected: int
+    resolves: int
+    valid: bool = True  # simulated external cryptographic/attestation proof
+    status: str = 'awaiting_detection'
+
+
+def population(p):
+    p.validate()
+    ops = []
+    def add(identity, controller, provider, foundation, malicious, n, bonds):
+        pledged = [Bond(f'{identity}-bond-{i}', identity, p.bond_yes)
+                   for i in range(bonds)]
+        ops.append(Operator(identity, controller, provider, foundation, malicious,
+                            seed_record(n), pledged))
+    for i in range(p.foundation_nodes):
+        add(f'YF-{i}', 'Yokefellow', f'yf-host-{i}', True, False, 180,
+            p.foundation_bonds)
+    for group, history in enumerate((2, 18, 65, 180)):
+        for i in range(p.honest_per_band):
+            add(f'h-{group}-{i}', f'h-{group}-{i}', f'host-{(i*3+group)%16}',
+                False, False, history, p.honest_bonds)
+        for j in range(p.adversaries_per_band):
+            ctrl = f'a-{group}-{j}'
+            for alias in range(p.attacker_aliases):
+                amount = (p.attacker_bonds_per_controller//p.attacker_aliases
+                          + (alias < p.attacker_bonds_per_controller%p.attacker_aliases))
+                add(f'{ctrl}-{alias}', ctrl,
+                    f'host-{(j*5+alias+group)%16}', False, True, history, amount)
+    return ops
+
+
+class Trial:
+    def __init__(self, p, number=0):
+        p.validate()
+        self.p = p
+        self.rng = random.Random(p.seed + number)
+        self.operators = population(p)
+        self.by_name = {o.identity: o for o in self.operators}
+        self.bonds = {b.name: b for o in self.operators for b in o.bonds}
+        self.claims = []
+        self.known_controllers = set()
+        self.stats = Counter()
+        self.groups = Counter()
+        self.original_total = sum(b.principal for b in self.bonds.values())
+        self.adversarial_initial = sum(b.principal for o in self.operators
+                                       if o.malicious for b in o.bonds)
+        self.treasury_yes = 0
+        self.adversarial_slash_yes = 0
+        self.selected_max_attackers = 0
+
+    def claim(self, kind, operator, bond, observed, valid=True):
+        p = self.p
+        if kind not in ('equivocation', 'repeated_miss', 'false_attestation'):
+            raise ValueError('unknown evidence category')
+        if bond.owner != operator.identity:
+            raise ValueError('claim must refer to an actual collateral owner')
+        c = Claim(kind, operator.identity, bond.name, observed,
+                  observed + p.detection_delay,
+                  observed + p.detection_delay + p.challenge_epochs, valid)
+        self.claims.append(c)
+        return c
+
+    def process_claims(self, epoch):
+        for c in self.claims:
+            b = self.bonds[c.bond]
+            op = self.by_name[c.operator]
+            if c.status == 'awaiting_detection' and epoch >= c.detected:
+                # Misconduct evidence submitted after an assignment's liability
+                # deadline cannot seize already-released collateral in this model.
+                # Registration fraud can be challenged while its bond exists.
+                if (c.kind != 'false_attestation' and epoch >= b.lock_until) or b.principal == 0:
+                    c.status = 'expired'
+                    self.stats['expired_claims'] += 1
+                    continue
+                b.pending += 1
+                c.status = 'challenged'
+                self.stats['claims_submitted'] += 1
+            if c.status == 'challenged' and epoch >= c.resolves:
+                b.pending -= 1
+                if not c.valid:
+                    c.status = 'rejected'
+                    self.stats['rejected_claims'] += 1
+                    continue
+                basis = {'equivocation': self.p.slash_bps_equivocation,
+                         'repeated_miss': self.p.slash_bps_repeated_miss,
+                         'false_attestation': self.p.slash_bps_false_attestation}[c.kind]
+                seized = (b.principal*basis + 9999)//10000  # ceil, capped
+                seized = min(seized, b.principal)
+                b.principal -= seized
+                self.treasury_yes += seized
+                if op.malicious:
+                    self.adversarial_slash_yes += seized
+                self.stats['yes_seized'] += seized
+                self.stats['upheld_'+c.kind] += 1
+                if c.kind in ('equivocation', 'false_attestation'):
+                    op.banned = True
+                    op.record.proven_faults += 1
+                    if c.kind == 'false_attestation':
+                        self.known_controllers.add(op.controller)
+                else:
+                    op.suspended_until = max(op.suspended_until,
+                                             epoch+self.p.suspension_epochs)
+                    op.record.consecutive_misses = 0
+                c.status = 'upheld'
+        assert self.original_total == sum(b.principal for b in self.bonds.values()) + self.treasury_yes
+        assert all(b.pending >= 0 for b in self.bonds.values())
+
+    def reveal_fraud(self, epoch):
+        """Assumed proven false independent-operator attestations, NOT inference from ELO."""
+        if epoch != self.p.identity_proof_epoch or self.p.identity_proof_fraction <= 0:
+            return
+        grouped = {}
+        for o in self.operators:
+            if o.malicious:
+                grouped.setdefault(o.controller, []).append(o)
+        for controller, members in grouped.items():
+            if len(members) <= 1 or self.rng.random() >= self.p.identity_proof_fraction:
+                continue
+            self.stats['controllers_with_assumed_identity_proof'] += 1
+            # One registered operator per controller remains legitimate. Other
+            # identities falsely asserted independence in this experiment.
+            for alias in members[1:]:
+                for bond in alias.bonds:
+                    self.claim('false_attestation', alias, bond, epoch)
+
+    def choose(self, epoch):
+        p = self.p
+        foundation = [o for o in self.operators
+                      if o.foundation and o.available_bond(epoch, p.bond_yes)]
+        self.rng.shuffle(foundation)
+        selected = []
+        for op in foundation[:p.foundation_seats]:
+            selected.append((op, op.available_bond(epoch, p.bond_yes)))
+        public = [o for o in self.operators
+                  if not o.foundation and o.available_bond(epoch, p.bond_yes)]
+        self.rng.shuffle(public)
+        hosts = Counter()
+        counts = Counter()
+        seen = set()
+        seen_identity = set()
+        def accept(op):
+            band = op.record.band(epoch)
+            controller = op.controller if op.controller in self.known_controllers else op.identity
+            if op.identity in seen_identity or controller in seen:
+                return False
+            if hosts[op.provider] >= p.max_provider_seats:
+                return False
+            if band == 'provisional' and counts['provisional'] >= p.max_provisional_seats:
+                return False
+            if op.record.low_confidence() and counts['low_confidence'] >= p.max_low_confidence_seats:
+                return False
+            b = op.available_bond(epoch, p.bond_yes)
+            if b is None:
+                return False
+            hosts[op.provider] += 1
+            counts[band] += 1
+            counts['low_confidence'] += int(op.record.low_confidence())
+            seen.add(controller)
+            seen_identity.add(op.identity)
+            selected.append((op, b))
+            return True
+        for band, quota in zip(BANDS, p.quotas):
+            for op in public:
+                if counts[band] >= quota:
+                    break
+                if op.record.band(epoch) == band:
+                    accept(op)
+        if len(selected) < p.seats:
+            for op in public:
+                if len(selected) >= p.seats:
+                    break
+                accept(op)
+        for op, b in selected:
+            assert b.available(epoch, p.bond_yes)
+            b.lock_until = epoch + p.evidence_epochs + 1
+        return selected
+
+    def tick(self, epoch):
+        p = self.p
+        self.process_claims(epoch)
+        if p.enforcement:
+            self.reveal_fraud(epoch)
+        selected = self.choose(epoch)
+        self.stats['epochs'] += 1
+        self.stats['filled'] += len(selected)
+        if len(selected) < p.seats:
+            self.stats['undersized_epochs'] += 1
+        attacking = sum(o.malicious and epoch >= p.attack_epoch for o, _ in selected)
+        self.selected_max_attackers = max(self.selected_max_attackers, attacking)
+        if epoch >= p.attack_epoch:
+            self.stats['attack_epochs'] += 1
+            self.stats['attacker_seats_after_activation'] += attacking
+            if attacking >= p.seats//3 + 1:
+                self.stats['unsafe_composition_epochs'] += 1
+        votes = 0
+        for op, bond in selected:
+            self.groups['foundation' if op.foundation else op.record.band(epoch)] += 1
+            if op.malicious and epoch >= p.attack_epoch:
+                outcome = 'equivocation' if p.attack_mode == 'equivocate' else 'miss'
+            else:
+                outcome = 'success' if self.rng.random() < p.honest_uptime else 'miss'
+            if outcome == 'success':
+                votes += 1
+                self.stats['completed_assignments'] += 1
+                op.record.observe('success', epoch)
+            elif outcome == 'equivocation':
+                self.stats['equivocation_events'] += 1
+                op.record.observe('miss', epoch)  # unproven until challenge resolved
+                if p.enforcement:
+                    self.claim('equivocation', op, bond, epoch)
+            else:
+                self.stats['missed_votes'] += 1
+                op.record.observe('miss', epoch)
+                if (p.enforcement and op.record.consecutive_misses >= p.missed_duty_threshold):
+                    self.claim('repeated_miss', op, bond, epoch)
+                    op.record.consecutive_misses = 0  # one claim per completed streak
+        if votes < (2*p.seats)//3 + 1:
+            self.stats['stalls'] += 1
+            if epoch >= p.attack_epoch:
+                self.stats['stalls_after_activation'] += 1
+        return selected
+
+    def report(self):
+        n = self.stats['epochs']
+        attack_n = self.stats['attack_epochs']
+        return {
+            'research_only': True,
+            'policy': {
+                'seats': self.p.seats, 'foundation_seats': self.p.foundation_seats,
+                'brackets': dict(zip(BANDS, self.p.quotas)),
+                'attacker_aliases': self.p.attacker_aliases,
+                'attack_mode': self.p.attack_mode, 'attack_epoch': self.p.attack_epoch,
+                'identity_proof_fraction': self.p.identity_proof_fraction,
+                'identity_proof_epoch': self.p.identity_proof_epoch,
+                'evidence_epochs': self.p.evidence_epochs,
+                'detection_delay': self.p.detection_delay,
+                'challenge_epochs': self.p.challenge_epochs,
+                'missed_duty_threshold': self.p.missed_duty_threshold,
+                'enforcement': self.p.enforcement,
+            },
+            'metrics': {
+                'epochs': n,
+                'attack_epochs': attack_n,
+                'potential_byzantine_exposure_rate_post_attack':
+                    round(self.stats['unsafe_composition_epochs']/attack_n, 6) if attack_n else None,
+                'liveness_stall_rate_post_attack':
+                    round(self.stats['stalls_after_activation']/attack_n, 6) if attack_n else None,
+                'undersized_epoch_rate': round(self.stats['undersized_epochs']/n, 6) if n else None,
+                'worst_adversarial_seats': self.selected_max_attackers,
+                'attack_seat_assignments': self.stats['attacker_seats_after_activation'],
+                'claims_submitted': self.stats['claims_submitted'],
+                'expired_claims': self.stats['expired_claims'],
+                'rejected_claims': self.stats['rejected_claims'],
+                'upheld_equivocations': self.stats['upheld_equivocation'],
+                'upheld_repeated_misses': self.stats['upheld_repeated_miss'],
+                'upheld_false_attestations': self.stats['upheld_false_attestation'],
+                'proven_linked_controllers': self.stats['controllers_with_assumed_identity_proof'],
+                'completed_assignments': self.stats['completed_assignments'],
+                'simulated_yes_rewards': self.stats['completed_assignments']*self.p.reward_yes,
+                'group_selections': dict(sorted(self.groups.items())),
+            },
+            'capital_yes': {
+                'initial_pledged': self.original_total,
+                'initial_attacker_pledged': self.adversarial_initial,
+                'remaining_pledged': sum(b.principal for b in self.bonds.values()),
+                'seized_to_security_fund': self.treasury_yes,
+                'seized_from_adversaries': self.adversarial_slash_yes,
+                'remaining_adversarial_pledged': self.adversarial_initial-self.adversarial_slash_yes,
+            },
+        }
+
+
+def simulate(p):
+    p.validate()
+    combined = Counter()
+    groups = Counter()
+    max_attacker = 0
+    first = None
+    for trial_no in range(p.trials):
+        trial = Trial(p, trial_no)
+        for epoch in range(p.epochs):
+            trial.tick(epoch)
+        if first is None:
+            first = trial.report()
+        combined.update(trial.stats)
+        groups.update(trial.groups)
+        max_attacker = max(max_attacker, trial.selected_max_attackers)
+    n = combined['epochs']
+    attack_n = combined['attack_epochs']
+    initial = first['capital_yes']
+    return {
+        'research_only': True,
+        'configuration': {**first['policy'], 'trials': p.trials,
+                          'epochs_per_trial': p.epochs, 'seed': p.seed,
+                          'bond_yes': p.bond_yes,
+                          'attackers_per_band': p.adversaries_per_band,
+                          'attacker_bonds_per_controller': p.attacker_bonds_per_controller},
+        'metrics': {
+            'epochs': n,
+            'post_attack_epochs': attack_n,
+            'post_attack_exposure_rate': round(combined['unsafe_composition_epochs']/attack_n, 6)
+                if attack_n else None,
+            'post_attack_stall_rate': round(combined['stalls_after_activation']/attack_n, 6)
+                if attack_n else None,
+            'undersized_epoch_rate': round(combined['undersized_epochs']/n, 6),
+            'worst_adversarial_seats': max_attacker,
+            'attack_seat_assignments': combined['attacker_seats_after_activation'],
+            'upheld_equivocations': combined['upheld_equivocation'],
+            'upheld_repeated_misses': combined['upheld_repeated_miss'],
+            'upheld_false_attestations': combined['upheld_false_attestation'],
+            'claims_submitted': combined['claims_submitted'],
+            'claims_expired': combined['expired_claims'],
+            'claims_rejected': combined['rejected_claims'],
+            'completed_assignments': combined['completed_assignments'],
+            'simulated_yes_rewards': combined['completed_assignments']*p.reward_yes,
+            'group_selections': dict(sorted(groups.items())),
+        },
+        'capital_yes': {
+            'pledged_at_start_per_trial': initial['initial_pledged'],
+            'attacker_pledged_at_start_per_trial': initial['initial_attacker_pledged'],
+            'cumulative_seized_across_trials': combined['yes_seized'],
+            'mean_seized_per_trial': round(combined['yes_seized']/p.trials, 2),
+            'note': 'Trials are independent alternate histories; cumulative amounts are not actual circulation or issuance.'
+        },
+        'limitations': [
+            'This is an offline Monte Carlo research model, NOT CometBFT validator policy.',
+            'External cryptographic and identity-fraud proof validity are assumed, not verified by software.',
+            'A real protocol must separate absence from malicious intent and allow objective appeals.',
+            'Controller links and physical provider labels are not discoverable from ELO or IP alone.',
+            'Identity-proof fraction is an oracle assumption, not a Sybil-defense accomplishment.',
+            'Synthetic operators start with seeded performance; initial reputation farming cost is omitted.',
+            'No minting, burning, live YES, fee accounting, actual slashing or chain writes.',
+            'Consensus safety, network partitions and attack profit are not proven.',
+        ],
+    }
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    for f in Policy.__dataclass_fields__:
+        if f == 'quotas':
+            ap.add_argument('--quotas', help='comma-separated quotas for four brackets')
+        elif f == 'enforcement':
+            ap.add_argument('--enforcement', choices=('on', 'off'), default='on')
+        else:
+            default = getattr(Policy(), f)
+            ap.add_argument('--'+f.replace('_', '-'), default=default, type=type(default))
+    d = vars(ap.parse_args(argv))
+    d['enforcement'] = d['enforcement'] == 'on'
+    quotas = d.pop('quotas')
+    if quotas:
+        try:
+            d['quotas'] = tuple(int(v) for v in quotas.split(','))
+        except ValueError:
+            ap.error('invalid comma-separated quotas')
+    else:
+        left = d['seats']-d['foundation_seats']
+        d['quotas'] = tuple(left//4 + (i < left%4) for i in range(4))
+    try:
+        print(json.dumps(simulate(Policy(**d)), indent=2))
+    except ValueError as exc:
+        ap.error(str(exc))
+
+
+if __name__ == '__main__':
+    main()
