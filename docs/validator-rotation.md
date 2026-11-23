@@ -201,8 +201,8 @@ curl -sS "http://127.0.0.1:36657/validators?per_page=100" \
   | python3 -m json.tool
 ~~~
 
-Choose the operator address of an original validator to retire, **not validator
-1 while its power remains dominant**:
+Choose the operator address of an original validator to retire. Verify its
+current voting power and complete the safety preflight before unbonding:
 
 ~~~bash
 RETIRING="REPLACE_WITH_AN_ORIGINAL_yokevaloper_ADDRESS"
