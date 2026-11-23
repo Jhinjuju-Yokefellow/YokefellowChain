@@ -25,16 +25,15 @@ def run(*args):
 
 def replace_once(path: Path, old: str, new: str, count: int = 1, resume: bool = False):
     source = path.read_text()
-    # A failed patch may leave a prefix of the pinned transformations applied.
-    # Resume only when the exact expected replacement is already present.
-    if resume and new and source.count(new) == count:
-        return
-    if resume and not new and old not in source:
-        return
+    # When an exact old pattern is still present, always apply it first:
+    # the replacement can be a substring of the old value.
     found = source.count(old)
-    if found != count:
-        raise ValueError(f"Pinned source drift at {path}: expected {count} occurrences, found {found}: {old!r}")
-    path.write_text(source.replace(old, new))
+    if found == count:
+        path.write_text(source.replace(old, new))
+        return
+    if resume and found == 0 and ((new and source.count(new) == count) or not new):
+        return
+    raise ValueError(f"Path does not match pinned source or an already-applied patch: {path}; expected {count} matches, found {found}: {old!r}")
 
 
 def fork(upstream: Path, target: Path, resume: bool = False):
@@ -218,7 +217,7 @@ def verify(out: Path, check_toml=True) -> dict:
         raise ValueError("Unapproved inflation is enabled")
     for key in ("params", "deposit_params"):
         for field in ("min_deposit", "expedited_min_deposit"):
-            for coin in s["gov"].get(key, {}).get(field, []):
+            for coin in (s["gov"].get(key) or {}).get(field, []) or []:
                 if coin["denom"] != DENOM:
                     raise ValueError("Governance deposits do not use native YES")
     balances = s["bank"]["balances"]
