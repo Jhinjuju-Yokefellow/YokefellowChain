@@ -72,9 +72,28 @@ python3 scripts/native_yes_devnet.py verify --output .sandbox/native-yes-genesis
 
 This validates the existing four-node YES genesis before modifying only each node's CometBFT `[mempool]` configuration, requires all four configs to be recognizable before any write, and leaves the genesis, validator keys and original upstream network unchanged. It is safe to repeat. Start or restart the four validator processes after the change.
 
+## Recover from overlapping P2P and RPC ports
+
+An early native YES generator used P2P ports **36656–36659** while assigning RPC ports **36657–36660**, so validator 1's P2P port conflicted with validator 0's RPC port. The corrected generator uses P2P **37656–37659**, leaving RPC **36657–36660** unchanged.
+
+Stop any currently running native-YES validator processes with **Ctrl+C** in their own terminals before changing their local networking settings. Do not stop the independent upstream `local-4221` network or delete the node state.
+
+From the YokefellowChain repository checkout:
+
+~~~bash
+git pull --ff-only
+python3 -m unittest discover -s scripts -p 'test_native_yes_devnet.py' -v
+python3 scripts/native_yes_devnet.py configure-ports --output .sandbox/native-yes-genesis-v2
+python3 scripts/native_yes_devnet.py verify --output .sandbox/native-yes-genesis-v2
+~~~
+
+The repair command requires the already-verified four-node YES genesis and recognizes either the old or corrected P2P ports. It preflights all four TOML files before touching any; then edits **only** `[p2p].laddr` and `[p2p].persistent_peers`, keeping RPC listeners, private keys, genesis hashes, and validator state intact. Repeating the command is safe.
+
+Once validation succeeds, start all four `native-yes-genesis-v2` node homes in their separate terminals, then run the consensus check below. Any persistent `address already in use` after this repair requires identifying the existing process listening on the reported port before restarting.
+
 ## Start and verify the new nodes
 
-The isolated chain's CometBFT RPC ports are **36657–36660**, P2P ports **36656–36659**, and EVM JSON-RPC ports **28545, 28555, 28565, 28575**, avoiding the existing baseline and Anvil ports.
+The isolated chain's CometBFT RPC ports are **36657–36660**, P2P ports **37656–37659**, and EVM JSON-RPC ports **28545, 28555, 28565, 28575**, avoiding the existing baseline and Anvil ports.
 
 In four separate terminal sessions, change i to 0, 1, 2, 3:
 
