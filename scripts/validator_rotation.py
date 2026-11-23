@@ -356,7 +356,7 @@ def rotation_plan(base: Path, binary: Path, incoming: str, retiring: str) -> dic
     original = [v for v in active if v.get("operator_address") == retiring]
     if len(original) != 1 or len(active) < 5:
         raise ValueError("Five bonded validators and a known retiring operator are required")
-    # This is a plan only. Voting power is highly skewed by an earlier test delegation.
+    # This is only a plan. Validate current voting power; delegations can change since genesis.
     remaining = [v for v in active if v.get("operator_address") != retiring]
     if len(remaining) < 4:
         raise ValueError("Retirement would leave fewer than four bonded validators")
@@ -376,7 +376,7 @@ def rotation_plan(base: Path, binary: Path, incoming: str, retiring: str) -> dic
         "warning": (
             "Not an automatic retirement: verify owner self-delegation, all other delegations, "
             "CometBFT voting power, liveness and full transaction receipt first. "
-            "Stopping a bonded dominant validator can halt the entire devnet."
+            "Stopping any validator with >=1/3 of voting power can halt finality; evaluate the current set."
         ),
     }
 
