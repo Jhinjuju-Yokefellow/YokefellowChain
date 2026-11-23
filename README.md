@@ -2,7 +2,7 @@
 
 An isolated feasibility project for an **independent, EVM-compatible Yokefellow Layer 1**, built from Cosmos SDK, Cosmos EVM, and CometBFT components.
 
-**Status:** local prototype only. The isolated native-YES Cosmos EVM development chain has been built and live-tested on four local validators. The operator has verified block consensus, native YES bank/EVM transfers, staking, fee distribution, stable supply and validator restarts. This is **not** a secure public network, approved monetary policy, production bridge or deployed mainnet. Fifth-node registration and validator rotation are the next unverified milestone.
+**Status:** local prototype only. The isolated native-YES Cosmos EVM development chain has been built and live-tested on four local validators. The operator has verified block consensus, native YES bank/EVM transfers, staking, fee distribution, stable supply and validator restarts. This is **not** a secure public network, approved monetary policy, production bridge or deployed mainnet. A fifth validator has subsequently been registered on the existing devnet, and an original validator has been unbonded and retired while remaining nodes continued consensus. This was a local test, not independent-host or production security verification.
 
 ## Objectives
 
@@ -41,6 +41,9 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`scripts/native_yes_devnet.py`](scripts/native_yes_devnet.py) — pinned-source worktree fork and four-node local YES genesis builder
 - [`scripts/validator_rotation.py`](scripts/validator_rotation.py) — isolated fifth-node preparation, unsigned validator manifest and read-only membership/retirement checks
 - [`docs/validator-rotation.md`](docs/validator-rotation.md) — the step-by-step local fifth-validator onboarding and controlled rotation procedure
+- [`scripts/validator_lottery_sim.py`](scripts/validator_lottery_sim.py) — offline research simulator for reserved Yokefellow consensus seats, ELO band lotteries, assignment collateral and adversarial Sybil splits
+- [`scripts/test_validator_lottery_sim.py`](scripts/test_validator_lottery_sim.py) — deterministic tests for seat selection, collateral release and fixed-capital splitting
+- [`docs/validator-lottery-simulation.md`](docs/validator-lottery-simulation.md) — model assumptions, example scenarios and limitations
 
 ## First local action
 
@@ -51,3 +54,13 @@ The pinned upstream example has already passed the four-node baseline test. Use 
 ## Separation rule
 
 All endpoints, chain IDs, keys, genesis files, databases, and deployments created here must be independent from YokefellowNetwork, YokefellowV2, Base Sepolia, Base mainnet, and the current disposable Anvil environment. No real private keys, genesis validator keys, or `.env` values belong in Git.
+
+## Run the independent validator-lottery research model
+
+```bash
+python3 -m unittest discover -s scripts -p 'test_validator_lottery_sim.py' -v
+python3 scripts/validator_lottery_sim.py --sybils-per-attacker 1
+python3 scripts/validator_lottery_sim.py --sybils-per-attacker 4
+```
+
+Both examples hold attacker collateral constant while changing how many identities control it. This is an **offline, security-unverified experiment**: it does not change CometBFT's validator selection, staking, YES supply, or the running devnet. Inputs are not production policy.
