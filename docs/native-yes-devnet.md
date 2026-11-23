@@ -60,6 +60,18 @@ Forking checks exact upstream SHA b700a9e3c674efde774304da7528bc75c6652582 and c
 
 The generator reconciles bank metadata, mint, governance, fee market, EVM and the native ERC-20 pair; checks all four genesis files are identical; then invokes evmd genesis validate-genesis on each home. Worktrees, node state and private keys live in git-ignored .sandbox directories. Existing target folders cause errors rather than deletion.
 
+## Recover from EVM/CometBFT mempool mismatch
+
+If a validator reports `EVM mempool enabled ... want 'app', got 'flood'`, the generated CometBFT `config.toml` has the upstream flood mempool setting. The already-generated YES genesis remains valid. The new generator fixes the CometBFT mempool setting automatically for future devnets. For an existing four-node devnet, use:
+
+~~~bash
+git pull --ff-only
+python3 scripts/native_yes_devnet.py configure-mempool --output .sandbox/native-yes-genesis-v2
+python3 scripts/native_yes_devnet.py verify --output .sandbox/native-yes-genesis-v2
+~~~
+
+This validates the existing four-node YES genesis before modifying only each node's CometBFT `[mempool]` configuration, requires all four configs to be recognizable before any write, and leaves the genesis, validator keys and original upstream network unchanged. It is safe to repeat. Start or restart the four validator processes after the change.
+
 ## Start and verify the new nodes
 
 The isolated chain's CometBFT RPC ports are **36657–36660**, P2P ports **36656–36659**, and EVM JSON-RPC ports **28545, 28555, 28565, 28575**, avoiding the existing baseline and Anvil ports.
