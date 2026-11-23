@@ -27,6 +27,10 @@ If the checkout is elsewhere, run the script from its actual checkout path.
 
 The verifier makes **read-only CometBFT HTTP requests** to host-mapped ports 26657, 26667, 26677 and 26687. It checks the chain ID, nonzero heights, `catching_up` flags and identical block ID hashes at the same common block height. It exits nonzero on failures and does not alter the chain. The default expected chain ID is `local-4221`; override with `--chain-id` when testing a different network.
 
+## Native-YES implementation preparation (not yet live-validated)
+
+The branch now includes [`scripts/native_yes_devnet.py`](../scripts/native_yes_devnet.py) and [the complete build/run/verification procedure](../docs/native-yes-devnet.md). The script creates an isolated upstream worktree, patches the example chain to use `ayes` natively, generates four disposable validator homes, then checks the resulting Yokefellow genesis. It does not alter the verified four-node upstream network. The live Go build, native gas transfer and four-validator consensus proof remain pending.
+
 ## Next coding milestone
 
 Create a Yokefellow-specific Cosmos EVM application fork or module configuration with:
