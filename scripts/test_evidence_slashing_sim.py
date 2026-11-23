@@ -96,21 +96,111 @@ class SlashingModelTests(unittest.TestCase):
         self.assertEqual(claim.status, 'upheld')
         self.assertEqual(b.principal, 0)
 
-    def test_partial_penalty_keeps_insufficient_bond_unavailable(self):
-        p = self.policy(slash_bps_repeated_miss=1000)
+
+    def test_missed_assignment_extends_bond_but_never_seizes_yes(self):
+        p = self.policy(miss_cooldown_base=2, miss_cooldown_cap=16)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        b = o.bonds[0]
+        b.liability_until = 5
+        b.lock_until = 5
+        o.record.observe('miss', 0)
+        t.extend_miss_cooldown(o, b)
+        self.assertEqual(b.lock_until, 7)
+        self.assertFalse(b.available(6, p.bond_yes))
+        self.assertTrue(b.available(7, p.bond_yes))
+        self.assertIs(o.available_bond(6, p.bond_yes), o.bonds[1])
+        self.assertEqual(b.principal, p.bond_yes)
+        self.assertEqual(t.treasury_yes, 0)
+        self.assertEqual(t.claims, [])
+        self.assertFalse(o.banned)
+
+    def test_worsening_reliability_grows_cooldown_and_success_resets_streak(self):
+        p = self.policy(miss_cooldown_base=2, miss_cooldown_cap=16)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        b = o.bonds[0]
+        extras = []
+        for epoch in range(5):
+            b.liability_until = epoch + p.evidence_epochs + 1
+            b.lock_until = b.liability_until
+            o.record.observe('miss', epoch)
+            t.extend_miss_cooldown(o, b)
+            extras.append(b.lock_until - b.liability_until)
+        self.assertEqual(extras, [2, 4, 8, 16, 16])
+        previous_release = b.lock_until
+        o.record.observe('success', 5)
+        self.assertEqual(o.record.consecutive_misses, 0)
+        self.assertEqual(b.lock_until, previous_release)
+        b2 = o.bonds[1]
+        b2.liability_until = 11
+        b2.lock_until = 11
+        o.record.observe('miss', 6)
+        t.extend_miss_cooldown(o, b2)
+        self.assertEqual(b2.lock_until, 13)
+        self.assertEqual(t.treasury_yes, 0)
+
+    def test_performance_cooldown_changes_future_lottery_eligibility(self):
+        common = dict(seats=4, foundation_seats=4, quotas=(0, 0, 0, 0),
+                      foundation_nodes=1, foundation_bonds=1,
+                      honest_per_band=0, adversaries_per_band=0,
+                      evidence_epochs=1, miss_cooldown_base=2, epochs=5,
+                      trials=1)
+        good = m.Trial(self.policy(**common, honest_uptime=1))
+        poor = m.Trial(self.policy(**common, honest_uptime=0))
+        for epoch in range(5):
+            good.tick(epoch)
+            poor.tick(epoch)
+        self.assertEqual(good.stats['completed_assignments'], 3)
+        self.assertEqual(poor.stats['missed_votes'], 2)
+        self.assertEqual(poor.stats['miss_cooldowns_extended'], 2)
+        self.assertEqual(poor.treasury_yes, 0)
+        self.assertFalse(poor.by_name['YF-0'].banned)
+
+    def test_static_control_disables_performance_delay_not_evidence_window(self):
+        p = self.policy(cooldown_mode='static')
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        b = o.bonds[0]
+        b.liability_until = 5
+        b.lock_until = 5
+        o.record.observe('miss', 0)
+        t.extend_miss_cooldown(o, b)
+        self.assertEqual(b.lock_until, 5)
+        self.assertEqual(b.liability_until, 5)
+
+    def test_longer_performance_lock_does_not_extend_evidence_deadline(self):
+        p = self.policy(detection_delay=5)
         t = m.Trial(p)
         o = t.by_name['a-3-0-0']
         b = o.bonds[0]
-        b.lock_until = 5
-        c = t.claim('repeated_miss', o, b, 0)
-        t.process_claims(3)
-        self.assertEqual(c.status, 'upheld')
-        self.assertEqual(t.treasury_yes, 10)
-        self.assertEqual(b.principal, 90)
-        self.assertFalse(b.available(100, p.bond_yes))
-        self.assertIs(o.available_bond(100, p.bond_yes), o.bonds[1])
+        b.liability_until = 3
+        b.lock_until = 20
+        c = t.claim('equivocation', o, b, 0)
+        t.process_claims(5)
+        self.assertEqual(c.status, 'expired')
         self.assertFalse(o.banned)
-        self.assertGreater(o.suspended_until, 3)
+        self.assertEqual(b.principal, p.bond_yes)
+
+    def test_missed_duties_cannot_be_slashing_claims(self):
+        t = m.Trial(self.policy())
+        o = t.by_name['h-3-0']
+        with self.assertRaisesRegex(ValueError, 'unknown evidence category'):
+            t.claim('repeated_miss', o, o.bonds[0], 0)
+        self.assertEqual(t.treasury_yes, 0)
+
+    def test_withholding_and_honest_outages_never_slash(self):
+        p = self.policy(attack_mode='withhold', attack_epoch=0,
+                        honest_uptime=0, epochs=10, enforcement=True)
+        t = m.Trial(p)
+        for epoch in range(p.epochs):
+            t.tick(epoch)
+        self.assertGreater(t.stats['missed_votes'], 0)
+        self.assertGreater(t.stats['miss_cooldowns_extended'], 0)
+        self.assertEqual(t.treasury_yes, 0)
+        self.assertEqual(t.claims, [])
+        self.assertEqual(t.original_total,
+                         sum(b.principal for b in t.bonds.values()))
 
     def test_distinct_aliases_dont_multiply_attacker_money(self):
         for alias_count in (1, 2, 4):
