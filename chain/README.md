@@ -6,14 +6,14 @@ A four-node **upstream Cosmos EVM** local network has been booted and tested on 
 
 These observations demonstrate a healthy upstream development baseline, **not** Yokefellow-native YES, production fault tolerance, or rotating validators.
 
-## Proposed Yokefellow devnet identity
+## Yokefellow development chain identity
 
-See [devnet/identity.proposed.json](devnet/identity.proposed.json). Its values are **proposals**, not genesis values or code changes. In particular:
+The identity values originally proposed in [devnet/identity.proposed.json](devnet/identity.proposed.json) have now been implemented and live-tested in the **isolated disposable development chain**. They remain provisional for any production network. In particular:
 
-- `ayes` is a proposed 18-decimal native test denomination; it is not yet used by the chain.
-- `yokefellow-dev-1` and EVM chain ID `84532026` are provisional, isolated development identifiers; EVM ID uniqueness must be checked before any public deployment.
+- `ayes` is the live, 18-decimal native YES denomination on yokefellow-dev-1; it is not production issuance.
+- `yokefellow-dev-1` and EVM chain ID `84532026` identify the live isolated development network, not approved public identifiers.
 - No founder, community, validator or other YES genesis allocation is invented here. Emission and allocation rules must be explicitly reconciled with the existing Yokefellow tokenomics before applying them.
-- The working baseline continues using the upstream CometBFT validator set. Reputation selection, duty queue, penalties and fees are unimplemented.
+- The independent upstream local-4221 baseline is retained. Yokefellow's separate chain now uses four initial native YES genesis validators. Reputation selection and independent validator policy remain unimplemented.
 
 ## Repeatable baseline verification
 
@@ -27,9 +27,9 @@ If the checkout is elsewhere, run the script from its actual checkout path.
 
 The verifier makes **read-only CometBFT HTTP requests** to host-mapped ports 26657, 26667, 26677 and 26687. It checks the chain ID, nonzero heights, `catching_up` flags and identical block ID hashes at the same common block height. It exits nonzero on failures and does not alter the chain. The default expected chain ID is `local-4221`; override with `--chain-id` when testing a different network.
 
-## Native-YES implementation preparation (not yet live-validated)
+## Native-YES implementation and live proof
 
-The branch now includes [`scripts/native_yes_devnet.py`](../scripts/native_yes_devnet.py) and [the complete build/run/verification procedure](../docs/native-yes-devnet.md). The script creates an isolated upstream worktree, patches the example chain to use `ayes` natively, generates four disposable validator homes, then checks the resulting Yokefellow genesis. It does not alter the verified four-node upstream network. The live Go build, native gas transfer and four-validator consensus proof remain pending.
+The branch includes [`scripts/native_yes_devnet.py`](../scripts/native_yes_devnet.py) and [the build/run/verification procedure](../docs/native-yes-devnet.md). The fork is separate from the verified upstream network. The Go build, four-validator consensus, Cosmos and Ethereum-signed YES transfers, fee distribution, test supply conservation, delegation and restart recovery have been observed on the isolated devnet.
 
 ## Local native YES proof and validator onboarding
 
@@ -48,9 +48,9 @@ delegated to original validator 1 dominates the small genesis self-bonds.
 Do not interpret four or five node count as equal-voting-power fault tolerance,
 and do not stop the dominant validator as part of the first rotation.
 
-## Next coding milestone
+## Completed native YES foundation criteria
 
-Create a Yokefellow-specific Cosmos EVM application fork or module configuration with:
+The native YES application fork and local tests addressed:
 1. Separate chain identity and a reproducible, **disposable** four-validator test genesis.
 2. A true native YES denomination wired consistently through bank metadata, staking, fee market, fee collection and EVM denomination/chain ID configuration.
 3. Explicitly test-only allocations (with values documented and approved before minting), never production issuance.
