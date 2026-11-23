@@ -1,6 +1,6 @@
 # Native YES and Yokefellow genesis — isolated local milestone
 
-**State:** source and test tooling added to the devnet branch; full Go compilation and live four-node execution still require validation. The verified upstream network is not modified.
+**State:** isolated native YES devnet built and verified live: four-node consensus, bank and Ethereum-signed native YES transfers, fee accounting, staking delegation, supply conservation, and validator restarts. The verified upstream network remains untouched. This is a disposable test chain, not a public launch.
 
 ## Disposable devnet identity
 
@@ -16,7 +16,7 @@
 | Monetary issuance | Inflation disabled |
 | EIP-1559 base-fee burning | Disabled |
 
-These amounts are **disposable fixtures**, not a founder/community allocation, YES issuance policy or public circulating supply. Validator rotation is not part of this milestone.
+These amounts are **disposable fixtures**, not a founder/community allocation, YES issuance policy or public circulating supply. Validator rotation was not part of the original genesis milestone. It is the **next isolated milestone**, documented in [validator onboarding and rotation](validator-rotation.md).
 
 ## WSL/Linux commands
 
@@ -115,6 +115,6 @@ python3 scripts/verify-localnet.py --chain-id yokefellow-dev-1 \
 
 **Required live acceptance:** four new validators reach consensus, eth_chainId is **0x509db3a** (84532026), native YES transfers and gas debit correctly, Cosmos bank transfers/bonding use ayes, restarts preserve blocks, and the original local-4221 four-node verification still passes.
 
-The Python unit tests are not substitutes for building/running evmd. Do **not** attempt validator rotation, production YES issuance, a real USDC bridge, or existing contract migration until these executable checks pass.
+The original runtime acceptance checks have now been observed on the four-node local devnet. Python unit tests alone are never a substitute for live checks. The next isolated milestone is a fifth-node join and controlled validator rotation; see [validator onboarding and rotation](validator-rotation.md). Do **not** attempt production YES issuance, a real USDC bridge or existing contract migration based on local tests.
 
 Never commit or reuse generated keys, expose test signing endpoints publicly, or mistake this local validator group for a secure permissionless network.
