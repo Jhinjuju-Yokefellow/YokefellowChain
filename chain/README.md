@@ -1,5 +1,38 @@
-# Experimental chain implementation
+# Experimental Yokefellow chain implementation
 
-This folder is intentionally empty of chain source code until the upstream Cosmos EVM example has been built, booted, and pinned reproducibly.
+## Current state
 
-Next milestone: create the Yokefellow-specific Cosmos EVM application with an independent genesis and native test YES. Do not copy Git history or commit test private keys.
+A four-node **upstream Cosmos EVM** local network has been booted and tested on a Windows/WSL2 Docker host. The observed chain ID is `local-4221`. All four nodes agreed on block 23, and blocks 30 → 32 → 33 were finalized with one of the four validator containers stopped. The stopped node was restarted afterward.
+
+These observations demonstrate a healthy upstream development baseline, **not** Yokefellow-native YES, production fault tolerance, or rotating validators.
+
+## Proposed Yokefellow devnet identity
+
+See [devnet/identity.proposed.json](devnet/identity.proposed.json). Its values are **proposals**, not genesis values or code changes. In particular:
+
+- `ayes` is a proposed 18-decimal native test denomination; it is not yet used by the chain.
+- `yokefellow-dev-1` and EVM chain ID `84532026` are provisional, isolated development identifiers; EVM ID uniqueness must be checked before any public deployment.
+- No founder, community, validator or other YES genesis allocation is invented here. Emission and allocation rules must be explicitly reconciled with the existing Yokefellow tokenomics before applying them.
+- The working baseline continues using the upstream CometBFT validator set. Reputation selection, duty queue, penalties and fees are unimplemented.
+
+## Repeatable baseline verification
+
+In the existing Ubuntu clone, with all four nodes running:
+
+```bash
+python3 /mnt/c/Users/spyok/YokefellowChain/scripts/verify-localnet.py
+```
+
+If the checkout is elsewhere, run the script from its actual checkout path.
+
+The verifier makes **read-only CometBFT HTTP requests** to host-mapped ports 26657, 26667, 26677 and 26687. It checks the chain ID, nonzero heights, `catching_up` flags and identical block ID hashes at the same common block height. It exits nonzero on failures and does not alter the chain. The default expected chain ID is `local-4221`; override with `--chain-id` when testing a different network.
+
+## Next coding milestone
+
+Create a Yokefellow-specific Cosmos EVM application fork or module configuration with:
+1. Separate chain identity and a reproducible, **disposable** four-validator test genesis.
+2. A true native YES denomination wired consistently through bank metadata, staking, fee market, fee collection and EVM denomination/chain ID configuration.
+3. Explicitly test-only allocations (with values documented and approved before minting), never production issuance.
+4. Tests for gas payment, bank transfers, EVM transactions, denomination consistency, restart and multi-validator block agreement.
+
+Do not deploy or migrate existing Yokefellow contracts until those tests pass. No real keys, seed phrases, generated genesis validator keys, state directories, or secrets belong in Git.
