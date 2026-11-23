@@ -23,67 +23,106 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def replace_once(path: Path, old: str, new: str, count: int = 1):
+def replace_once(path: Path, old: str, new: str, count: int = 1, resume: bool = False):
     source = path.read_text()
+    # A failed patch may leave a prefix of the pinned transformations applied.
+    # Resume only when the exact expected replacement is already present.
+    if resume and new and source.count(new) == count:
+        return
+    if resume and not new and old not in source:
+        return
     found = source.count(old)
     if found != count:
         raise ValueError(f"Pinned source drift at {path}: expected {count} occurrences, found {found}: {old!r}")
     path.write_text(source.replace(old, new))
 
 
-def fork(upstream: Path, target: Path):
+def fork(upstream: Path, target: Path, resume: bool = False):
     if not (upstream / ".git").exists():
         raise ValueError("Expected a local git checkout of pinned cosmos/evm")
     actual = subprocess.check_output(["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True).strip()
     if actual != PIN:
         raise ValueError(f"Upstream must be pinned to {PIN}; received {actual}")
+    if target == upstream or upstream in target.parents:
+        raise ValueError("Fork target must not be the upstream checkout or inside it")
     if target.exists():
-        raise ValueError(f"Refusing to overwrite an existing fork: {target}")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    run("git", "-C", str(upstream), "worktree", "add", "--detach", str(target), PIN)
+        if not resume:
+            raise ValueError(f"Refusing to overwrite an existing fork: {target}; use fork --resume for a verified partial worktree")
+        if not (target / ".git").is_file():
+            raise ValueError("Resume target is not an isolated Git worktree")
+        top = Path(subprocess.check_output(
+            ["git", "-C", str(target), "rev-parse", "--show-toplevel"], text=True
+        ).strip()).resolve()
+        head = subprocess.check_output(["git", "-C", str(target), "rev-parse", "HEAD"], text=True).strip()
+        upstream_common = Path(subprocess.check_output(
+            ["git", "-C", str(upstream), "rev-parse", "--git-common-dir"], text=True
+        ).strip())
+        target_common = Path(subprocess.check_output(
+            ["git", "-C", str(target), "rev-parse", "--git-common-dir"], text=True
+        ).strip())
+        if not upstream_common.is_absolute():
+            upstream_common = (upstream / upstream_common).resolve()
+        if not target_common.is_absolute():
+            target_common = (target / target_common).resolve()
+        if top != target or head != PIN or upstream_common != target_common:
+            raise ValueError("Resume refused: target is not the expected pinned upstream worktree")
+    elif resume:
+        raise ValueError(f"Resume target does not exist: {target}")
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        run("git", "-C", str(upstream), "worktree", "add", "--detach", str(target), PIN)
+    marker = target / ".yokefellow-native-yes-ready"
+    if marker.exists():
+        if resume and marker.read_text().strip() == PIN:
+            print(f"Native YES worktree already patched: {target}")
+            return
+        raise ValueError("Unexpected completion marker in worktree")
 
     bech = target / "evmd/config/bech32.go"
     root = target / "evmd/cmd/evmd/cmd/root.go"
     testnet = target / "evmd/cmd/evmd/cmd/testnet.go"
-    replace_once(bech, 'Bech32Prefix = "cosmos"', 'Bech32Prefix = "yoke"')
-    replace_once(root, '\t"github.com/cosmos/evm/x/vm/types"\n', '')
-    replace_once(root,
+    def patch(path: Path, old: str, new: str, count: int = 1):
+        replace_once(path, old, new, count=count, resume=resume)
+
+    patch(bech, 'Bech32Prefix = "cosmos"', 'Bech32Prefix = "yoke"')
+    patch(root, '\t"github.com/cosmos/evm/x/vm/types"\n', '')
+    patch(root,
                  'config.InitAppConfig(types.DefaultEVMExtendedDenom, types.DefaultEVMChainID)',
                  'config.InitAppConfig("ayes", 84532026)')
-    replace_once(testnet, 'const TEST_DENOM = "atest"', 'const TEST_DENOM = "ayes"')
-    replace_once(testnet, 'evmCfg.EVMChainID = evmtypes.DefaultEVMChainID',
-                 'evmCfg.EVMChainID = 84532026')
-    replace_once(testnet, 'fmt.Sprintf("0.000006%s", sdk.DefaultBondDenom)',
+    patch(testnet, 'const TEST_DENOM = "atest"', 'const TEST_DENOM = "ayes"')
+    patch(testnet, 'evm.EVMChainID = evmtypes.DefaultEVMChainID',
+                 'evm.EVMChainID = 84532026')
+    patch(testnet, 'fmt.Sprintf("0.000006%s", sdk.DefaultBondDenom)',
                  'fmt.Sprintf("0.000006%s", TEST_DENOM)')
-    replace_once(testnet, 'sdk.NewCoin(sdk.DefaultBondDenom, valTokens)',
+    patch(testnet, 'sdk.NewCoin(sdk.DefaultBondDenom, valTokens)',
                  'sdk.NewCoin(TEST_DENOM, valTokens)')
-    replace_once(testnet,
+    patch(testnet,
                  'accTokens := sdk.TokensFromConsensusPower(1000, sdk.DefaultPowerReduction)',
                  'accTokens := math.NewIntWithDecimal(1_000, 18)', count=2)
-    replace_once(testnet,
+    patch(testnet,
                  'accStakingTokens := sdk.TokensFromConsensusPower(500, sdk.DefaultPowerReduction)\n',
                  '', count=2)
-    replace_once(testnet,
+    patch(testnet,
                  'sdk.NewCoin(TEST_DENOM, accTokens),\n\t\t\tsdk.NewCoin(sdk.DefaultBondDenom, accStakingTokens),',
                  'sdk.NewCoin(TEST_DENOM, accTokens),', count=1)
-    replace_once(testnet,
+    patch(testnet,
                  'sdk.NewCoin(TEST_DENOM, accTokens),\n\t\tsdk.NewCoin(sdk.DefaultBondDenom, accStakingTokens),',
                  'sdk.NewCoin(TEST_DENOM, accTokens),', count=1)
-    replace_once(testnet,
+    patch(testnet,
                  '\t\tif i == 0 {\n\t\t\tbals, accs := addExtraAccounts(kb, algo)\n\t\t\tgenBalances = append(genBalances, bals...)\n\t\t\tgenAccounts = append(genAccounts, accs...)\n\t\t}\n',
                  '')
     # Validator messages are signed in ayes; fix staking *before* collecting gentxs.
-    replace_once(testnet,
+    patch(testnet,
                  'appGenState := mbm.DefaultGenesis(clientCtx.Codec)\n',
                  'appGenState := mbm.DefaultGenesis(clientCtx.Codec)\n'
                  '\tvar stakingGenesis stakingtypes.GenesisState\n'
                  '\tclientCtx.Codec.MustUnmarshalJSON(appGenState[stakingtypes.ModuleName], &stakingGenesis)\n'
                  '\tstakingGenesis.Params.BondDenom = TEST_DENOM\n'
                  '\tappGenState[stakingtypes.ModuleName] = clientCtx.Codec.MustMarshalJSON(&stakingGenesis)\n')
-    replace_once(testnet,
+    patch(testnet,
                  'bankGenState.DenomMetadata = append(bankGenState.DenomMetadata, evmnetwork.GenerateBankGenesisMetadata(evmtypes.DefaultEVMChainID)...)',
                  'bankGenState.DenomMetadata = nil // Canonical native YES metadata installed after init-files')
-    replace_once(testnet, '\tevmnetwork "github.com/cosmos/evm/testutil/integration/evm/network"\n', '')
+    patch(testnet, '\tevmnetwork "github.com/cosmos/evm/testutil/integration/evm/network"\n', '')
     # Independent local ports, avoiding upstream baseline and Anvil.
     for old, new in (
         ("sdkRPCPort  = 26657", "sdkRPCPort  = 36657"),
@@ -95,8 +134,9 @@ def fork(upstream: Path, target: Path):
         ("evmGethMetricsPort = 8100", "evmGethMetricsPort = 18100"),
         ("p2pPortStart = 16656", "p2pPortStart = 36656"),
     ):
-        replace_once(testnet, old, new)
+        patch(testnet, old, new)
     run("gofmt", "-w", str(bech), str(root), str(testnet))
+    marker.write_text(PIN + "\n")
     print(f"Isolated source fork: {target}\nNext: cd {target} && make build")
 
 
@@ -240,6 +280,7 @@ def main():
     p = cmd.add_parser("fork")
     p.add_argument("--upstream", type=Path, default=Path.home() / "cosmos-evm")
     p.add_argument("--target", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-evm")
+    p.add_argument("--resume", action="store_true", help="Resume only an existing, pinned, isolated partial worktree")
     p = cmd.add_parser("genesis")
     p.add_argument("--binary", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-evm/build/evmd")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
@@ -248,7 +289,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "fork":
-            fork(args.upstream.resolve(), args.target.resolve())
+            fork(args.upstream.resolve(), args.target.resolve(), resume=args.resume)
         elif args.command == "genesis":
             generate(args.binary.resolve(), args.output.resolve())
         else:
