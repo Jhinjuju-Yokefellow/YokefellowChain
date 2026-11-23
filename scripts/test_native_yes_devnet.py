@@ -39,14 +39,21 @@ class NativeYESDevnetTests(unittest.TestCase):
         self.out = Path(self.tmp.name)
 
     def write(self, genesis):
-        for path in app.genesis_paths(self.out):
+        for i, path in enumerate(app.genesis_paths(self.out)):
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(genesis, sort_keys=True))
             (path.parent / "app.toml").write_text(
                 'minimum-gas-prices = "0.000006ayes"\n[evm]\nevm-chain-id = 84532026\n'
             )
+            other_peers = ",".join(
+                f"testpeer{j}@127.0.0.1:{app.LEGACY_P2P_PORT_START + j}"
+                for j in range(app.NODES) if j != i
+            )
             (path.parent / "config.toml").write_text(
-                '[mempool]\ntype = "flood"\nsize = 5000\n[p2p]\ntype = "flood"\n'
+                f'[rpc]\nladdr = "tcp://0.0.0.0:{app.RPC_PORT_START + i}"\n'
+                '[mempool]\ntype = "flood"\nsize = 5000\n'
+                f'[p2p]\ntype = "flood"\nladdr = "tcp://0.0.0.0:{app.LEGACY_P2P_PORT_START + i}"\n'
+                f'persistent_peers = "{other_peers}"\n'
             )
 
     def test_native_yes_consistency(self):
@@ -140,6 +147,9 @@ class NativeYESDevnetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mempool.type = app"):
             app.verify(self.out)
         app.configure_mempool(self.out)
+        with self.assertRaisesRegex(ValueError, "P2P port conflicts"):
+            app.verify(self.out)
+        app.configure_ports(self.out)
         self.assertTrue(app.verify(self.out)["passed"])
         for i in range(app.NODES):
             config = (self.out / f"node{i}/evmd/config/config.toml").read_text()
@@ -156,6 +166,30 @@ class NativeYESDevnetTests(unittest.TestCase):
             app.configure_mempool(self.out)
         first = (self.out / "node0/evmd/config/config.toml").read_text()
         self.assertIn('[mempool]\ntype = "flood"', first)
+
+    def test_p2p_ports_do_not_overlap_rpc_and_preserve_genesis(self):
+        self.write(app.customize(sample()))
+        app.configure_mempool(self.out)
+        baseline = [p.read_bytes() for p in app.genesis_paths(self.out)]
+        app.configure_ports(self.out)
+        self.assertTrue(app.verify(self.out)["passed"])
+        for i in range(app.NODES):
+            config = (self.out / f"node{i}/evmd/config/config.toml").read_text()
+            self.assertIn(f'laddr = "tcp://0.0.0.0:{app.P2P_PORT_START + i}"', config)
+            self.assertIn(f'laddr = "tcp://0.0.0.0:{app.RPC_PORT_START + i}"', config)
+            self.assertNotIn(f'tcp://0.0.0.0:{app.LEGACY_P2P_PORT_START + i}"', config)
+        self.assertEqual(baseline, [p.read_bytes() for p in app.genesis_paths(self.out)])
+        app.configure_ports(self.out)
+        self.assertTrue(app.verify(self.out)["passed"])
+
+    def test_p2p_repair_rejects_bad_peer_without_partial_changes(self):
+        self.write(app.customize(sample()))
+        bad = self.out / "node3/evmd/config/config.toml"
+        bad.write_text(bad.read_text().replace(":36656", ":39999"))
+        with self.assertRaisesRegex(ValueError, "Unrecognized local P2P port"):
+            app.configure_ports(self.out)
+        first = (self.out / "node0/evmd/config/config.toml").read_text()
+        self.assertIn(f'tcp://0.0.0.0:{app.LEGACY_P2P_PORT_START}"', first)
 
     def test_source_drift_rejected(self):
         f = self.out / "go.go"
