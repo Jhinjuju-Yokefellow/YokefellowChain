@@ -15,15 +15,49 @@ The standalone script scripts/validator_rotation.py provides:
 
 ## Voting power warning
 
-Each original genesis validator was initially bonded with 100,000,000 ayes
-(0.0000000001 test YES). A subsequent live test delegated **1 YES** to validator
-1, making its *current* consensus voting power much larger than the others.
-Four validator processes **do not** imply four equally powered validators.
+Each original genesis validator self-bonded **100 test YES**
+(100,000,000,000,000,000,000 ayes); this is consistent with the observed
+900 YES remaining from a 1,000 YES genesis account. A subsequent live test
+delegated **1 YES** to validator 1. Its stake is therefore approximately
+101 YES versus 100 YES each for the other original validators, before
+accounting for any other onchain staking changes.
 
-The fifth validator's initial bond is intentionally the **original genesis
-bond amount**, not 1 YES. Do not stop the currently dominant validator or
-assume the chain tolerates failure of any arbitrary single node. Voting power
-must be measured and rebalanced in a later safety milestone.
+The fifth validator's initial bond is deliberately the **original 100 YES
+self-bond**, not 1 YES. This is disposable staking from already existing
+YES, not extra issuance. The script reads the real genesis gentxs and
+rejects any bond exceeding 100 YES. Independent nodes are not equivalent
+to independent physical hosts; measure live voting power and consensus
+quorum before any real-world fault-tolerance or validator-retirement claims.
+
+## Recovery from the first node4 startup attempt
+
+If the preparation command previously reported **"Genesis bond size is
+outside the safe test bounds"**, the earlier script assumed an incorrect
+1 YES upper bound; the corrected bound is 100 YES, matching genesis.
+
+A manual attempt to start node4 **before** successful preparation can create
+a default home with the upstream CometBFT `[mempool].type = "flood"`.
+This is **not** a configured Yokefellow fifth node. The onboarding tool refuses
+to overwrite it. Preserve it by renaming the placeholder *only if node4
+is not running* and the failed initial startup was the only action taken in
+that home:
+
+~~~bash
+cd /mnt/c/Users/spyok/YokefellowChain
+BASE="$PWD/.sandbox/native-yes-genesis-v2"
+if [ -e "$BASE/node4" ]; then
+  if [ -e "$BASE/node4-first-start-preserved" ]; then
+    echo "Backup already exists; do not overwrite it" >&2
+  else
+    mv -- "$BASE/node4" "$BASE/node4-first-start-preserved"
+  fi
+fi
+~~~
+
+This moves only node4, **never nodes 0–3**, and never deletes generated files.
+If node4 holds useful state or keys, inspect them before moving it.
+Also inspect an existing `.node4-preparing` staging directory rather than
+deleting it. If either backup or staging conflicts, stop and investigate.
 
 ## 1. Prepare node4 from the live existing chain
 
