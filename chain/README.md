@@ -31,6 +31,23 @@ The verifier makes **read-only CometBFT HTTP requests** to host-mapped ports 266
 
 The branch now includes [`scripts/native_yes_devnet.py`](../scripts/native_yes_devnet.py) and [the complete build/run/verification procedure](../docs/native-yes-devnet.md). The script creates an isolated upstream worktree, patches the example chain to use `ayes` natively, generates four disposable validator homes, then checks the resulting Yokefellow genesis. It does not alter the verified four-node upstream network. The live Go build, native gas transfer and four-validator consensus proof remain pending.
 
+## Local native YES proof and validator onboarding
+
+The disposable yokefellow-dev-1 chain has now passed live four-node consensus,
+Cosmos bank transfer, Ethereum-signed native YES transfer, fee accounting
+(2% community tax and four validator reward allocations), staking delegation,
+4,000-test-YES supply preservation, and individual validator restart checks.
+
+The next local proof is a fifth node joining the SAME live chain through
+the normal onchain validator registration path. See
+[validator onboarding and rotation](../docs/validator-rotation.md), plus
+[scripts/validator_rotation.py](../scripts/validator_rotation.py).
+
+**The current test validator voting powers are unequal:** the 1 YES stake
+delegated to original validator 1 dominates the small genesis self-bonds.
+Do not interpret four or five node count as equal-voting-power fault tolerance,
+and do not stop the dominant validator as part of the first rotation.
+
 ## Next coding milestone
 
 Create a Yokefellow-specific Cosmos EVM application fork or module configuration with:
