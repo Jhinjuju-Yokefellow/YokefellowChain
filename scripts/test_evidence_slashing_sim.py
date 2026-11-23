@@ -29,7 +29,8 @@ class SlashingModelTests(unittest.TestCase):
         t = m.Trial(p)
         operator = t.by_name['YF-0']
         b = operator.available_bond(0, p.bond_yes)
-        b.lock_until = 0 + p.evidence_epochs + 1
+        b.liability_until = 0 + p.evidence_epochs + 1
+        b.lock_until = b.liability_until
         for epoch in range(0, p.evidence_epochs + 1):
             self.assertFalse(b.available(epoch, p.bond_yes))
         self.assertTrue(b.available(p.evidence_epochs+1, p.bond_yes))
@@ -39,6 +40,7 @@ class SlashingModelTests(unittest.TestCase):
         t = m.Trial(p)
         o = t.by_name['a-3-0-0']
         b = o.bonds[0]
+        b.liability_until = 5
         b.lock_until = 5
         initial = t.original_total
         claim = t.claim('equivocation', o, b, 0)
@@ -60,6 +62,7 @@ class SlashingModelTests(unittest.TestCase):
         t = m.Trial(p)
         o = t.by_name['h-3-0']
         b = o.bonds[0]
+        b.liability_until = 5
         b.lock_until = 5
         claim = t.claim('equivocation', o, b, 0, valid=False)
         t.process_claims(1)
@@ -75,6 +78,7 @@ class SlashingModelTests(unittest.TestCase):
         t = m.Trial(p)
         o = t.by_name['a-3-0-0']
         b = o.bonds[0]
+        b.liability_until = 2
         b.lock_until = 2
         claim = t.claim('equivocation', o, b, 0)
         t.process_claims(3)
@@ -87,6 +91,7 @@ class SlashingModelTests(unittest.TestCase):
         t = m.Trial(p)
         o = t.by_name['a-3-0-0']
         b = o.bonds[0]
+        b.liability_until = 3
         b.lock_until = 3
         claim = t.claim('equivocation', o, b, 0)
         t.process_claims(1)
@@ -277,7 +282,9 @@ class SlashingModelTests(unittest.TestCase):
 
     def test_refuses_invalid_config(self):
         for attrs in (dict(attacker_aliases=5), dict(identity_proof_fraction=1.1),
-                      dict(slash_bps_equivocation=10001), dict(quotas=(0, 0, 0, 0))):
+                      dict(slash_bps_equivocation=10001), dict(quotas=(0, 0, 0, 0)),
+                      dict(miss_cooldown_base=20, miss_cooldown_cap=16),
+                      dict(cooldown_mode='unsupported')):
             with self.subTest(attrs=attrs), self.assertRaises(ValueError):
                 m.Policy(**{**self.policy().__dict__, **attrs}).validate()
 
