@@ -33,7 +33,7 @@ func (s SupplyLedger) values()(expected,reduced,restored *big.Int,err error){
 func (s SupplyLedger) Validate(gross,actual *big.Int) error {
  expected,reduced,restored,err:=s.values()
  if err!=nil{return err}
- if gross==nil || gross.Sign()<0 || gross.Cmp(integer(MaxSupplyAyes))>0{return fmt.Errorf("invalid scheduled YES issuance")}
+ if gross==nil || gross.Sign()<0 || gross.Cmp(integer(MaxSupplyFellows))>0{return fmt.Errorf("invalid scheduled YES issuance")}
  pending:=new(big.Int).Sub(reduced,restored)
  if new(big.Int).Add(expected,pending).Cmp(gross)!=0{return fmt.Errorf("YES issuance and supply ledger disagree")}
  if actual!=nil && actual.Cmp(expected)!=0{return fmt.Errorf("YES actual supply differs from finalized ledger")}

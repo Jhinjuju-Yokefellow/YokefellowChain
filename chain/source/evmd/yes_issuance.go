@@ -86,7 +86,7 @@ func (app *EVMD) initYESIssuance(ctx sdk.Context,genesisTime time.Time, raw json
 }
 
 // The bank MsgSend is authenticated by the standard SDK ante handler.
-// Exactly one signed self-transfer of one aye, with the explicit issuance
+// Exactly one signed self-transfer of one fellow, with the explicit issuance
 // memo, authorizes minting. No authz wrapper, EVM call or third-party sender
 // can use this entry point. Standard transaction caching makes the bank
 // writes and issuance cursor atomic on a successful finalized transaction.
@@ -102,7 +102,7 @@ func (app *EVMD) yesIssuancePostHandler(ctx sdk.Context,tx sdk.Tx,_ bool,success
  if len(msgs)!=1{return ctx,fmt.Errorf("issuance requires exactly one signed treasury self-transfer")}
  msg,ok:=msgs[0].(*banktypes.MsgSend)
  if !ok || msg.FromAddress!=state.Treasury || msg.ToAddress!=state.Treasury || len(msg.Amount)!=1 || msg.Amount[0].Denom!=yesDenom || !msg.Amount[0].Amount.Equal(sdkmath.OneInt()) {
-  return ctx,fmt.Errorf("issuance requires a signed one-aye treasury self-transfer")
+  return ctx,fmt.Errorf("issuance requires a signed one-fellow treasury self-transfer")
  }
  treasury,err:=app.yesTreasury(ctx,state.Treasury)
  if err!=nil{return ctx,err}

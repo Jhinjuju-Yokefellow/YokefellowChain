@@ -9,8 +9,8 @@ import (
 const (
  EmissionYears = 23
  YearSeconds int64 = 365 * 24 * 60 * 60
- MaxSupplyAyes = "912502138000000000000000000"
- YearOneAyes = "65871016074533234203852910"
+ MaxSupplyFellows = "912502138000000000000000000"
+ YearOneFellows = "65871016074533234203852910"
 )
 
 func integer(value string) *big.Int {
@@ -19,24 +19,24 @@ func integer(value string) *big.Int {
  return n
 }
 
-// AnnualCap returns the original YES issuance schedule in integer ayes.
+// AnnualCap returns the original YES issuance schedule in integer fellows.
 // Year 23 reconciles all integer truncation against the original supply ceiling.
 func AnnualCap(year int) (*big.Int, error) {
  if year < 1 || year > EmissionYears { return nil, fmt.Errorf("invalid emission year %d", year) }
- cap := integer(YearOneAyes)
+ cap := integer(YearOneFellows)
  prior := new(big.Int)
  for y := 1; y < EmissionYears; y++ {
   if y == year { return cap, nil }
   prior.Add(prior, cap)
   cap.Mul(cap, big.NewInt(95)).Quo(cap, big.NewInt(100))
  }
- return new(big.Int).Sub(integer(MaxSupplyAyes), prior), nil
+ return new(big.Int).Sub(integer(MaxSupplyFellows), prior), nil
 }
 
-// Allocation gives the validator reserve 5% (rounded down to ayes),
-// with every remaining aye assigned to the treasury.
+// Allocation gives the validator reserve 5% (rounded down to fellows),
+// with every remaining fellow assigned to the treasury.
 func Allocation(amount *big.Int) (reserve, treasury *big.Int, err error) {
- if amount == nil || amount.Sign() < 0 || amount.Cmp(integer(MaxSupplyAyes)) > 0 { return nil, nil, fmt.Errorf("invalid YES issuance amount") }
+ if amount == nil || amount.Sign() < 0 || amount.Cmp(integer(MaxSupplyFellows)) > 0 { return nil, nil, fmt.Errorf("invalid YES issuance amount") }
  reserve = new(big.Int).Mul(amount, big.NewInt(5))
  reserve.Quo(reserve, big.NewInt(100))
  treasury = new(big.Int).Sub(amount, reserve)

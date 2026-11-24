@@ -12,7 +12,7 @@ func TestAnnualSchedule(t *testing.T) {
  for y := 1; y <= EmissionYears; y++ {
   amount, err := AnnualCap(y)
   if err != nil || amount.Sign() <= 0 { t.Fatalf("year %d: %v", y, err) }
-  if y == 1 && amount.String() != YearOneAyes { t.Fatal("wrong first year") }
+  if y == 1 && amount.String() != YearOneFellows { t.Fatal("wrong first year") }
   if y > 1 && y < EmissionYears {
    want := new(big.Int).Quo(new(big.Int).Mul(previous, big.NewInt(95)), big.NewInt(100))
    if amount.Cmp(want) != 0 { t.Fatalf("wrong decay year %d", y) }
@@ -23,7 +23,7 @@ func TestAnnualSchedule(t *testing.T) {
   total.Add(total, amount)
   previous = amount
  }
- if total.String() != MaxSupplyAyes { t.Fatalf("wrong ceiling: %s", total) }
+ if total.String() != MaxSupplyFellows { t.Fatalf("wrong ceiling: %s", total) }
  for _, y := range []int{0,24} { if _, err := AnnualCap(y); err == nil { t.Fatal("invalid year accepted") } }
  if _, _, err := Allocation(big.NewInt(-1)); err == nil { t.Fatal("negative amount accepted") }
 }

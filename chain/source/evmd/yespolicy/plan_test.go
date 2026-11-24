@@ -21,6 +21,6 @@ func TestAnnualPlanGenesisCreditAndReplay(t *testing.T) {
  cap2,_:=AnnualCap(2); cap3,_:=AnnualCap(3)
  if p.Mint.Cmp(new(big.Int).Add(cap2,cap3))!=0 { t.Fatal("catchup amount") }
  p,err=Plan(start,start.Add(24*time.Duration(YearSeconds)*time.Second),0,credit)
- if err!=nil || new(big.Int).Add(p.Mint,credit).String()!=MaxSupplyAyes { t.Fatal("lifetime cap",err) }
+ if err!=nil || new(big.Int).Add(p.Mint,credit).String()!=MaxSupplyFellows { t.Fatal("lifetime cap",err) }
  if _,err=Plan(start,start.Add(24*time.Duration(YearSeconds)*time.Second),23,credit);err==nil { t.Fatal("mint after completion") }
 }

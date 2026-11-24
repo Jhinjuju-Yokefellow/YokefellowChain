@@ -6,7 +6,7 @@ import (
  "time"
 )
 
-// FeeSplit carries fractional ayes forward so the treasury receives exactly
+// FeeSplit carries fractional fellows forward so the treasury receives exactly
 // floor(cumulative fees / 5) regardless of how fees are spread across blocks.
 func FeeSplit(fees *big.Int, carry int64) (treasury, validators *big.Int, nextCarry int64, err error) {
  if fees == nil || fees.Sign() < 0 || carry < 0 || carry >= 5 {return nil,nil,0,fmt.Errorf("invalid fee split")}
