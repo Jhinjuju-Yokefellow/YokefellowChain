@@ -231,6 +231,39 @@ class ResilienceTests(unittest.TestCase):
         self.assertEqual(t.fine_fund, 0)
         t.assert_economy()
 
+    def test_rolling_economic_attack_accounts_for_each_next_penalty(self):
+        p = self.policy(penalty_source='bond', penalty_scope='miss',
+                        penalty_schedule='rolling', miss_penalty_multiplier=5,
+                        attacker_motivation='economic', disruption_value_yes=43)
+        records = [m.base.seed_record(180) for _ in range(7)]
+        self.assertTrue(m.should_attack(p, 7, records))
+        records[0].observe('miss', 0)
+        records[0].observe('success', 1)
+        self.assertFalse(m.should_attack(p, 7, records))
+        self.assertTrue(m.should_attack(replace(p, disruption_value_yes=48), 7, records))
+        self.assertEqual(records[0].misses, 1)
+
+    def test_escalating_penalty_is_charged_only_to_actual_missed_duty(self):
+        from unittest.mock import patch
+        p = self.policy(seats=4, foundation_seats=4, quotas=(0,0,0,0),
+                        foundation_nodes=4, foundation_bonds=1,
+                        honest_per_band=0, adversaries_per_band=0,
+                        honest_uptime=.5, retry_rounds=0, check_replacement=0,
+                        penalty_source='bond', miss_penalty_multiplier=5,
+                        penalty_scope='miss', penalty_schedule='rolling')
+        t = m.Trial(p)
+        for op in t.operators:
+            op.record.observe('miss', -2)
+            op.record.observe('success', -1)
+        with patch.object(t.rng, 'random', side_effect=[.9,.1,.1,.1]):
+            selected = t.tick(0)
+        self.assertEqual(t.stats['unresolved_stalls'], 0)
+        self.assertEqual(t.stats['completed_assignments'], 3)
+        self.assertEqual(t.fine_fund, 10)
+        self.assertEqual(t.stats['honest_rolling_penalty_extra_yes'], 5)
+        self.assertEqual(sorted(b.principal for _, b in selected), [90,100,100,100])
+        t.assert_economy()
+
     def test_invalid_research_configuration(self):
         for kw in ({'retry_rounds': -1}, {'band_policy':'invented'},
                    {'attacker_motivation':'invented'}, {'check_replacement':2},
