@@ -10,7 +10,7 @@ RUN test "$(git hash-object /history/spot_exchange.go)" = bcb38e3272737b0d04f57c
     python3 scripts/native_yes_devnet.py fork --upstream /upstream --target /release-old && \
     gofmt < /history/spot_exchange.go > /release-old/evmd/spot_exchange.go && \
     git -C /upstream show HEAD:evmd/upgrades.go > /release-old/evmd/upgrades.go
-RUN cd /release-old && make build && cd /release-new && make build
+RUN cd /release-old && make build VERSION=0.7.0-beta.0-85-gb700a9e3 && cd /release-new && make build VERSION=0.7.0-beta.0-85-gb700a9e3
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates gosu && rm -rf /var/lib/apt/lists/* && useradd --system --user-group --home-dir /data --shell /usr/sbin/nologin yokefellow
 COPY --from=builder /release-old/build/evmd /opt/yokefellow/genesis/evmd

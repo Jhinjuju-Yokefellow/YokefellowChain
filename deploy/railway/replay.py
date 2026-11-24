@@ -3,6 +3,8 @@
 import argparse
 import base64
 import hashlib
+import gzip
+import io
 import json
 import os
 from pathlib import Path
@@ -53,6 +55,9 @@ def main():
     if os.getenv("RAILWAY_ENVIRONMENT_ID") and os.getenv("RAILWAY_VOLUME_MOUNT_PATH")!="/data":
         raise ValueError("Railway persistent /data volume required")
     raw=a.genesis.read_bytes() if a.genesis else base64.b64decode(os.environ["YF_GENESIS_BASE64"],validate=True)
+    if not a.genesis and raw.startswith(b"\x1f\x8b"):
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as compressed:
+            raw=compressed.read(20064)
     if hashlib.sha256(raw).hexdigest()!=GENESIS_SHA:
         raise ValueError("Wrong fast-devnet genesis checksum")
     home.parent.mkdir(parents=True,exist_ok=True)
