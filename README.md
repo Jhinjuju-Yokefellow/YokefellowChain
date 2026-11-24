@@ -61,6 +61,7 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`docs/principal-penalty-research.md`](docs/principal-penalty-research.md) — fivefold missed-duty penalties from assignment principal, funded redeposits, and depletion tests
 - [`docs/escalating-principal-penalties.md`](docs/escalating-principal-penalties.md) — bounded rolling financial escalation, funded restoration, and matched outage/concentration experiments
 - [`docs/reserve-recovery-and-capital-research.md`](docs/reserve-recovery-and-capital-research.md) — fixed attacker capital and precommitted independent reserve recovery probes
+- [`docs/population-scale-research.md`](docs/population-scale-research.md) — exact network sizes, fixed/percentage attacker capital, bracket eligibility and reserve diagnostics
 
 ## First local action
 
