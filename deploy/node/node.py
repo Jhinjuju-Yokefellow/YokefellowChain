@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""Single-host installer for one Yokefellow node; Linux/systemd, Python 3.11+.
+No wallet private keys, genesis allocations, automatic staking or consensus-key restore.
+"""
+import argparse
+import base64
+import datetime as dt
+import fcntl
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import urllib.request
+
+USER = "yokefellow"
+HOME = Path("/var/lib/yokefellow/node")
+CONF = Path("/etc/yokefellow")
+BIN = Path("/opt/yokefellow/releases")
+UNIT = "yokefellow-node.service"
+LOCAL_RPC = "http://127.0.0.1:26657"
+HERE = Path(__file__).resolve().parent
+
+def run(*args, **kw):
+    return subprocess.run([str(a) for a in args], check=True, **kw)
+
+def read_json(p):
+    return json.loads(Path(p).read_text())
+
+def digest(p):
+    with Path(p).open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+def require_hash(p, expected):
+    if not re.fullmatch(r"[a-fA-F0-9]{64}", expected) or digest(p) != expected.lower():
+        raise ValueError(f"SHA256 mismatch: {p}")
+
+def atomic(path, contents, mode=0o644):
+    path = Path(path)
+    fd, name = tempfile.mkstemp(prefix="."+path.name+".", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), mode)
+            f.write(contents)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+def put_json(path, obj, mode=0o644):
+    atomic(path, json.dumps(obj, indent=2)+"\n", mode)
+
+def root():
+    if os.geteuid() != 0 or not Path("/run/systemd/system").is_dir():
+        raise ValueError("Use sudo on a Linux host booted with systemd.")
+
+def set_toml(path, changes):
+    # Change only named keys in the exact generated template; fail on drift.
+    path = Path(path)
+    lines = path.read_text().splitlines()
+    found = set()
+    section = ""
+    for i, line in enumerate(lines):
+        h = re.match(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$", line)
+        if h:
+            section = h.group(1)
+            continue
+        m = re.match(r"^\s*([A-Za-z0-9_-]+)\s*=", line)
+        if not m:
+            continue
+        key = (section, m.group(1))
+        if key not in changes:
+            continue
+        if key in found:
+            raise ValueError(f"Duplicate configuration field {key}")
+        val = changes[key]
+        lines[i] = m.group(1)+" = "+json.dumps(val)
+        found.add(key)
+    missing = set(changes)-found
+    if missing:
+        raise ValueError(f"Missing configuration fields in {path}: {sorted(missing)}")
+    result = "\n".join(lines)+"\n"
+    parsed = tomllib.loads(result)
+    for (section, key), expected in changes.items():
+        cur = parsed
+        if section:
+            for part in section.split("."):
+                cur = cur[part]
+        if cur[key] != expected:
+            raise ValueError(f"Configuration verification failed for {section}.{key}")
+    atomic(path, result, 0o600)
+
+def peer_ids(peers):
+    ids = []
+    for p in peers:
+        if not re.fullmatch(r"[a-f0-9]{40}@[A-Za-z0-9.-]+:[0-9]{1,5}", p):
+            raise ValueError("Peers must be nodeID@IPv4-or-DNS:port (no IPv6 peer syntax yet).")
+        if not 1 <= int(p.rsplit(":", 1)[1]) <= 65535:
+            raise ValueError("Invalid peer port.")
+        ids.append(p.split("@")[0])
+    if len(ids) != len(set(ids)):
+        raise ValueError("Duplicate peer identity.")
+    return ids
+
+def configure(home, a, genesis):
+    ids = peer_ids(a.peer)
+    hidden = a.private_peer_id
+    if any(not re.fullmatch(r"[a-f0-9]{40}", i) for i in hidden):
+        raise ValueError("Invalid private peer ID.")
+    is_validator = a.role == "validator"
+    if is_validator and (len(ids) < 2 or len(a.sentry_ip) < 2):
+        raise ValueError("Validators require at least two sentry peers and their source IPv4 addresses.")
+    if a.role == "sentry" and not hidden:
+        raise ValueError("Sentries require protected validator node IDs via --private-peer-id.")
+    if a.role != "sentry" and hidden:
+        raise ValueError("Only sentries accept --private-peer-id.")
+    if not ids:
+        raise ValueError("Specify known persistent peers; do not create an isolated chain.")
+    if a.role != "validator" and a.sentry_ip:
+        raise ValueError("--sentry-ip is for validator hosts only.")
+    for ip in a.sentry_ip:
+        ipaddress.IPv4Address(ip)
+    if a.external_address and (is_validator or not re.fullmatch(r"[A-Za-z0-9.-]+:26656", a.external_address)):
+        raise ValueError("Only public peers may advertise DNS-or-IPv4:26656.")
+    set_toml(home/"config/config.toml", {
+        ("rpc","laddr"):"tcp://127.0.0.1:26657", ("rpc","unsafe"):False,
+        ("rpc","cors_allowed_origins"):[],
+        ("p2p","laddr"):"tcp://0.0.0.0:26656",
+        ("p2p","external_address"):a.external_address or "",
+        ("p2p","seeds"):"",
+        ("p2p","persistent_peers"): ",".join(a.peer),
+        ("p2p","private_peer_ids"): ",".join(hidden),
+        ("p2p","unconditional_peer_ids"): ",".join(sorted(set(ids+hidden))),
+        ("p2p","pex"):not is_validator,
+        ("p2p","addr_book_strict"):False if is_validator or a.role=="sentry" else True,
+        ("mempool","type"):"nop",
+        ("statesync","enable"):False,
+        ("instrumentation","prometheus"):True,
+        ("instrumentation","prometheus_listen_addr"):"127.0.0.1:26660",
+    })
+    # Keep full historical blocks and application state during initial rollout.
+    # Disk requirements must be measured before changing pruning.
+    set_toml(home/"config/app.toml", {
+        ("","minimum-gas-prices"):a.min_gas_prices,
+        ("","pruning"):"nothing",
+        ("","min-retain-blocks"):0,
+        ("api","enable"):False, ("api","address"):"tcp://127.0.0.1:1317",
+        ("api","enabled-unsafe-cors"):False,
+        ("grpc","enable"):False, ("grpc","address"):"127.0.0.1:9090",
+        ("grpc-web","enable"):False,
+        ("evm","evm-chain-id"):a.evm_chain_id,
+        ("evm","geth-metrics-address"):"127.0.0.1:8100",
+        ("json-rpc","enable"):a.role=="rpc",
+        ("json-rpc","address"):"127.0.0.1:8545",
+        ("json-rpc","ws-address"):"127.0.0.1:8546",
+        ("json-rpc","ws-origins"):["localhost"],
+        ("json-rpc","api"):"eth,net,web3",
+        ("json-rpc","allow-insecure-unlock"):False,
+        ("json-rpc","allow-unprotected-txs"):False,
+        ("json-rpc","enable-indexer"):a.role=="rpc",
+        ("json-rpc","enable-profiling"):False,
+        ("json-rpc","metrics-address"):"127.0.0.1:6060",
+        ("json-rpc","gas-cap"):10_000_000,
+        ("json-rpc","http-body-limit"):1_048_576,
+        ("json-rpc","max-open-connections"):128,
+        ("json-rpc","batch-request-limit"):25,
+        ("json-rpc","batch-response-max-size"):4_194_304,
+        ("json-rpc","block-range-cap"):2000,
+        ("json-rpc","logs-cap"):2000,
+    })
+
+def firewall(a):
+    # Narrow filter: leaves SSH and other existing firewall policy untouched.
+    # IPv6 is not used for validator peer allowlists and is blocked there.
+    allowed = ""
+    if a.role=="validator":
+        ips = ", ".join(str(ipaddress.IPv4Address(ip)) for ip in a.sentry_ip)
+        allowed = "    ip saddr { "+ips+" } tcp dport 26656 accept\n    tcp dport 26656 drop\n"
+    return ("table inet yokefellow {\n  chain input {\n    type filter hook input priority -10; policy accept;\n"
+            "    iifname \"lo\" accept\n"+allowed+
+            "    tcp dport { 26657, 26658, 26660, 8545, 8546, 1317, 9090, 9091, 8100, 6060 } drop\n  }\n}\n")
+
+def install_binary(source, sha):
+    require_hash(source, sha)
+    BIN.mkdir(parents=True, exist_ok=True)
+    if BIN.stat().st_uid != 0 or BIN.stat().st_mode & 0o022:
+        raise ValueError("Release directory must be root-controlled.")
+    release=BIN/sha.lower()
+    release.mkdir(mode=0o755, exist_ok=True)
+    target=release/"evmd"
+    if target.exists():
+        require_hash(target,sha)
+    else:
+        shutil.copyfile(source,target)
+        os.chmod(target,0o555)
+        require_hash(target,sha)
+    return target
+
+def install(a):
+    root()
+    if HOME.exists() or (CONF/"node.json").exists():
+        raise ValueError("Existing node found; refusing overwrite or consensus-key reuse.")
+    require_hash(a.genesis,a.genesis_sha)
+    g=read_json(a.genesis)
+    if g["chain_id"]!=a.chain_id or g["app_state"]["staking"]["params"]["bond_denom"]!="fellow":
+        raise ValueError("Genesis chain or bond denom mismatch.")
+    if g["app_state"]["evm"]["params"]["evm_denom"]!="fellow":
+        raise ValueError("Genesis EVM denom mismatch.")
+    if a.evm_chain_id!=84532026 or a.chain_id!="yokefellow-dev-1":
+        raise ValueError("Current binary is development-only; production identity not established.")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?fellow",a.min_gas_prices):
+        raise ValueError("Set the reviewed minimum gas price in fellow.")
+    if a.role=="validator" and a.min_gas_prices.startswith("0fellow"):
+        raise ValueError("Zero gas price prohibited for validators.")
+    peer_ids(a.peer)
+    binary=install_binary(a.binary,a.binary_sha)
+    if subprocess.run(["id","-u",USER],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
+        run("useradd","--system","--user-group","--home-dir",HOME.parent,"--shell","/usr/sbin/nologin",USER)
+    HOME.parent.mkdir(mode=0o750,parents=True,exist_ok=True)
+    shutil.chown(HOME.parent,USER,USER)
+    staging=HOME.parent/".initializing"
+    if staging.exists():
+        raise ValueError("An incomplete installation exists; inspect it manually.")
+    staging.mkdir(mode=0o700)
+    shutil.chown(staging,USER,USER)
+    run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id",a.chain_id,"--home",staging)
+    shutil.copyfile(a.genesis,staging/"config/genesis.json")
+    require_hash(staging/"config/genesis.json",a.genesis_sha)
+    configure(staging,a,g)
+    run("runuser","-u",USER,"--",binary,"genesis","validate-genesis","--home",staging)
+    for p in staging.rglob("*"):
+        if p.is_symlink():
+            raise ValueError("Unexpected symlink in fresh node home.")
+        shutil.chown(p,USER,USER)
+        os.chmod(p,0o700 if p.is_dir() else 0o600)
+    os.rename(staging,HOME)
+    CONF.mkdir(mode=0o755,parents=True,exist_ok=True)
+    settings={"role":a.role,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,
+              "genesis_sha":a.genesis_sha.lower(),"binary":str(binary),"binary_sha":a.binary_sha.lower(),
+              "min_gas_prices":a.min_gas_prices,"approved_upgrade":None}
+    put_json(CONF/"node.json",settings)
+    atomic(CONF/"firewall.nft",firewall(a))
+    run("install","-d","-m","0755","/usr/local/lib/yokefellow")
+    run("install","-m","0755",__file__,"/usr/local/lib/yokefellow/node.py")
+    for unit in ("yokefellow-node.service","yokefellow-health.service","yokefellow-health.timer"):
+        run("install","-m","0644",HERE/unit,"/etc/systemd/system/"+unit)
+    run("systemctl","daemon-reload")
+    print("Installed node; not started. Apply reviewed host/cloud firewall first.")
+    print("Node ID:",run("runuser","-u",USER,"--",binary,"comet","show-node-id","--home",HOME,capture_output=True,text=True).stdout.strip())
+    print("Then: sudo systemctl enable --now yokefellow-node.service yokefellow-health.timer")
+
+def settings():
+    return read_json(CONF/"node.json")
+
+def marker():
+    p=HOME/"data/upgrade-info.json"
+    return read_json(p) if p.exists() else None
+
+def check_marker(s):
+    m=marker()
+    if m is None:
+        return
+    approved=s.get("approved_upgrade")
+    if not approved or m.get("name")!=approved["name"] or str(m.get("height"))!=str(approved["height"]):
+        raise ValueError("Scheduled upgrade reached. Install the reviewed release; refusing automatic restart.")
+    if s["binary_sha"]!=approved["binary_sha"]:
+        raise ValueError("Approved upgrade binary hash mismatch.")
+
+def launch():
+    # Hold lock across exec. Prevent this supervisor from starting the same home
+    # twice, and prevent backup/upgrade while this process is active.
+    s=settings()
+    lock=(HOME/".node.lock").open("a+")
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    os.set_inheritable(lock.fileno(),True)
+    try:
+        require_hash(HOME/"config/genesis.json",s["genesis_sha"])
+        require_hash(s["binary"],s["binary_sha"])
+        check_marker(s)
+    except (ValueError,OSError) as e:
+        print(str(e),file=sys.stderr)
+        sys.exit(78)
+    os.execv(s["binary"],[s["binary"],"start","--home",str(HOME),"--chain-id",s["chain_id"],
+                         "--minimum-gas-prices",s["min_gas_prices"]])
+
+def stopped():
+    root()
+    state=run("systemctl","show",UNIT,"--property=ActiveState","--value",capture_output=True,text=True).stdout.strip()
+    if state not in ("inactive","failed"):
+        raise ValueError("Stop node service and confirm it is inactive before proceeding.")
+    lock=(HOME/".node.lock").open("a+")
+    shutil.chown(HOME/".node.lock",USER,USER)
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    return lock
+
+def upgrade(a):
+    with stopped():
+        s=settings()
+        m=marker()
+        if not m or m.get("name")!=a.name or str(m.get("height"))!=str(a.height):
+            raise ValueError("Upgrade marker does not match requested name/height; do not switch early.")
+        binary=install_binary(a.binary,a.binary_sha)
+        s.update(binary=str(binary),binary_sha=a.binary_sha.lower(),
+                 approved_upgrade={"name":a.name,"height":a.height,"binary_sha":a.binary_sha.lower()})
+        put_json(CONF/"node.json",s)
+        print("Release installed. Start node explicitly after confirming validator coordination.")
+
+def rpc(path):
+    with urllib.request.urlopen(LOCAL_RPC+path,timeout=5) as r:
+        result=json.load(r)
+    if "error" in result:
+        raise ValueError(str(result["error"]))
+    return result["result"]
+
+def health(a):
+    s=settings()
+    check_marker(s)
+    status=rpc("/status")
+    sync=status["sync_info"]
+    if status["node_info"]["network"]!=s["chain_id"]:
+        raise ValueError("Unexpected live chain ID.")
+    height=int(sync["latest_block_height"])
+    age=(dt.datetime.now(dt.timezone.utc)-dt.datetime.fromisoformat(sync["latest_block_time"].replace("Z","+00:00"))).total_seconds()
+    net=rpc("/net_info")
+    peer_count=int(net["n_peers"])
+    print(json.dumps({"role":s["role"],"height":height,"latest_app_hash":sync["latest_app_hash"],
+                      "catching_up":sync["catching_up"],"block_age_seconds":age,"peers":peer_count,
+                      "local_consensus_voting_power":status["validator_info"]["voting_power"]},indent=2))
+    if height<=0 or sync["catching_up"] or age>a.max_age or age < -30 or peer_count<1:
+        raise ValueError("Node not healthy/synchronized; inspect logs and connectivity.")
+    disk=shutil.disk_usage(HOME)
+    if disk.free<max(10*1024**3,disk.total//10):
+        raise ValueError("Low disk headroom.")
+
+def validator_file(a):
+    s=settings()
+    if s["role"]!="validator":
+        raise ValueError("Only a validator host may prepare a validator registration.")
+    status=rpc("/status")
+    if status["node_info"]["network"]!=s["chain_id"] or status["sync_info"]["catching_up"] or int(status["sync_info"]["latest_block_height"])<=0:
+        raise ValueError("Wait for verified synchronization before registration.")
+    if int(status["validator_info"]["voting_power"])!=0:
+        raise ValueError("Node already has consensus voting power.")
+    key=read_json(HOME/"config/priv_validator_key.json")["pub_key"]
+    if key["type"]!="tendermint/PubKeyEd25519" or len(base64.b64decode(key["value"],validate=True))!=32:
+        raise ValueError("Unexpected consensus public key.")
+    if not re.fullmatch(r"[1-9][0-9]*fellow",a.amount):
+        raise ValueError("Specify the self-bond in integer fellow.")
+    from decimal import Decimal
+    rate,maximum,change=map(Decimal,(a.commission_rate,a.commission_max,a.commission_change))
+    if not 0<=rate<=maximum<=1 or not 0<=change<=maximum:
+        raise ValueError("Invalid commission policy.")
+    v={"pubkey":{"@type":"/cosmos.crypto.ed25519.PubKey","key":key["value"]},
+       "amount":a.amount,"moniker":a.moniker,"identity":"","website":"","security":"","details":"",
+       "commission-rate":a.commission_rate,"commission-max-rate":a.commission_max,
+       "commission-max-change-rate":a.commission_change,"min-self-delegation":a.min_self_delegation}
+    if not re.fullmatch(r"[1-9][0-9]*",a.min_self_delegation) or int(a.min_self_delegation)>int(a.amount[:-6]):
+        raise ValueError("Invalid minimum self-delegation.")
+    print(json.dumps(v,indent=2))
+
+def backup(a):
+    # Never restore a stale validator sign-state backup onto an active signer.
+    # Encrypt streaming tar; no plaintext archive is created.
+    with stopped():
+        destination=Path(a.output).resolve()
+        if destination.is_relative_to(HOME.parent) or destination.exists():
+            raise ValueError("Choose a new output path outside the node data directory.")
+        if not a.recipient.startswith("age1"):
+            raise ValueError("Supply an age public recipient (not a private key).")
+        fd=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        try:
+            with os.fdopen(fd,"wb") as out:
+                tar=subprocess.Popen(["tar","-C",str(HOME.parent),"-cf","-","node"],stdout=subprocess.PIPE)
+                try:
+                    run("age","-r",a.recipient,stdin=tar.stdout,stdout=out)
+                finally:
+                    tar.stdout.close()
+                    rc=tar.wait()
+                if rc:
+                    raise ValueError("Backup tar failed.")
+            print("Encrypted backup:",destination,"SHA256:",digest(destination))
+        except BaseException:
+            destination.unlink(missing_ok=True)
+            raise
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    sub=p.add_subparsers(dest="cmd",required=True)
+    i=sub.add_parser("install")
+    i.add_argument("--role",choices=["validator","sentry","rpc"],required=True)
+    for k in ("binary","genesis"):
+        i.add_argument("--"+k,type=Path,required=True)
+        i.add_argument("--"+k+"-sha",required=True)
+    i.add_argument("--chain-id",required=True)
+    i.add_argument("--evm-chain-id",type=int,required=True)
+    i.add_argument("--moniker",required=True)
+    i.add_argument("--min-gas-prices",required=True)
+    i.add_argument("--peer",action="append",default=[])
+    i.add_argument("--private-peer-id",action="append",default=[])
+    i.add_argument("--sentry-ip",action="append",default=[])
+    i.add_argument("--external-address")
+    sub.add_parser("run")
+    h=sub.add_parser("health");h.add_argument("--max-age",type=int,default=60)
+    v=sub.add_parser("validator-file")
+    for k in ("moniker","amount","commission-rate","commission-max","commission-change","min-self-delegation"):
+        v.add_argument("--"+k,required=True)
+    u=sub.add_parser("upgrade")
+    u.add_argument("--name",required=True);u.add_argument("--height",type=int,required=True)
+    u.add_argument("--binary",type=Path,required=True);u.add_argument("--binary-sha",required=True)
+    z=sub.add_parser("backup");z.add_argument("--recipient",required=True);z.add_argument("--output",required=True)
+    a=p.parse_args()
+    {"install":lambda:install(a),"run":launch,"health":lambda:health(a),
+     "validator-file":lambda:validator_file(a),"upgrade":lambda:upgrade(a),"backup":lambda:backup(a)}[a.cmd]()
+
+if __name__=="__main__":
+    try:
+        main()
+    except (ValueError,OSError,KeyError,subprocess.CalledProcessError) as exc:
+        print(f"ERROR: {exc}",file=sys.stderr)
+        sys.exit(1)
