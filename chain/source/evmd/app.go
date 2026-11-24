@@ -239,7 +239,7 @@ func NewExampleApp(
 		// ibc keys
 		ibcexported.StoreKey, ibctransfertypes.StoreKey,
 		// Cosmos EVM store keys
-		evmtypes.StoreKey, feemarkettypes.StoreKey, erc20types.StoreKey,
+		evmtypes.StoreKey, feemarkettypes.StoreKey, erc20types.StoreKey, exchangeStoreKey,
 	)
 	oKeys := storetypes.NewObjectStoreKeys(banktypes.ObjectStoreKey, evmtypes.ObjectKey)
 
@@ -290,9 +290,14 @@ func NewExampleApp(
 	bApp.SetParamStore(app.ConsensusParamsKeeper.ParamsStore)
 
 	// add keepers
+	maccPerms := evmconfig.GetMaccPerms()
+	maccPerms[exchangeModule] = nil // custody only; no mint or burn permissions
+	blocked := evmconfig.BlockedAddresses()
+	blocked[authtypes.NewModuleAddress(exchangeModule).String()] = true
+	blocked[sdk.AccAddress(exchangeAddress.Bytes()).String()] = true
 	app.AccountKeeper = authkeeper.NewAccountKeeper(
 		appCodec, runtime.NewKVStoreService(keys[authtypes.StoreKey]),
-		authtypes.ProtoBaseAccount, evmconfig.GetMaccPerms(),
+		authtypes.ProtoBaseAccount, maccPerms,
 		evmaddress.NewEvmCodec(sdk.GetConfig().GetBech32AccountAddrPrefix()),
 		sdk.GetConfig().GetBech32AccountAddrPrefix(),
 		authAddr,
@@ -302,7 +307,7 @@ func NewExampleApp(
 		appCodec,
 		runtime.NewKVStoreService(keys[banktypes.StoreKey]),
 		app.AccountKeeper,
-		evmconfig.BlockedAddresses(),
+		blocked,
 		authAddr,
 		logger,
 	)
@@ -488,6 +493,8 @@ func NewExampleApp(
 			appCodec,
 		),
 	)
+
+	app.EVMKeeper.RegisterStaticPrecompile(exchangeAddress, app.newExchangePrecompile())
 
 	// enable virtual fee collection
 	app.EVMKeeper.EnableVirtualFeeCollection()
@@ -891,6 +898,7 @@ func (app *EVMD) InitChainer(ctx sdk.Context, req *abci.RequestInitChain) (*abci
 	if err := app.initYESIssuance(ctx, req.Time, genesisState[yesIssuanceGenesisKey]); err != nil {
 		return nil, err
 	}
+	if err := app.initExchange(ctx, genesisState[exchangeGenesisKey]); err != nil { return nil, err }
 	return response, nil
 }
 

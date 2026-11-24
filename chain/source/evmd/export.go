@@ -50,6 +50,7 @@ func (app *EVMD) ExportAppStateAndValidators(forZeroHeight bool, jailAllowedAddr
 		}
 		genState[yesIssuanceGenesisKey] = raw
 	}
+	if err := app.exportExchange(ctx, genState, modulesToExport); err != nil { return servertypes.ExportedApp{}, err }
 	appState, err := json.MarshalIndent(genState, "", "  ")
 	if err != nil {
 		return servertypes.ExportedApp{}, err

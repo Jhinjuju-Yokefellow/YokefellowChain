@@ -1,0 +1,480 @@
+[
+  {
+    "type": "function",
+    "name": "createMarket",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint64"
+      },
+      {
+        "name": "base",
+        "type": "string"
+      },
+      {
+        "name": "quote",
+        "type": "string"
+      },
+      {
+        "name": "lot",
+        "type": "uint256"
+      },
+      {
+        "name": "tick",
+        "type": "uint256"
+      },
+      {
+        "name": "minNotional",
+        "type": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "ok",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "market",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "base",
+        "type": "string"
+      },
+      {
+        "name": "quote",
+        "type": "string"
+      },
+      {
+        "name": "lot",
+        "type": "uint256"
+      },
+      {
+        "name": "tick",
+        "type": "uint256"
+      },
+      {
+        "name": "minNotional",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "walletBalance",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address"
+      },
+      {
+        "name": "denom",
+        "type": "string"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "amount",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "balance",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address"
+      },
+      {
+        "name": "denom",
+        "type": "string"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "available",
+        "type": "uint256"
+      },
+      {
+        "name": "locked",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "deposit",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "denom",
+        "type": "string"
+      },
+      {
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "ok",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "withdraw",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "denom",
+        "type": "string"
+      },
+      {
+        "name": "amount",
+        "type": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "ok",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "submit",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64"
+      },
+      {
+        "name": "buy",
+        "type": "bool"
+      },
+      {
+        "name": "limit",
+        "type": "bool"
+      },
+      {
+        "name": "price",
+        "type": "uint64"
+      },
+      {
+        "name": "lots",
+        "type": "uint64"
+      },
+      {
+        "name": "maxSpend",
+        "type": "uint256"
+      },
+      {
+        "name": "minFill",
+        "type": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "orderId",
+        "type": "uint64"
+      },
+      {
+        "name": "filled",
+        "type": "uint64"
+      },
+      {
+        "name": "posted",
+        "type": "uint64"
+      },
+      {
+        "name": "paid",
+        "type": "uint256"
+      },
+      {
+        "name": "received",
+        "type": "uint256"
+      },
+      {
+        "name": "fee",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "cancel",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "ok",
+        "type": "bool"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "book",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64"
+      },
+      {
+        "name": "buy",
+        "type": "bool"
+      },
+      {
+        "name": "afterPrice",
+        "type": "uint64"
+      },
+      {
+        "name": "afterID",
+        "type": "uint64"
+      },
+      {
+        "name": "limit",
+        "type": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "ids",
+        "type": "uint64[]"
+      },
+      {
+        "name": "prices",
+        "type": "uint64[]"
+      },
+      {
+        "name": "lots",
+        "type": "uint64[]"
+      },
+      {
+        "name": "owners",
+        "type": "address[]"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "order",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "exists",
+        "type": "bool"
+      },
+      {
+        "name": "market",
+        "type": "uint64"
+      },
+      {
+        "name": "owner",
+        "type": "address"
+      },
+      {
+        "name": "buy",
+        "type": "bool"
+      },
+      {
+        "name": "price",
+        "type": "uint64"
+      },
+      {
+        "name": "lots",
+        "type": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "MarketCreated",
+    "anonymous": false,
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "base",
+        "type": "string",
+        "indexed": false
+      },
+      {
+        "name": "quote",
+        "type": "string",
+        "indexed": false
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "CustodyChanged",
+    "anonymous": false,
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": false
+      },
+      {
+        "name": "denom",
+        "type": "string",
+        "indexed": false
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false
+      },
+      {
+        "name": "deposit",
+        "type": "bool",
+        "indexed": false
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "Trade",
+    "anonymous": false,
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "makerId",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "maker",
+        "type": "address",
+        "indexed": false
+      },
+      {
+        "name": "taker",
+        "type": "address",
+        "indexed": false
+      },
+      {
+        "name": "buy",
+        "type": "bool",
+        "indexed": false
+      },
+      {
+        "name": "price",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "lots",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "quote",
+        "type": "uint256",
+        "indexed": false
+      },
+      {
+        "name": "fee",
+        "type": "uint256",
+        "indexed": false
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "OrderPosted",
+    "anonymous": false,
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "orderId",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": false
+      },
+      {
+        "name": "buy",
+        "type": "bool",
+        "indexed": false
+      },
+      {
+        "name": "price",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "lots",
+        "type": "uint64",
+        "indexed": false
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "OrderCancelled",
+    "anonymous": false,
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "orderId",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": false
+      }
+    ]
+  }
+]
