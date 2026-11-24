@@ -250,6 +250,23 @@ class Trial(base.Trial):
         if p.enforcement:
             self.reveal_fraud(epoch)
         self.update_outage(epoch)
+        # Observe eligibility immediately before selection, once per epoch.
+        # This counts bond-lock exclusion separately from depleted reserves or bans.
+        for o in self.operators:
+            if o.banned or o.performance_reserve < o.minimum_reserve:
+                continue
+            sufficient = [b for b in o.bonds if b.principal >= p.bond_yes]
+            if not sufficient:
+                continue
+            group = 'adversarial' if o.malicious else 'honest'
+            self.stats[group + '_funded_operator_epochs'] += 1
+            if not any(b.available(epoch, p.bond_yes) for b in sufficient):
+                self.stats[group + '_unavailable_bond_operator_epochs'] += 1
+                # If every bond is unavailable but at least one would be free
+                # absent its extra performance lock, cooldown is binding.
+                if any(not b.pending and b.liability_until <= epoch < b.lock_until
+                       for b in sufficient):
+                    self.stats[group + '_performance_lock_excluded_epochs'] += 1
         selected = self.choose(epoch)
         active = epoch >= p.attack_epoch
         bad = sum(o.malicious for o, _ in selected) if active else 0
@@ -263,6 +280,7 @@ class Trial(base.Trial):
         self.stats['reserved_seat_shortfall'] += max(0, p.foundation_seats -
                                                       sum(o.foundation for o, _ in selected))
         self.stats['attack_seat_assignments'] += bad
+        self.stats['post_attack_honest_seat_assignments'] += int(active) * sum(not o.malicious for o, _ in selected)
         self.stats['compromised_reserved_assignments'] += sum(active and o.foundation and o.malicious for o, _ in selected)
         self.stats['provider_outage_assignments'] += sum(o.provider in self.offline_providers for o, _ in selected)
         self.selected_max_attackers = max(self.selected_max_attackers, bad)
@@ -379,7 +397,16 @@ def simulate(p):
             'conflicting_valid_certificates', 'attacker_only_quorum_epochs',
             'invalid_transition_rejected_despite_quorum', 'invalid_transition_accepted',
             'undersized_epochs', 'reserved_seat_shortfall', 'deliberate_withholds',
-            'completed_assignments', 'miss_cooldowns_extended',
+            'completed_assignments', 'miss_cooldowns_extended', 'additional_lock_epochs',
+            'attack_seat_assignments', 'post_attack_honest_seat_assignments',
+            'honest_cooldown_extensions', 'adversarial_cooldown_extensions',
+            'honest_additional_lock_epochs', 'adversarial_additional_lock_epochs',
+            'honest_capped_cooldowns', 'adversarial_capped_cooldowns',
+            'honest_rolling_escalations', 'adversarial_rolling_escalations',
+            'honest_rolling_extra_lock_epochs', 'adversarial_rolling_extra_lock_epochs',
+            'honest_funded_operator_epochs', 'adversarial_funded_operator_epochs',
+            'honest_unavailable_bond_operator_epochs', 'adversarial_unavailable_bond_operator_epochs',
+            'honest_performance_lock_excluded_epochs', 'adversarial_performance_lock_excluded_epochs',
             'performance_fines_count', 'operators_disqualified')
     return {
         'configuration': asdict(p),
@@ -387,6 +414,12 @@ def simulate(p):
         'metrics': {**{k: total[k] for k in keys},
                     'worst_adversarial_seats': worst,
                     'mean_filled_seats': total['filled']/total['epochs'],
+                    'mean_adversarial_seats_after_activation': total['attack_seat_assignments']/n if n else None,
+                    **{group + '_performance_lock_exclusion_rate': (
+                        total[group + '_performance_lock_excluded_epochs'] /
+                        total[group + '_funded_operator_epochs']
+                        if total[group + '_funded_operator_epochs'] else None)
+                        for group in ('honest', 'adversarial')},
                     'post_attack_initial_stall_rate': rate('post_attack_initial_stalls'),
                     'post_attack_unresolved_stall_rate': rate('post_attack_unresolved_stalls'),
                     'conflicting_certificate_probe_rate': rate('conflicting_valid_certificates'),
@@ -410,6 +443,7 @@ def simulate(p):
             'Compromised reserved nodes reuse existing bonds and are treated as adversarial after attack activation, not as new identities.',
             'Provider labels and seeded histories are hypothetical, not proof of independence. Strict quotas can reduce liveness.',
             'Economic attack decisions compare assumed external value with immediate foregone reward and fine; long-term costs and adversarial incentives remain unmodeled.',
+            'Cooldown exclusion rates count operator-epochs, not distinct people. Honest and adversarial categories are simulation ground truth, never input to cooldown decisions.',
         ],
     }
 
