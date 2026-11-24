@@ -81,6 +81,30 @@ def fork(upstream: Path, target: Path, resume: bool = False):
             return
         raise ValueError("Unexpected completion marker in worktree")
 
+    # The three chain-specific Go files are versioned in this repository.
+    # Fresh builds use the maintained source directly. The old exact-patch path
+    # below remains only for recovering older, partially prepared worktrees.
+    if not resume:
+        overlay = Path(__file__).resolve().parents[1] / "chain" / "source"
+        sources = (
+            "evmd/config/bech32.go",
+            "evmd/cmd/evmd/cmd/root.go",
+            "evmd/cmd/evmd/cmd/testnet.go",
+        )
+        prepared = []
+        for rel in sources:
+            original = subprocess.check_output(["git", "-C", str(target), "show", f"{PIN}:{rel}"])
+            dest = target / rel
+            if dest.read_bytes() != original:
+                raise ValueError(f"Pinned source drift: {dest}")
+            formatted = subprocess.check_output(["gofmt"], input=(overlay / rel).read_bytes())
+            prepared.append((dest, formatted))
+        for dest, formatted in prepared:
+            dest.write_bytes(formatted)
+        marker.write_text(PIN + "\n")
+        print(f"Isolated source fork: {target}\nNext: cd {target} && make build")
+        return
+
     bech = target / "evmd/config/bech32.go"
     root = target / "evmd/cmd/evmd/cmd/root.go"
     testnet = target / "evmd/cmd/evmd/cmd/testnet.go"

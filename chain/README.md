@@ -2,6 +2,8 @@
 
 ## Current state
 
+The chain-specific Go source is maintained in [source/evmd](source/evmd). Fresh isolated forks install these files over the pinned Cosmos EVM dependency; existing successful worktrees and node state are not rewritten. The older patch path is retained only for incomplete worktree recovery. This source consolidation introduces no monetary-policy or consensus changes.
+
 A four-node **upstream Cosmos EVM** local network has been booted and tested on a Windows/WSL2 Docker host. The observed chain ID is `local-4221`. All four nodes agreed on block 23, and blocks 30 → 32 → 33 were finalized with one of the four validator containers stopped. The stopped node was restarted afterward.
 
 These observations demonstrate a healthy upstream development baseline, **not** Yokefellow-native YES, production fault tolerance, or rotating validators.
