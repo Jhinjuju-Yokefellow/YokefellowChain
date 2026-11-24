@@ -12,12 +12,12 @@ import tomllib
 PIN = "b700a9e3c674efde774304da7528bc75c6652582"
 CHAIN_ID = "yokefellow-dev-1"
 EVM_ID = 84532026
-DENOM = "ayes"
+DENOM = "fellow"
 TOKEN = "YES"
 NODES = 4
 NATIVE_ERC20 = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 # Strictly disposable 1,000 YES per locally-generated validator account. No public issuance.
-TEST_ACCOUNT_AYES = 1000 * 10**18
+TEST_ACCOUNT_FELLOWS = 1000 * 10**18
 RPC_PORT_START = 36657
 P2P_PORT_START = 37656
 LEGACY_P2P_PORT_START = 36656
@@ -134,8 +134,8 @@ def fork(upstream: Path, target: Path, resume: bool = False):
     patch(root, '\t"github.com/cosmos/evm/x/vm/types"\n', '')
     patch(root,
                  'config.InitAppConfig(types.DefaultEVMExtendedDenom, types.DefaultEVMChainID)',
-                 'config.InitAppConfig("ayes", 84532026)')
-    patch(testnet, 'const TEST_DENOM = "atest"', 'const TEST_DENOM = "ayes"')
+                 'config.InitAppConfig("fellow", 84532026)')
+    patch(testnet, 'const TEST_DENOM = "atest"', 'const TEST_DENOM = "fellow"')
     patch(testnet, 'evm.EVMChainID = evmtypes.DefaultEVMChainID',
                  'evm.EVMChainID = 84532026')
     patch(testnet, 'fmt.Sprintf("0.000006%s", sdk.DefaultBondDenom)',
@@ -157,7 +157,7 @@ def fork(upstream: Path, target: Path, resume: bool = False):
     patch(testnet,
                  '\t\tif i == 0 {\n\t\t\tbals, accs := addExtraAccounts(kb, algo)\n\t\t\tgenBalances = append(genBalances, bals...)\n\t\t\tgenAccounts = append(genAccounts, accs...)\n\t\t}\n',
                  '')
-    # Validator messages are signed in ayes; fix staking *before* collecting gentxs.
+    # Validator messages are signed in fellow; fix staking *before* collecting gentxs.
     patch(testnet,
                  'appGenState := mbm.DefaultGenesis(clientCtx.Codec)\n',
                  'appGenState := mbm.DefaultGenesis(clientCtx.Codec)\n'
@@ -195,7 +195,7 @@ def native_yes_metadata():
         ],
         "base": DENOM,
         "display": TOKEN,
-        "name": "Yokefellow Empowerment Shekel (local test)",
+        "name": "Yokefellow Empowerment System (local test)",
         "symbol": TOKEN,
         "uri": "",
         "uri_hash": "",
@@ -386,11 +386,11 @@ def verify(out: Path, check_toml=True) -> dict:
     balances = s["bank"]["balances"]
     if len(balances) != NODES or any(
         len(b["coins"]) != 1 or b["coins"][0]["denom"] != DENOM
-        or int(b["coins"][0]["amount"]) != TEST_ACCOUNT_AYES
+        or int(b["coins"][0]["amount"]) != TEST_ACCOUNT_FELLOWS
         for b in balances
     ):
         raise ValueError("Unexpected local-only YES allocations")
-    if s["bank"]["supply"] != [{"denom": DENOM, "amount": str(NODES * TEST_ACCOUNT_AYES)}]:
+    if s["bank"]["supply"] != [{"denom": DENOM, "amount": str(NODES * TEST_ACCOUNT_FELLOWS)}]:
         raise ValueError("Supply does not equal four allocated validator balances")
     txs = s["genutil"]["gen_txs"]
     validator_msgs = [msg for tx in txs for msg in tx.get("body", {}).get("messages", [])
@@ -405,7 +405,7 @@ def verify(out: Path, check_toml=True) -> dict:
             if int(app.get("evm", {}).get("evm-chain-id", -1)) != EVM_ID:
                 raise ValueError(f"Node {i} does not configure EVM chain ID {EVM_ID}")
             if DENOM not in app.get("minimum-gas-prices", ""):
-                raise ValueError(f"Node {i} gas pricing is not in ayes")
+                raise ValueError(f"Node {i} gas pricing is not in fellow")
             comet = tomllib.loads((out / f"node{i}/evmd/config/config.toml").read_text())
             if comet.get("mempool", {}).get("type") != "app":
                 raise ValueError(f"Node {i} requires CometBFT mempool.type = app")
@@ -421,7 +421,7 @@ def verify(out: Path, check_toml=True) -> dict:
     return {
         "passed": True, "cosmos_chain_id": CHAIN_ID, "evm_chain_id": EVM_ID,
         "native_denom": DENOM, "genesis_sha256": hashlib.sha256(bytes_list[0]).hexdigest(),
-        "validators": len(txs), "test_supply_ayes": str(NODES * TEST_ACCOUNT_AYES),
+        "validators": len(txs), "test_supply_fellow": str(NODES * TEST_ACCOUNT_FELLOWS),
         "inflation_enabled": False, "base_fee_burn_enabled": False,
     }
 
@@ -434,7 +434,7 @@ def generate(binary: Path, out: Path, enable_test_issuance=False):
     out.parent.mkdir(parents=True, exist_ok=True)
     run(str(binary), "testnet", "init-files", "--validator-count", str(NODES),
         "--output-dir", str(out), "--chain-id", CHAIN_ID,
-        "--minimum-gas-prices", "0.000006ayes", "--keyring-backend", "test", "--single-host")
+        "--minimum-gas-prices", "0.000006fellow", "--keyring-backend", "test", "--single-host")
     originals = [json.loads(p.read_text()) for p in genesis_paths(out)]
     if any(g != originals[0] for g in originals):
         raise ValueError("Generated genesis files differ before customization")

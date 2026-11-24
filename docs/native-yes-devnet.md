@@ -9,7 +9,7 @@
 | Cosmos chain ID | yokefellow-dev-1 |
 | EVM chain ID | 84532026 (provisional) |
 | Bech32 prefix | yoke |
-| Native denom | ayes |
+| Native denom | fellow |
 | YES exponent | 18 |
 | Genesis validators | 4 |
 | Local genesis funds | 1,000 **test** YES per validator, 4,000 **test** YES total |
@@ -102,7 +102,7 @@ i=0
 ./.sandbox/yokefellow-evm/build/evmd start \
   --home "$PWD/.sandbox/native-yes-genesis/node$i/evmd" \
   --chain-id yokefellow-dev-1 \
-  --minimum-gas-prices 0.000006ayes
+  --minimum-gas-prices 0.000006fellow
 ~~~
 
 Then check common-height block agreement with the existing read-only verifier:
@@ -113,7 +113,7 @@ python3 scripts/verify-localnet.py --chain-id yokefellow-dev-1 \
   http://127.0.0.1:36659 http://127.0.0.1:36660
 ~~~
 
-**Required live acceptance:** four new validators reach consensus, eth_chainId is **0x509db3a** (84532026), native YES transfers and gas debit correctly, Cosmos bank transfers/bonding use ayes, restarts preserve blocks, and the original local-4221 four-node verification still passes.
+**Required live acceptance:** four new validators reach consensus, eth_chainId is **0x509db3a** (84532026), native YES transfers and gas debit correctly, Cosmos bank transfers/bonding use fellow, restarts preserve blocks, and the original local-4221 four-node verification still passes.
 
 The original runtime acceptance checks have now been observed on the four-node local devnet. Python unit tests alone are never a substitute for live checks. The next isolated milestone is a fifth-node join and controlled validator rotation; see [validator onboarding and rotation](validator-rotation.md). Do **not** attempt production YES issuance, a real USDC bridge or existing contract migration based on local tests.
 

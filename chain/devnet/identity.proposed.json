@@ -6,12 +6,12 @@
   "bech32_prefix": "yoke",
   "native_asset": {
     "symbol": "YES",
-    "base_denom": "ayes",
+    "base_denom": "fellow",
     "display_denom": "YES",
     "decimals": 18
   },
   "distribution": "UNSET_REQUIRES_APPROVED_ALLOCATION_AND_EMISSION_SPEC",
-  "gas_fee_denom": "ayes",
+  "gas_fee_denom": "fellow",
   "consensus": "UPSTREAM_COMETBFT_UNMODIFIED",
   "validator_rotation": "NOT_IMPLEMENTED",
   "warning": "Specification only. No chain binary/genesis/SDK modules have yet been changed to enforce these values."

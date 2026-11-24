@@ -16,7 +16,7 @@ The standalone script scripts/validator_rotation.py provides:
 ## Voting power warning
 
 Each original genesis validator self-bonded **100 test YES**
-(100,000,000,000,000,000,000 ayes); this is consistent with the observed
+(100,000,000,000,000,000,000 fellow); this is consistent with the observed
 900 YES remaining from a 1,000 YES genesis account. A subsequent live test
 delegated **1 YES** to validator 1. Its stake is therefore approximately
 101 YES versus 100 YES each for the other original validators, before
@@ -96,7 +96,7 @@ NODE4="$PWD/.sandbox/native-yes-genesis-v2/node4/evmd"
 "$BIN" start \
   --home "$NODE4" \
   --chain-id yokefellow-dev-1 \
-  --minimum-gas-prices 0.000006ayes
+  --minimum-gas-prices 0.000006fellow
 ~~~
 
 Leave it running. In a separate terminal, check synchronization:
@@ -144,11 +144,11 @@ This transfers **101 test YES** from node0; it does not mint YES. The new valida
 
 ~~~bash
 "$BIN" tx bank send node0 "$NODE4_ADDR" \
-  101000000000000000000ayes \
+  101000000000000000000fellow \
   --home "$NODE0" --keyring-backend test \
   --chain-id yokefellow-dev-1 \
   --node tcp://127.0.0.1:36657 \
-  --gas 200000 --fees 200000ayes \
+  --gas 200000 --fees 200000fellow \
   --yes --output json
 ~~~
 
@@ -169,7 +169,7 @@ Only after node4 has caught up and received funding, explicitly broadcast:
   --from node4 --home "$NODE4" --keyring-backend test \
   --chain-id yokefellow-dev-1 \
   --node tcp://127.0.0.1:36657 \
-  --gas 600000 --fees 1000000ayes \
+  --gas 600000 --fees 1000000fellow \
   --yes --output json
 ~~~
 

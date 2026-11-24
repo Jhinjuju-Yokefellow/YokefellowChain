@@ -12,7 +12,7 @@ These observations demonstrate a healthy upstream development baseline, **not** 
 
 The identity values originally proposed in [devnet/identity.proposed.json](devnet/identity.proposed.json) have now been implemented and live-tested in the **isolated disposable development chain**. They remain provisional for any production network. In particular:
 
-- `ayes` is the live, 18-decimal native YES denomination on yokefellow-dev-1; it is not production issuance.
+- `fellow` is the 18-decimal native YES denomination for newly generated devnets (1 YES = 10^18 Fellows). Existing `ayes` devnet state requires its original binary; create a fresh genesis for this rename. The monetary schedule and allocations are unchanged.
 - `yokefellow-dev-1` and EVM chain ID `84532026` identify the live isolated development network, not approved public identifiers.
 - No founder, community, validator or other YES genesis allocation is invented here. Emission and allocation rules must be explicitly reconciled with the existing Yokefellow tokenomics before applying them.
 - The independent upstream local-4221 baseline is retained. Yokefellow's separate chain now uses four initial native YES genesis validators. Reputation selection and independent validator policy remain unimplemented.
@@ -73,7 +73,7 @@ Fresh disposable genesis generation can opt in with `--enable-test-issuance`. It
 
 ### Native validator rewards candidate
 
-For a new opt-in issuance genesis, the begin-block hook transfers 20% of collected native YES transaction fees directly to the genesis-designated treasury (fractional ayes are carried forward). The remaining 80% enters the ordinary Cosmos distribution mechanism. Each funded annual validator reserve tranche unlocks over 365 days from its actual issuance and enters the same reward mechanism only after the fee split; it is not minted again or taxed again. The standard Cosmos community tax is set to zero before allocation; ordinary reward rounding residuals can still accrue to the community pool. The reward ledger is part of the existing issuance export. Existing non-opt-in devnets are unaffected. This is an uncompiled source candidate; validate native bank and EVM fee collection, reward withdrawal, reserve release and restart accounting on a separate disposable chain before deployment. Penalty burn recovery and comprehensive supply controls are separate remaining work.
+For a new opt-in issuance genesis, the begin-block hook transfers 20% of collected native YES transaction fees directly to the genesis-designated treasury (fractional fellow are carried forward). The remaining 80% enters the ordinary Cosmos distribution mechanism. Each funded annual validator reserve tranche unlocks over 365 days from its actual issuance and enters the same reward mechanism only after the fee split; it is not minted again or taxed again. The standard Cosmos community tax is set to zero before allocation; ordinary reward rounding residuals can still accrue to the community pool. The reward ledger is part of the existing issuance export. Existing non-opt-in devnets are unaffected. This is an uncompiled source candidate; validate native bank and EVM fee collection, reward withdrawal, reserve release and restart accounting on a separate disposable chain before deployment. Penalty burn recovery and comprehensive supply controls are separate remaining work.
 
 ### Native supply protection candidate
 

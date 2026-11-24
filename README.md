@@ -74,7 +74,7 @@ python3 -m unittest discover -s scripts -p 'test_chain_economics.py' -v
 python3 scripts/chain_economics.py --node 4 --blocks 20
 ```
 
-This read-only audit checks the known local genesis and supply, live chain IDs, active voting power, available module parameters and recent EVM receipts. It does not sign transactions or change fees. Use an active node index 0–4 if node4 is unavailable. The separate, explicit `--transactions 10 --execute` option sends ten sequential 1-ayes Cosmos bank transfers from the existing disposable node0 account to node4, with the already tested 200000-ayes fee and 200000 gas limit. It waits for each finalized receipt and verifies supply. This is not a throughput benchmark or an EVM contract workload. Do not reuse signing keys outside the sandbox.
+This read-only audit checks the known local genesis and supply, live chain IDs, active voting power, available module parameters and recent EVM receipts. It does not sign transactions or change fees. Use an active node index 0–4 if node4 is unavailable. The separate, explicit `--transactions 10 --execute` option sends ten sequential 1-fellow Cosmos bank transfers from the existing disposable node0 account to node4, with the already tested 200000-fellow fee and 200000 gas limit. It waits for each finalized receipt and verifies supply. This is not a throughput benchmark or an EVM contract workload. Do not reuse signing keys outside the sandbox.
 
 ## First local action
 

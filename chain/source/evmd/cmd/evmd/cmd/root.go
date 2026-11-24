@@ -124,7 +124,7 @@ func NewRootCmd() *cobra.Command {
 				return err
 			}
 
-			customAppTemplate, customAppConfig := config.InitAppConfig("ayes", 84532026) // TODO:VLAD - Remove this
+			customAppTemplate, customAppConfig := config.InitAppConfig("fellow", 84532026) // TODO:VLAD - Remove this
 			customTMConfig := initCometConfig()
 
 			return sdkserver.InterceptConfigsPreRunHandler(cmd, customAppTemplate, customAppConfig, customTMConfig)

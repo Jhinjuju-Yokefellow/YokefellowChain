@@ -16,7 +16,7 @@ import (
 const yesIssuanceGenesisKey = "yokefellow_yes"
 const yesIssuanceMemo = "yokefellow:mint-annual-v1"
 const yesRecoveryMemo = "yokefellow:recover-supply-v1"
-const yesDenom = "ayes"
+const yesDenom = "fellow"
 
 // Separate, versioned key in the existing persistent mint store; no new store
 // or local configuration can authorize minting on an existing devnet.
@@ -131,8 +131,8 @@ func (app *EVMD) yesIssuancePostHandler(ctx sdk.Context,tx sdk.Tx,_ bool,success
  if err:=app.saveYESIssuance(ctx,state);err!=nil{return ctx,err}
  ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_annual_issuance",
   sdk.NewAttribute("through_year",fmt.Sprint(plan.Through)),
-  sdk.NewAttribute("minted_ayes",plan.Mint.String()),
-  sdk.NewAttribute("treasury_ayes",plan.Treasury.String()),
-  sdk.NewAttribute("reserve_ayes",plan.Reserve.String())))
+  sdk.NewAttribute("minted_fellow",plan.Mint.String()),
+  sdk.NewAttribute("treasury_fellow",plan.Treasury.String()),
+  sdk.NewAttribute("reserve_fellow",plan.Reserve.String())))
  return ctx,nil
 }

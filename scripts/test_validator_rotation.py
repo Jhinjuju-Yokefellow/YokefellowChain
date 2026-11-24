@@ -25,7 +25,7 @@ class FifthNodeTests(unittest.TestCase):
                     {"body": {"messages": [{
                         "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
                         "validator_address": "yokevaloper1" + str(i) * 38,
-                        "value": {"denom": "ayes", "amount": "100000000000000000000"},
+                        "value": {"denom": "fellow", "amount": "100000000000000000000"},
                     }]}}
                     for i in range(4)
                 ]}
@@ -41,7 +41,7 @@ class FifthNodeTests(unittest.TestCase):
             (config / "genesis.json").write_text(json.dumps(self.genesis))
         cfg = self.base / "node3/evmd/config"
         (cfg / "app.toml").write_text(
-            'minimum-gas-prices = "0.000006ayes"\n'
+            'minimum-gas-prices = "0.000006fellow"\n'
             '[api]\naddress = "tcp://0.0.0.0:2320"\n'
             '[grpc]\naddress = "0.0.0.0:19093"\n'
             '[json-rpc]\naddress = "127.0.0.1:28575"\n'
@@ -61,7 +61,7 @@ class FifthNodeTests(unittest.TestCase):
             "passed": True,
             "cosmos_chain_id": "yokefellow-dev-1",
             "genesis_sha256": self.sha,
-            "test_supply_ayes": str(4000 * 10**18),
+            "test_supply_fellow": str(4000 * 10**18),
         })
         self.genesis_verifier.start()
         self.addCleanup(self.genesis_verifier.stop)
@@ -71,18 +71,18 @@ class FifthNodeTests(unittest.TestCase):
         }
 
     def test_bond_is_taken_from_real_genesis_not_new_issuance(self):
-        self.assertEqual(rotation.test_bond_ayes(self.genesis), rotation.MAXIMUM_INITIAL_BOND_AYES)
+        self.assertEqual(rotation.test_bond_fellow(self.genesis), rotation.MAXIMUM_INITIAL_BOND_FELLOWS)
         self.genesis["app_state"]["genutil"]["gen_txs"][2]["body"]["messages"][0]["value"]["amount"] = "999"
         with self.assertRaisesRegex(ValueError, "differing"):
-            rotation.test_bond_ayes(self.genesis)
+            rotation.test_bond_fellow(self.genesis)
 
     def test_genesis_bond_limit_rejects_above_actual_100_yes(self):
         for tx in self.genesis["app_state"]["genutil"]["gen_txs"]:
             tx["body"]["messages"][0]["value"]["amount"] = str(
-                rotation.MAXIMUM_INITIAL_BOND_AYES + 1
+                rotation.MAXIMUM_INITIAL_BOND_FELLOWS + 1
             )
         with self.assertRaisesRegex(ValueError, "outside the approved"):
-            rotation.test_bond_ayes(self.genesis)
+            rotation.test_bond_fellow(self.genesis)
 
     def test_wrong_live_genesis_pin_is_rejected(self):
         with mock.patch.object(rotation, "EXPECTED_GENESIS_SHA256", "0" * 64):
@@ -140,7 +140,7 @@ class FifthNodeTests(unittest.TestCase):
                 mock.patch.object(rotation.subprocess, "run", side_effect=simulated_evmd):
             report = rotation.prepare(self.base, self.binary)
         self.assertEqual(report["rpc"], "http://127.0.0.1:36661")
-        self.assertEqual(report["bond_ayes"], "100000000000000000000")
+        self.assertEqual(report["bond_fellow"], "100000000000000000000")
         self.assertTrue((self.base / "node4/evmd/config/priv_validator_key.json").exists())
         self.assertFalse((self.base / ".node4-preparing").exists())
         self.assertEqual(initial, [
@@ -182,9 +182,9 @@ class FifthNodeTests(unittest.TestCase):
             result = rotation.validator_file(self.base, self.binary)
             result_again = rotation.validator_file(self.base, self.binary)
         self.assertEqual(result, result_again)
-        self.assertEqual(result["self_bond_ayes"], "100000000000000000000")
+        self.assertEqual(result["self_bond_fellow"], "100000000000000000000")
         manifest = json.loads((cfg / "validator.json").read_text())
-        self.assertEqual(manifest["amount"], "100000000000000000000ayes")
+        self.assertEqual(manifest["amount"], "100000000000000000000fellow")
         self.assertEqual(manifest["min-self-delegation"], "1")
         self.assertNotIn("priv_key", (cfg / "validator.json").read_text())
 
