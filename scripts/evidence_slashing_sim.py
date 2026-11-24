@@ -395,7 +395,7 @@ class Trial:
         self.fine_fund += amount
         self.stats['performance_fines_count'] += 1
         self.stats['attacker_fines_yes' if op.malicious else 'honest_fines_yes'] += amount
-        # An operator can voluntarily restore pledged reserve from its earned, unpledged balance.
+        # This experiment automatically re-pledges available past earnings to restore reserve.
         topup = min(op.reward_wallet, max(0, op.reserve_target - op.performance_reserve))
         op.reward_wallet -= topup
         op.performance_reserve += topup
