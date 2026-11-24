@@ -99,6 +99,9 @@ def fork(upstream: Path, target: Path, resume: bool = False):
             "evmd/yespolicy/plan.go",
             "evmd/yespolicy/plan_test.go",
             "evmd/yes_issuance.go",
+            "evmd/yes_rewards.go",
+            "evmd/yespolicy/rewards.go",
+            "evmd/yespolicy/rewards_test.go",
         )
         prepared = []
         for rel in sources + additions:

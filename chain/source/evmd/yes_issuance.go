@@ -26,6 +26,9 @@ type yesIssuanceState struct {
  Start time.Time `json:"start"`
  IssuedThrough int `json:"issued_through"`
  GenesisCredit string `json:"genesis_credit"`
+ ReserveStarts []time.Time `json:"reserve_starts,omitempty"`
+ ReserveReleased string `json:"reserve_released,omitempty"`
+ FeeRemainder int64 `json:"fee_remainder,omitempty"`
 }
 
 func (app *EVMD) readYESIssuance(ctx sdk.Context) (*yesIssuanceState,error) {
@@ -67,12 +70,14 @@ func (app *EVMD) initYESIssuance(ctx sdk.Context,genesisTime time.Time, raw json
   if state.IssuedThrough!=0 || state.GenesisCredit!="" || genesisTime.IsZero(){return fmt.Errorf("invalid initial YES issuance genesis")}
   state.Start=genesisTime.UTC()
   state.GenesisCredit=supply.String()
+  state.ReserveReleased="0"
  }
  credit,ok:=new(big.Int).SetString(state.GenesisCredit,10)
  if !ok || state.Start.After(genesisTime) {return fmt.Errorf("invalid YES genesis credit or start")}
  gross,err:=yespolicy.GrossIssued(state.IssuedThrough,credit)
  if err!=nil{return err}
  if supply.Cmp(gross)>0 || state.IssuedThrough>yespolicy.DueThrough(state.Start,genesisTime) {return fmt.Errorf("genesis supply exceeds issuance ledger")}
+ if err:=app.validateYESRewards(ctx,&state,genesisTime);err!=nil{return err}
  return app.saveYESIssuance(ctx,&state)
 }
 
@@ -107,11 +112,12 @@ func (app *EVMD) yesIssuancePostHandler(ctx sdk.Context,tx sdk.Tx,_ bool,success
  if err!=nil{return ctx,err}
  if new(big.Int).Add(gross,plan.Mint).Cmp(newGross)!=0{return ctx,fmt.Errorf("YES issuance accounting mismatch")}
  if err:=app.MintKeeper.MintCoins(ctx,sdk.NewCoins(sdk.NewCoin(yesDenom,sdkmath.NewIntFromBigInt(plan.Mint))));err!=nil{return ctx,err}
- // The 5% reserve remains in the blocked mint module account until
- // progressive validator distribution is implemented. No treasury access.
+ // The 5% reserve remains in the blocked mint module account and is
+ // released by consensus block time, separately from transaction fees.
  if plan.Treasury.Sign()>0 {
   if err:=app.BankKeeper.SendCoinsFromModuleToAccount(ctx,minttypes.ModuleName,treasury,sdk.NewCoins(sdk.NewCoin(yesDenom,sdkmath.NewIntFromBigInt(plan.Treasury))));err!=nil{return ctx,err}
  }
+ for y:=state.IssuedThrough+1;y<=plan.Through;y++ {state.ReserveStarts=append(state.ReserveStarts,ctx.BlockTime().UTC())}
  state.IssuedThrough=plan.Through
  if err:=app.saveYESIssuance(ctx,state);err!=nil{return ctx,err}
  ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_annual_issuance",

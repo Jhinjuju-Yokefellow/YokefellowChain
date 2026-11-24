@@ -839,6 +839,9 @@ func (app *EVMD) Name() string { return app.BaseApp.Name() }
 
 // BeginBlocker application updates every begin block
 func (app *EVMD) BeginBlocker(ctx sdk.Context) (sdk.BeginBlock, error) {
+	if err := app.prepareYESRewards(ctx); err != nil {
+		return sdk.BeginBlock{}, err
+	}
 	return app.ModuleManager.BeginBlock(ctx)
 }
 
