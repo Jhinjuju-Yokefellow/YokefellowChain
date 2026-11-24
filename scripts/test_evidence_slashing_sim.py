@@ -204,6 +204,104 @@ class SlashingModelTests(unittest.TestCase):
         self.assertEqual(b2.lock_until, 13)
         self.assertEqual(t.treasury_yes, 0)
 
+    def test_rolling_cooldown_escalates_interleaved_misses(self):
+        for mode, expected in [('performance', [2, 2, 2, 2, 2]),
+                               ('rolling', [2, 4, 8, 16, 16])]:
+            with self.subTest(mode=mode):
+                p = self.policy(cooldown_mode=mode)
+                t = m.Trial(p)
+                o = t.by_name['h-3-0']
+                b = o.bonds[0]
+                delays = []
+                for i in range(5):
+                    epoch = 100*i
+                    o.record.observe('miss', epoch)
+                    b.liability_until = epoch + p.evidence_epochs + 1
+                    b.lock_until = b.liability_until
+                    t.extend_miss_cooldown(o, b)
+                    delays.append(b.lock_until-b.liability_until)
+                    o.record.observe('success', epoch+25)
+                self.assertEqual(delays, expected)
+                self.assertEqual(t.stats['honest_rolling_escalations'],
+                                 4 if mode == 'rolling' else 0)
+
+    def test_rolling_history_requires_work_to_expire_not_idle_time(self):
+        p = self.policy(cooldown_mode='rolling', miss_history_window=4)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        o.record.observe('miss', 1)
+        o.record.observe('success', 2)
+        o.record.observe('miss', 1000)
+        b = o.bonds[0]
+        b.liability_until = 1005
+        b.lock_until = 1005
+        t.extend_miss_cooldown(o, b)
+        self.assertEqual(b.lock_until, 1009)
+        for epoch in range(1001, 1005):
+            o.record.observe('success', epoch)
+        o.record.observe('miss', 2000)
+        b.liability_until = 2005
+        b.lock_until = 2005
+        t.extend_miss_cooldown(o, b)
+        self.assertEqual(b.lock_until, 2007)
+
+    def test_rolling_never_weakens_consecutive_escalation(self):
+        p = self.policy(cooldown_mode='rolling', miss_history_window=1)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        b = o.bonds[0]
+        for i in range(5):
+            o.record.observe('miss', 100*i)
+            b.liability_until = 100*i+5
+            b.lock_until = b.liability_until
+            t.extend_miss_cooldown(o, b)
+            self.assertEqual(b.lock_until-b.liability_until,
+                             min(16, 2*(2**i)))
+
+    def test_rolling_rule_identical_for_honest_and_adversarial_operators(self):
+        p = self.policy(cooldown_mode='rolling')
+        t = m.Trial(p)
+        for identity in ('h-3-0', 'a-3-0-0'):
+            o = t.by_name[identity]
+            b = o.bonds[0]
+            for i, outcome in enumerate(('miss', 'success', 'miss', 'success', 'miss')):
+                o.record.observe(outcome, i)
+            b.liability_until = 9
+            b.lock_until = 9
+            t.extend_miss_cooldown(o, b)
+            self.assertEqual(b.lock_until, 17)
+            self.assertEqual(b.liability_until, 9)
+            self.assertEqual(b.principal, p.bond_yes)
+            self.assertFalse(o.banned)
+            self.assertTrue(all(x.lock_until == 0 for x in o.bonds[1:]))
+        self.assertEqual(t.stats['honest_rolling_extra_lock_epochs'], 6)
+        self.assertEqual(t.stats['adversarial_rolling_extra_lock_epochs'], 6)
+        self.assertEqual(t.treasury_yes, 0)
+        self.assertEqual(t.claims, [])
+
+    def test_rolling_recovery_does_not_shorten_existing_lock(self):
+        p = self.policy(cooldown_mode='rolling', miss_history_window=4)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        for i in range(4):
+            o.record.observe('miss', i)
+        b = o.bonds[0]
+        b.liability_until = 8
+        b.lock_until = 8
+        t.extend_miss_cooldown(o, b)
+        self.assertEqual(b.lock_until, 24)
+        for i in range(4, 8):
+            o.record.observe('success', i)
+        self.assertEqual(b.lock_until, 24)
+        self.assertFalse(b.available(23, p.bond_yes))
+        self.assertTrue(b.available(24, p.bond_yes))
+
+    def test_rolling_window_validation(self):
+        for window in (0, -1, 21, 1.5, True):
+            with self.subTest(window=window), self.assertRaises(ValueError):
+                self.policy(cooldown_mode='rolling',
+                            miss_history_window=window).validate()
+
     def test_performance_cooldown_changes_future_lottery_eligibility(self):
         common = dict(seats=4, foundation_seats=4, quotas=(0, 0, 0, 0),
                       foundation_nodes=1, foundation_bonds=1,
