@@ -23,6 +23,7 @@ class Policy:
     foundation_seats: int = 4
     quotas: tuple = (4, 4, 4, 4)
     honest_per_band: int = 35
+    honest_public_nodes: int = 0  # nonzero specifies exact public population across four seed bands
     adversaries_per_band: int = 3
     attacker_aliases: int = 4
     attacker_history: str = 'band'  # band, established, veteran synthetic histories
@@ -68,7 +69,7 @@ class Policy:
 
     def validate(self):
         for name in ('seats', 'foundation_seats', 'honest_per_band',
-                     'adversaries_per_band', 'attacker_aliases', 'attacker_bonds_per_controller',
+                     'honest_public_nodes', 'adversaries_per_band', 'attacker_aliases', 'attacker_bonds_per_controller',
                      'honest_bonds', 'foundation_nodes', 'foundation_bonds', 'bond_yes',
                      'attacker_principal_budget_yes', 'attacker_extra_budget_yes',
                      'evidence_epochs', 'detection_delay', 'challenge_epochs',
@@ -311,7 +312,9 @@ def population(p):
         add(f'YF-{i}', 'Yokefellow', f'yf-host-{i}', True, False, 180,
             p.foundation_bonds)
     for group, history in enumerate((2, 18, 65, 180)):
-        for i in range(p.honest_per_band):
+        honest_count = (p.honest_public_nodes//4 + int(group < p.honest_public_nodes%4)
+                        if p.honest_public_nodes else p.honest_per_band)
+        for i in range(honest_count):
             add(f'h-{group}-{i}', f'h-{group}-{i}', f'host-{(i*3+group)%16}',
                 False, False, history, p.honest_bonds)
         for j in range(p.adversaries_per_band):
