@@ -2,13 +2,14 @@
 """Committee resilience and certificate research using the existing YES economy."""
 import argparse
 from collections import Counter
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 import hashlib
 import json
 import random
 
 import evidence_slashing_sim as base
 import committee_handoff as handoff
+import reserve_recovery as recovery
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,9 @@ class Policy(base.Policy):
     disruption_value_yes: int = 20  # assumed external benefit per successful stall
     retry_rounds: int = 2
     check_replacement: int = 1
+    recovery_probe: int = 0  # optional preselected reserve and separate authority diagnostic
+    reserve_seats: int = 20
+    authority_seats: int = 20
     compromised_foundation_nodes: int = 0
     outage_probability: float = 0.0  # chance of starting a shared-provider outage per epoch
     outage_providers: int = 0
@@ -33,10 +37,13 @@ class Policy(base.Policy):
         if self.attacker_motivation not in ('destructive', 'economic'):
             raise ValueError('attacker_motivation must be destructive or economic')
         for name in ('disruption_value_yes', 'retry_rounds', 'check_replacement',
-                     'compromised_foundation_nodes', 'outage_providers', 'outage_duration'):
+                     'compromised_foundation_nodes', 'outage_providers', 'outage_duration',
+                     'recovery_probe', 'reserve_seats', 'authority_seats'):
             n = getattr(self, name)
             if type(n) != int or n < 0:
                 raise ValueError(name + ' must be a nonnegative integer')
+        if self.recovery_probe not in (0, 1) or min(self.reserve_seats, self.authority_seats) < 4:
+            raise ValueError('invalid reserve recovery configuration')
         if self.check_replacement not in (0, 1):
             raise ValueError('check_replacement must be 0 or 1')
         if self.compromised_foundation_nodes > self.foundation_nodes:
@@ -161,9 +168,9 @@ def certificate_probe(selected, seats, epoch):
     }
 
 
-def select_candidates(trial, epoch, rng, excluded=()):
+def select_candidates(trial, epoch, rng, excluded=(), policy=None):
     """Pure candidate selection; no custody changes, no fallback authorization."""
-    p = trial.p
+    p = trial.p if policy is None else policy
     excluded = set(excluded)
     pool = [o for o in trial.operators if o.identity not in excluded
             and o.available_bond(epoch, p.bond_yes)]
@@ -221,6 +228,7 @@ class Trial(base.Trial):
         self.retry_rng = random.Random(p.seed + number + 10000019)
         self.replacement_rng = random.Random(p.seed + number + 20000033)
         self.outage_rng = random.Random(p.seed + number + 30000041)
+        self.recovery_rng = random.Random(p.seed + number + 40000063)
         # Mark compromised legitimate operators, not extra identities or bonds.
         compromised = [o for o in self.operators if o.foundation][:p.compromised_foundation_nodes]
         for o in compromised:
@@ -252,6 +260,43 @@ class Trial(base.Trial):
             bond.lock_until = bond.liability_until
         return selected
 
+    def preselect_recovery(self, selected, epoch):
+        p = self.p
+        def role_policy(size):
+            reserved = size*p.foundation_seats//p.seats
+            public = size-reserved
+            quotas = tuple(public//4 + int(i < public%4) for i in range(4))
+            return replace(p, seats=size, foundation_seats=reserved, quotas=quotas)
+        prior = {o.identity for o, _ in selected}
+        standby = select_candidates(self, epoch, self.recovery_rng, prior,
+                                    role_policy(p.reserve_seats))
+        prior.update(o.identity for o, _ in standby)
+        authority = select_candidates(self, epoch, self.recovery_rng, prior,
+                                      role_policy(p.authority_seats))
+        plan = recovery.Plan('research', epoch+1, 'assumed-checkpoint-'+str(epoch),
+                             handoff.Committee(0,p.seats,tuple(o.identity for o,_ in selected)),
+                             handoff.Committee(0,p.reserve_seats,tuple(o.identity for o,_ in standby)),
+                             handoff.Committee(0,p.authority_seats,tuple(o.identity for o,_ in authority)))
+        return plan, standby, authority
+
+    def record_recovery(self, prepared, participated, active):
+        plan, standby, authority = prepared
+        # Conservative stress: all active malicious reserve/authority members
+        # withhold. Honest availability uses an independent diagnostic RNG.
+        def voters(group):
+            return {o.identity for o,_ in group if o.provider not in self.offline_providers
+                    and not (active and o.malicious)
+                    and self.recovery_rng.random() < self.p.honest_uptime}
+        adversaries = {o.identity for o in self.operators if active and o.malicious}
+        result = recovery.probe(plan, participated, voters(standby), voters(authority), adversaries)
+        self.stats.update(result)
+        self.stats['recovery_reserve_filled_seats'] += len(standby)
+        self.stats['recovery_authority_filled_seats'] += len(authority)
+        self.stats['recovery_both_roles_full'] += int(len(standby)==self.p.reserve_seats and len(authority)==self.p.authority_seats)
+        if active:
+            self.stats['post_attack_recovery_unresolved_probe'] += result['recovery_unresolved_probe']
+            self.stats['post_attack_recovery_reserve_finality_probe'] += result['recovery_reserve_finality_probe']
+
     def tick(self, epoch):
         p = self.p
         self.process_claims(epoch)
@@ -277,6 +322,7 @@ class Trial(base.Trial):
                        for b in sufficient):
                     self.stats[group + '_performance_lock_excluded_epochs'] += 1
         selected = self.choose(epoch)
+        prepared = self.preselect_recovery(selected, epoch) if p.recovery_probe else None
         active = epoch >= p.attack_epoch
         bad = sum(o.malicious for o, _ in selected) if active else 0
         q = quorum(p.seats)
@@ -323,6 +369,8 @@ class Trial(base.Trial):
                 if len(participated) >= q:
                     self.stats['same_committee_recoveries'] += 1
                     break
+        if prepared is not None:
+            self.record_recovery(prepared, participated, active)
         stalled = len(participated) < q
         self.stats['unresolved_stalls'] += int(stalled)
         self.stats['post_attack_unresolved_stalls'] += int(active and stalled)
@@ -432,7 +480,14 @@ def simulate(p):
             'attacker_principal_excluded_epochs', 'honest_principal_excluded_epochs',
             'attacker_rolling_penalty_escalations', 'honest_rolling_penalty_escalations',
             'attacker_rolling_penalty_at_cap', 'honest_rolling_penalty_at_cap',
-            'attacker_rolling_penalty_extra_yes', 'honest_rolling_penalty_extra_yes')
+            'attacker_rolling_penalty_extra_yes', 'honest_rolling_penalty_extra_yes',
+            'recovery_probes', 'recovery_primary_work_quorum', 'recovery_reserve_work_quorum',
+            'recovery_authority_quorum', 'recovery_authority_intersection_exposed',
+            'recovery_primary_finality_probe', 'recovery_reserve_activation_probe',
+            'recovery_reserve_finality_probe', 'recovery_unresolved_probe',
+            'recovery_primary_blocked_by_authority', 'recovery_reserve_filled_seats',
+            'recovery_authority_filled_seats', 'recovery_both_roles_full',
+            'post_attack_recovery_unresolved_probe', 'post_attack_recovery_reserve_finality_probe')
     return {
         'configuration': asdict(p),
         'starting_funds_per_trial': funding,
@@ -446,6 +501,9 @@ def simulate(p):
                         total[group + '_funded_operator_epochs']
                         if total[group + '_funded_operator_epochs'] else None)
                         for group in ('honest', 'adversarial')},
+                    'recovery_mean_reserve_seats': total['recovery_reserve_filled_seats']/total['recovery_probes'] if total['recovery_probes'] else None,
+                    'recovery_mean_authority_seats': total['recovery_authority_filled_seats']/total['recovery_probes'] if total['recovery_probes'] else None,
+                    'post_attack_recovery_unresolved_rate': rate('post_attack_recovery_unresolved_probe') if p.recovery_probe else None,
                     'post_attack_initial_stall_rate': rate('post_attack_initial_stalls'),
                     'post_attack_unresolved_stall_rate': rate('post_attack_unresolved_stalls'),
                     'conflicting_certificate_probe_rate': rate('conflicting_valid_certificates'),
@@ -479,6 +537,7 @@ def simulate(p):
             'Economic attack decisions compare assumed external value with immediate foregone reward and fine; long-term costs and adversarial incentives remain unmodeled.',
             'Cooldown exclusion rates count operator-epochs, not distinct people. Honest and adversarial categories are simulation ground truth, never input to cooldown decisions.',
             'Bond penalties transfer actual principal to the fine fund; underfunded commitments cannot be selected. Wallet repair uses explicit simulated redeposits of prefunded cash or earned YES, never new issuance or returned fines.',
+            'Optional reserve recovery probes preselect identity-disjoint roles from eligible operators before observing votes; a third authority verifies exclusive finality or activation certificates. Extra roles have no simulated collateral locks, rewards or actual chain execution. Synchronous observations are optimistic; malicious reserve and authority members withhold. A compromised authority or split authority votes can defeat the model.',
         ],
     }
 
