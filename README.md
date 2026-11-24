@@ -48,7 +48,7 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`scripts/test_reputation_committee_sim.py`](scripts/test_reputation_committee_sim.py) — tests for confidence, rating changes, stake reuse, committee caps, and attacker behavior
 - [`docs/reputation-committee-simulation.md`](docs/reputation-committee-simulation.md) — experiment assumptions, CLI comparisons and limitations
 - [`scripts/evidence_slashing_sim.py`](scripts/evidence_slashing_sim.py) — research v3 revised: performance-dependent bond cooldowns govern eligibility; only adjudicated malicious proof permits YES seizure
-- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 56 regression tests covering slashing, collateral cooldown, selective coordinated withholding and synthetic veteran attacker histories
+- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 59 regression tests covering slashing, collateral cooldown, selective coordinated withholding and synthetic veteran attacker histories
 - [`docs/evidence-slashing-simulation.md`](docs/evidence-slashing-simulation.md) — reproducible comparisons and limitations of simulated identity proof
 - [`docs/coordinated-withholding-simulation.md`](docs/coordinated-withholding-simulation.md) — conditional quorum disruption, long-con veterans, attacker Sybil density, collateral cooldown and no-provable-malice tests
 - [`scripts/committee_resilience_sim.py`](scripts/committee_resilience_sim.py) — committee sizes and diversity, retry and replacement diagnostics, conflicting certificate probes and attacker economics
