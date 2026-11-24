@@ -51,6 +51,9 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 41 regression tests covering slashing, collateral cooldown, selective coordinated withholding and synthetic veteran attacker histories
 - [`docs/evidence-slashing-simulation.md`](docs/evidence-slashing-simulation.md) — reproducible comparisons and limitations of simulated identity proof
 - [`docs/coordinated-withholding-simulation.md`](docs/coordinated-withholding-simulation.md) — conditional quorum disruption, long-con veterans, attacker Sybil density, collateral cooldown and no-provable-malice tests
+- [`scripts/committee_resilience_sim.py`](scripts/committee_resilience_sim.py) — committee sizes and diversity, retry and replacement diagnostics, conflicting certificate probes and attacker economics
+- [`scripts/test_committee_resilience_sim.py`](scripts/test_committee_resilience_sim.py) — 14 additional regression tests
+- [`docs/committee-resilience-simulation.md`](docs/committee-resilience-simulation.md) — controlled comparison commands and safety assumptions
 
 ## First local action
 
@@ -117,3 +120,7 @@ python3 scripts/evidence_slashing_sim.py --attack-mode withhold --attack-strateg
 ```
 
 The new output separates attacker and honest fines, rewards, and attacker net earnings. `conflicting_quorum_capacity_epochs` counts committees with sufficient adversarial overlap for two conflicting strict quorum certificates (a necessary capacity condition, not an executed safety attack). `attacker_only_quorum_capacity_epochs` counts committees where adversaries alone have enough seats for a quorum. Neither metric establishes acceptance of invalid transactions. Charge attribution and eventual settlement after a stalled epoch are abstract assumptions of the simulator.
+
+## Committee resilience experiments
+
+Compare committee sizes with fixed operator funding, strict versus flexible reputation quotas, provider diversity, same-committee retries, and destructive versus economically motivated attackers. The certificate probes distinguish conflicting valid blocks from invalid state transitions. Replacement candidate probes do not authorize a new committee on timeout alone. See [committee resilience research](docs/committee-resilience-simulation.md).
