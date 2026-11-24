@@ -14,6 +14,9 @@ CHAIN_ID = "yokefellow-dev-1"
 EVM_ID = 84532026
 DENOM = "fellow"
 TOKEN = "YES"
+EXCHANGE = "0x0000000000000000000000000000000000000900"
+TEST_USD_DENOM = "tusd"
+TEST_USD_ATOMS = 10_000 * 10**6
 NODES = 4
 NATIVE_ERC20 = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 # Strictly disposable 1,000 YES per locally-generated validator account. No public issuance.
@@ -369,7 +372,9 @@ def verify(out: Path, check_toml=True) -> dict:
     for mod, path in (("staking", "bond_denom"), ("evm", "evm_denom"), ("mint", "mint_denom")):
         if s[mod]["params"][path] != DENOM:
             raise ValueError(f"{mod} is not denominated in native YES")
-    if s["bank"]["denom_metadata"] != [native_yes_metadata()]:
+    exchange = s.get("yokefellow_exchange")
+    metadata = [native_yes_metadata()] + ([test_usd_metadata()] if exchange else [])
+    if s["bank"]["denom_metadata"] != metadata:
         raise ValueError("Wrong bank YES metadata")
     if s["erc20"].get("token_pairs") != [{
         "contract_owner": 1, "erc20_address": NATIVE_ERC20,
@@ -387,13 +392,18 @@ def verify(out: Path, check_toml=True) -> dict:
                 if coin["denom"] != DENOM:
                     raise ValueError("Governance deposits do not use native YES")
     balances = s["bank"]["balances"]
-    if len(balances) != NODES or any(
-        len(b["coins"]) != 1 or b["coins"][0]["denom"] != DENOM
-        or int(b["coins"][0]["amount"]) != TEST_ACCOUNT_FELLOWS
-        for b in balances
-    ):
+    expected_coins = [{"denom": DENOM, "amount": str(TEST_ACCOUNT_FELLOWS)}]
+    expected_supply = [{"denom": DENOM, "amount": str(NODES * TEST_ACCOUNT_FELLOWS)}]
+    if exchange:
+        expected_coins.append({"denom": TEST_USD_DENOM, "amount": str(TEST_USD_ATOMS)})
+        expected_supply.append({"denom": TEST_USD_DENOM, "amount": str(NODES * TEST_USD_ATOMS)})
+        if EXCHANGE not in s["evm"]["params"]["active_static_precompiles"]:
+            raise ValueError("Exchange precompile not enabled")
+        if exchange != {"Config": {"authority": balances[0]["address"], "treasury": balances[0]["address"]}}:
+            raise ValueError("Unexpected local exchange authority")
+    if len(balances) != NODES or any(b["coins"] != expected_coins for b in balances):
         raise ValueError("Unexpected local-only YES allocations")
-    if s["bank"]["supply"] != [{"denom": DENOM, "amount": str(NODES * TEST_ACCOUNT_FELLOWS)}]:
+    if s["bank"]["supply"] != expected_supply:
         raise ValueError("Supply does not equal four allocated validator balances")
     txs = s["genutil"]["gen_txs"]
     validator_msgs = [msg for tx in txs for msg in tx.get("body", {}).get("messages", [])
@@ -429,7 +439,18 @@ def verify(out: Path, check_toml=True) -> dict:
     }
 
 
-def generate(binary: Path, out: Path, enable_test_issuance=False):
+def test_usd_metadata():
+    return {
+        "description": "Unbacked disposable development quote asset; not USD or USDC.",
+        "denom_units": [{"denom": TEST_USD_DENOM, "exponent": 0, "aliases": []},
+                        {"denom": "tUSD", "exponent": 6, "aliases": []}],
+        "base": TEST_USD_DENOM, "display": "tUSD",
+        "name": "Test USD (unbacked)", "symbol": "tUSD",
+        "uri": "", "uri_hash": "",
+    }
+
+
+def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_exchange=False):
     if not binary.is_file():
         raise ValueError(f"Build the isolated evmd binary first: {binary}")
     if out.exists():
@@ -447,6 +468,17 @@ def generate(binary: Path, out: Path, enable_test_issuance=False):
         treasury = updated["app_state"]["bank"]["balances"][0]["address"]
         updated["app_state"]["yokefellow_yes"] = {"treasury": treasury}
         print(f"Disposable issuance treasury: {treasury}")
+    if enable_test_exchange:
+        state = updated["app_state"]
+        authority = state["bank"]["balances"][0]["address"]
+        state["yokefellow_exchange"] = {"Config": {"authority": authority, "treasury": authority}}
+        state["evm"]["params"]["active_static_precompiles"] = sorted(
+            set(state["evm"]["params"]["active_static_precompiles"] + [EXCHANGE]))
+        state["bank"]["denom_metadata"].append(test_usd_metadata())
+        for balance in state["bank"]["balances"]:
+            balance["coins"].append({"denom": TEST_USD_DENOM, "amount": str(TEST_USD_ATOMS)})
+        state["bank"]["supply"].append({"denom": TEST_USD_DENOM, "amount": str(NODES * TEST_USD_ATOMS)})
+        print(f"Disposable exchange authority: {authority}")
     for p in genesis_paths(out):
         p.write_text(json.dumps(updated, sort_keys=True, indent=2) + "\n")
     configure_mempool(out)
@@ -469,6 +501,7 @@ def main():
     p.add_argument("--binary", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-evm/build/evmd")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
     p.add_argument("--enable-test-issuance", action="store_true", help="Enable issuance with a disposable funded genesis account")
+    p.add_argument("--enable-test-exchange", action="store_true", help="Enable native exchange with unbacked development tUSD")
     p = cmd.add_parser("verify")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
     p = cmd.add_parser("configure-mempool", help="Fix existing verified native YES validator configurations")
@@ -480,7 +513,7 @@ def main():
         if args.command == "fork":
             fork(args.upstream.resolve(), args.target.resolve(), resume=args.resume)
         elif args.command == "genesis":
-            generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance)
+            generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance, args.enable_test_exchange)
         elif args.command == "configure-mempool":
             configure_mempool(args.output.resolve())
             print(json.dumps(verify(args.output.resolve(), check_toml=False), indent=2))

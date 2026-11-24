@@ -132,6 +132,7 @@ func init() {
 	sdk.DefaultPowerReduction = utils.AttoPowerReduction
 
 	defaultNodeHome = evmconfig.MustGetDefaultNodeHome()
+	evmtypes.AvailableStaticPrecompiles = append(evmtypes.AvailableStaticPrecompiles, exchangeAddress.Hex())
 }
 
 const appName = "evmd"

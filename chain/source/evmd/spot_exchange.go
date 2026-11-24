@@ -52,13 +52,18 @@ func (app *EVMD) initExchange(ctx sdk.Context,raw json.RawMessage)error{
  if len(raw)==0{return nil}
  var g exchangeGenesis
  if err:=json.Unmarshal(raw,&g);err!=nil{return err}
- for _,a:=range []string{g.Config.Authority,g.Config.Treasury}{
-  if !common.IsHexAddress(a)||common.HexToAddress(a).Hex()!=a||common.HexToAddress(a)==(common.Address{})||app.BankKeeper.BlockedAddr(sdk.AccAddress(common.HexToAddress(a).Bytes())){return fmt.Errorf("invalid exchange authority or treasury")}
+ for _,a:=range []*string{&g.Config.Authority,&g.Config.Treasury}{
+  var addr common.Address
+  if common.IsHexAddress(*a){addr=common.HexToAddress(*a)}else{
+   bz,err:=app.AccountKeeper.AddressCodec().StringToBytes(*a);if err!=nil||len(bz)!=20{return fmt.Errorf("invalid exchange account")};addr=common.BytesToAddress(bz)
+  }
+  if addr==(common.Address{})||app.BankKeeper.BlockedAddr(sdk.AccAddress(addr.Bytes())){return fmt.Errorf("invalid exchange authority or treasury")}
+  *a=addr.Hex()
  }
  // Initial genesis must have no custody state. Full state exports are
  // deliberately not supported until audited reconstruction is implemented.
  if len(g.Entries)!=0{return fmt.Errorf("exchange state import not supported")}
- if app.BankKeeper.GetAllBalances(ctx,authtypes.NewModuleAddress(exchangeModule)).Len()!=0{return fmt.Errorf("nonempty initial exchange custody")}
+ if len(app.BankKeeper.GetAllBalances(ctx,authtypes.NewModuleAddress(exchangeModule)))!=0{return fmt.Errorf("nonempty initial exchange custody")}
  cfg,err:=json.Marshal(g.Config);if err!=nil{return err}
  ctx.KVStore(app.keys[exchangeStoreKey]).Set(exchangeConfigKey,cfg)
  return nil
@@ -134,7 +139,29 @@ func (p *exchangePrecompile) Run(evm *vm.EVM,c *vm.Contract,readonly bool)([]byt
    return m.Outputs.Pack(true)
   case "submit":
    req:=exchange.Request{Market:a[0].(uint64),Buy:a[1].(bool),Limit:a[2].(bool),Price:a[3].(uint64),Lots:a[4].(uint64),MaxSpend:a[5].(*big.Int),MinFill:a[6].(uint64)}
+   // Authorize wallet funding only up to the signed maximum payment.
+   // Available exchange funds are consumed first. Temporarily credit the
+   // spendable shortfall, settle, then move only the amount actually used.
+   market,ok:=e.Market(req.Market);if !ok{return nil,fmt.Errorf("unknown market")}
+   denom:=market.Base;if req.Buy{denom=market.Quote}
+   available:=e.Balance(owner,denom).Available
+   topup:=new(big.Int).Sub(req.MaxSpend,available)
+   if topup.Sign()<0{topup.SetInt64(0)}
+   spendable:=p.app.BankKeeper.SpendableCoin(ctx,addr,denom).Amount.BigInt()
+   if topup.Cmp(spendable)>0{topup.Set(spendable)}
+   if topup.Sign()>0{if err:=e.Credit(owner,denom,topup);err!=nil{return nil,err}}
    r,err:=e.Submit(owner,req);if err!=nil{return nil,err}
+   if topup.Sign()>0{
+    unused:=e.Balance(owner,denom).Available
+    if unused.Cmp(topup)>0{unused.Set(topup)}
+    if unused.Sign()>0{if err:=e.Debit(owner,denom,unused);err!=nil{return nil,err}}
+    funded:=new(big.Int).Sub(topup,unused)
+    if funded.Sign()>0{
+     coins:=sdk.NewCoins(sdk.NewCoin(denom,sdkmath.NewIntFromBigInt(funded)))
+     if err:=p.app.BankKeeper.SendCoinsFromAccountToModule(ctx,addr,exchangeModule,coins);err!=nil{return nil,err}
+     if err:=p.emit(ctx,evm.StateDB,"CustodyChanged",c.Caller(),denom,funded,true);err!=nil{return nil,err}
+    }
+   }
    for _,f:=range r.Fills{if err:=p.emit(ctx,evm.StateDB,"Trade",req.Market,f.MakerID,common.HexToAddress(f.Maker),c.Caller(),f.Buy,f.Price,f.Lots,f.Quote,f.Fee);err!=nil{return nil,err}}
    if r.OrderID!=0{if err:=p.emit(ctx,evm.StateDB,"OrderPosted",req.Market,r.OrderID,c.Caller(),req.Buy,req.Price,r.Posted);err!=nil{return nil,err}}
    return m.Outputs.Pack(r.OrderID,r.Filled,r.Posted,r.Paid,r.Received,r.Fee)
