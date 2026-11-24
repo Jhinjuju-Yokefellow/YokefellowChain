@@ -220,6 +220,7 @@ class Trial(base.Trial):
             o.malicious = True
         self.adversarial_initial = sum(b.principal for o in self.operators if o.malicious for b in o.bonds)
         self.initial_attacker_reserve = sum(o.performance_reserve for o in self.operators if o.malicious)
+        self.initial_attacker_wallet = sum(o.reward_wallet for o in self.operators if o.malicious)
         self.providers = sorted({o.provider for o in self.operators})
         if p.outage_providers > len(self.providers):
             raise ValueError('outage provider count exceeds synthetic provider population')
@@ -250,6 +251,7 @@ class Trial(base.Trial):
         if p.enforcement:
             self.reveal_fraud(epoch)
         self.update_outage(epoch)
+        self.prepare_bonds(epoch)
         # Observe eligibility immediately before selection, once per epoch.
         # This counts bond-lock exclusion separately from depleted reserves or bans.
         for o in self.operators:
@@ -357,7 +359,7 @@ class Trial(base.Trial):
                 self.stats['provider_outage_misses'] += int(o.provider in self.offline_providers)
                 self.stats['deliberate_withholds'] += int(strike and o.malicious)
                 if p.penalty_scope == 'miss' or stalled:
-                    self.charge_missed_duty(o)
+                    self.charge_missed_duty(o, bond)
         self.assert_economy()
         return selected
 
@@ -375,10 +377,17 @@ def simulate(p):
                        'attacker_assignment_bonds_yes': trial.adversarial_initial,
                        'performance_reserves_yes': trial.initial_reserve,
                        'attacker_performance_reserves_yes': trial.initial_attacker_reserve,
-                       'prefunded_rewards_yes': trial.initial_reward_pool}
+                       'prefunded_rewards_yes': trial.initial_reward_pool,
+                       'unpledged_wallets_yes': trial.initial_wallet,
+                       'attacker_unpledged_wallets_yes': trial.initial_attacker_wallet}
         for epoch in range(p.epochs):
             trial.tick(epoch)
         total.update(trial.stats)
+        for group, malicious in (('attacker', True), ('honest', False)):
+            ops = [o for o in trial.operators if o.malicious == malicious]
+            total[group + '_ending_principal_yes'] += sum(b.principal for o in ops for b in o.bonds)
+            total[group + '_ending_wallet_yes'] += sum(o.reward_wallet for o in ops)
+            total[group + '_ending_underfunded_bonds'] += sum(0 < b.principal < p.bond_yes for o in ops for b in o.bonds)
         worst = max(worst, trial.selected_max_attackers)
         attacked_trials += int(trial.stats['attack_stalls'] > 0)
     n = total['attack_epochs']
@@ -407,7 +416,13 @@ def simulate(p):
             'honest_funded_operator_epochs', 'adversarial_funded_operator_epochs',
             'honest_unavailable_bond_operator_epochs', 'adversarial_unavailable_bond_operator_epochs',
             'honest_performance_lock_excluded_epochs', 'adversarial_performance_lock_excluded_epochs',
-            'performance_fines_count', 'operators_disqualified')
+            'performance_fines_count', 'operators_disqualified',
+            'attacker_principal_fines_yes', 'honest_principal_fines_yes',
+            'attacker_bonds_underfunded', 'honest_bonds_underfunded',
+            'attacker_principal_redeposited_yes', 'honest_principal_redeposited_yes',
+            'attacker_bonds_restored', 'honest_bonds_restored',
+            'attacker_bond_mode_operator_epochs', 'honest_bond_mode_operator_epochs',
+            'attacker_principal_excluded_epochs', 'honest_principal_excluded_epochs')
     return {
         'configuration': asdict(p),
         'starting_funds_per_trial': funding,
@@ -428,6 +443,10 @@ def simulate(p):
             'attacker_rewards': total['attacker_rewards_yes']/p.trials,
             'attacker_fines': total['attacker_fines_yes']/p.trials,
             'honest_fines': total['honest_fines_yes']/p.trials,
+            **{group + '_' + metric: total[group + '_' + metric]/p.trials
+               for group in ('attacker', 'honest')
+               for metric in ('principal_fines_yes', 'principal_redeposited_yes',
+                              'ending_principal_yes', 'ending_wallet_yes', 'ending_underfunded_bonds')},
             'attacker_net_protocol_earnings': (
                 total['attacker_rewards_yes']-total['attacker_fines_yes']-
                 total['attacker_base_yes_seized']-total['attacker_reserve_yes_seized']
@@ -444,6 +463,7 @@ def simulate(p):
             'Provider labels and seeded histories are hypothetical, not proof of independence. Strict quotas can reduce liveness.',
             'Economic attack decisions compare assumed external value with immediate foregone reward and fine; long-term costs and adversarial incentives remain unmodeled.',
             'Cooldown exclusion rates count operator-epochs, not distinct people. Honest and adversarial categories are simulation ground truth, never input to cooldown decisions.',
+            'Bond penalties transfer actual principal to the fine fund; underfunded commitments cannot be selected. Wallet repair uses explicit simulated redeposits of prefunded cash or earned YES, never new issuance or returned fines.',
         ],
     }
 
