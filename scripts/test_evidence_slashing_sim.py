@@ -766,7 +766,8 @@ class SlashingModelTests(unittest.TestCase):
 
     def test_rolling_penalty_history_is_operator_wide_and_expires_by_work(self):
         p = self.policy(penalty_source='bond', penalty_scope='miss',
-                        penalty_schedule='rolling', miss_penalty_multiplier=5)
+                        penalty_schedule='rolling', miss_penalty_multiplier=5,
+                        penalty_history_window=20)
         t = m.Trial(p)
         o = t.by_name['h-3-0']
         first, second = o.bonds
@@ -803,6 +804,53 @@ class SlashingModelTests(unittest.TestCase):
         self.assertEqual(t.stats['honest_principal_fines_yes'], 15)
         self.assertEqual(t.stats['attacker_principal_fines_yes'], 15)
         t.assert_economy()
+
+    def test_long_financial_history_keeps_sparse_misses_without_changing_elo(self):
+        for window, expected in ((20, 5), (100, 25), (200, 25)):
+            with self.subTest(window=window):
+                p = self.policy(penalty_source='bond', penalty_scope='miss',
+                                penalty_schedule='rolling', miss_penalty_multiplier=5,
+                                penalty_history_window=window, cooldown_mode='rolling')
+                t = m.Trial(p)
+                o = t.by_name['h-3-0']
+                for i in range(4):
+                    o.record.observe('miss', i*21)
+                    for j in range(20):
+                        o.record.observe('success', i*21+j+1)
+                self.assertEqual(len(o.record.recent), 20)
+                self.assertEqual(o.record.recent, [1]*20)
+                before = list(o.record.penalty_recent)
+                self.assertEqual(p.duty_penalty_yes(o.record, prospective=True), expected)
+                self.assertEqual(o.record.penalty_recent, before)
+                o.record.observe('miss', 1000)
+                b = o.bonds[0]
+                b.liability_until = b.lock_until = 1005
+                t.extend_miss_cooldown(o, b)
+                self.assertEqual(b.lock_until, 1007)
+                t.charge_missed_duty(o, b)
+                self.assertEqual(b.principal, 100-expected)
+                t.assert_economy()
+
+    def test_long_penalty_history_expires_at_exact_duty_boundary(self):
+        p = self.policy(penalty_source='bond', penalty_scope='miss',
+                        penalty_schedule='rolling', miss_penalty_multiplier=5,
+                        penalty_history_window=100)
+        r = m.seed_record(180)
+        r.observe('miss', 0)
+        for i in range(98):
+            r.observe('success', i+1)
+        self.assertEqual(p.duty_penalty_yes(r, prospective=True), 10)
+        r.observe('success', 9999)
+        self.assertEqual(p.duty_penalty_yes(r, prospective=True), 5)
+        for i in range(1100):
+            r.observe('success', 10000+i)
+        self.assertEqual(len(r.penalty_recent), m.PENALTY_HISTORY_LIMIT)
+        self.assertEqual(len(r.recent), m.HISTORY_LIMIT)
+
+    def test_financial_window_validation(self):
+        for window in (0, -1, 1001, 1.5, True):
+            with self.subTest(window=window), self.assertRaises(ValueError):
+                self.policy(penalty_history_window=window).validate()
 
     def test_rolling_penalty_validation(self):
         common = dict(penalty_source='bond', penalty_scope='miss',
