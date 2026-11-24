@@ -17,6 +17,7 @@ import fcntl
 import tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"node"))
 from node import set_toml, peer_ids
+from enrollment import prepare, enroll
 
 GENESIS_SHA="4b049871e98d246d0b41ea8dd16d7cda2808815be32163b7f8a62efe280bf857"
 FIRST="BADF0292079646DCDB08294359DA265EF284F82E6CD56016644EC334F0443C7E"
@@ -80,6 +81,12 @@ def main():
         for msg in tx["body"]["messages"]:
             if msg.get("pubkey",{}).get("key")==key:
                 raise ValueError("Genesis validator key prohibited")
+    validator_mode=os.getenv("YF_DEVNET_VALIDATOR")=="1"
+    if validator_mode and not os.getenv("RAILWAY_ENVIRONMENT_ID"):
+        raise ValueError("This disposable enrollment mode is restricted to Railway")
+    if os.getenv("YF_REGISTER_VALIDATOR_ACCOUNT") and not validator_mode:
+        raise ValueError("Registration requires explicit validator mode")
+    identity=prepare(a.new,home) if validator_mode else None
     set_toml(home/"config/config.toml",{
         ("rpc","laddr"):f"tcp://127.0.0.1:{a.rpc_port}",("rpc","unsafe"):False,
         ("rpc","cors_allowed_origins"):[],
@@ -124,7 +131,8 @@ def main():
                     try:
                         s=rpc(a.rpc_port,"/status")
                         h=int(s["sync_info"]["latest_block_height"])
-                        if s["node_info"]["network"]!=CHAIN or int(s["validator_info"]["voting_power"])!=0:
+                        power=int(s["validator_info"]["voting_power"])
+                        if s["node_info"]["network"]!=CHAIN or (power!=0 and not validator_mode):
                             raise ValueError("Unexpected chain or voting power")
                         if h>0:
                             first=rpc(a.rpc_port,"/block?height=1")["block_id"]["hash"]
@@ -132,7 +140,12 @@ def main():
                         peers=rpc(a.rpc_port,"/net_info")["n_peers"]
                         print("SYNC "+json.dumps({"height":h,"app_hash":s["sync_info"]["latest_app_hash"],
                              "catching_up":s["sync_info"]["catching_up"],"peers":peers,
-                             "voting_power":0,"release":"upgrade-v1" if upgraded else "genesis"}),flush=True)
+                             "voting_power":power,"release":"upgrade-v1" if upgraded else "genesis"}),flush=True)
+                        if identity and upgraded:
+                            try:
+                                enroll(a.new,home,a.rpc_port,identity,s,peers)
+                            except (OSError,ValueError,KeyError,subprocess.SubprocessError) as e:
+                                print("REGISTRATION_CHECK_FAILED "+type(e).__name__,flush=True)
                     except (OSError,KeyError):
                         pass
                 time.sleep(1)

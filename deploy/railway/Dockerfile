@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-cert
 COPY --from=builder /release-old/build/evmd /opt/yokefellow/genesis/evmd
 COPY --from=builder /release-new/build/evmd /opt/yokefellow/upgrade-v1/evmd
 COPY deploy/node/node.py /opt/yokefellow/deploy/node/node.py
-COPY deploy/railway/replay.py /opt/yokefellow/deploy/railway/replay.py
+COPY deploy/railway/replay.py deploy/railway/enrollment.py /opt/yokefellow/deploy/railway/
 COPY deploy/railway/entrypoint.sh /opt/yokefellow/entrypoint.sh
 ENV HOME=/data
 EXPOSE 26656
