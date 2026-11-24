@@ -47,8 +47,8 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`scripts/reputation_committee_sim.py`](scripts/reputation_committee_sim.py) — research v2: evolving evidence-based reputation, constrained bracket selection, and coordinated long-con attacks
 - [`scripts/test_reputation_committee_sim.py`](scripts/test_reputation_committee_sim.py) — tests for confidence, rating changes, stake reuse, committee caps, and attacker behavior
 - [`docs/reputation-committee-simulation.md`](docs/reputation-committee-simulation.md) — experiment assumptions, CLI comparisons and limitations
-- [`scripts/evidence_slashing_sim.py`](scripts/evidence_slashing_sim.py) — research v3: locked per-assignment YES bonds, evidence challenges, capital seizure, suspensions, and proven duplicate-identity sanctions
-- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 16 tests for claims, sanctions, delayed detection, conservation and Sybil capital accounting
+- [`scripts/evidence_slashing_sim.py`](scripts/evidence_slashing_sim.py) — research v3 revised: performance-dependent bond cooldowns govern eligibility; only adjudicated malicious proof permits YES seizure
+- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 22 regression tests including missed-duty no-confiscation, progressive cooldowns, evidence windows and malicious slashing
 - [`docs/evidence-slashing-simulation.md`](docs/evidence-slashing-simulation.md) — reproducible comparisons and limitations of simulated identity proof
 
 ## First local action
@@ -81,13 +81,13 @@ python3 scripts/reputation_committee_sim.py --attacker-aliases 4
 
 These are **offline research simulations only**. The actual chain still uses the existing CometBFT/Cosmos staking rules. Reputation bands, founder seats and ELO-lottery selection are not implemented in consensus. See [`docs/reputation-committee-simulation.md`](docs/reputation-committee-simulation.md).
 
-## Research v3: evidence and stake slashing (offline only)
+## Research v3 revised: collateral cooldown and proven malicious slashing (offline only)
 
 ```bash
 python3 -m unittest discover -s scripts -p 'test_evidence_slashing_sim.py' -v
-python3 scripts/evidence_slashing_sim.py --attacker-aliases 4 --enforcement off
-python3 scripts/evidence_slashing_sim.py --attacker-aliases 4 --enforcement on
-python3 scripts/evidence_slashing_sim.py --attacker-aliases 4 --identity-proof-fraction 1
+python3 scripts/evidence_slashing_sim.py --attack-mode withhold --cooldown-mode static
+python3 scripts/evidence_slashing_sim.py --attack-mode withhold --cooldown-mode performance
+python3 scripts/evidence_slashing_sim.py --attack-mode equivocate --enforcement on
 ```
 
-Amounts and identity proofs are **assumed for research**, not approved mainnet parameters or real-world Sybil detection. Slashed YES transfers to an illustrative security fund, never burns; no production keys or live chain state are modified. See [the evidence/slashing research guide](docs/evidence-slashing-simulation.md).
+Successful duties unlock a commitment after its standard evidence window. Missed duties extend that commitment's cooldown, naturally reducing future participation **without seizing YES, suspension or an arbitrary lottery throttle**. Only a verified malicious act such as equivocation or a proven fraudulent independence attestation can lead to seizure. Confiscated YES moves to an illustrative security fund and is never burned. All amounts and identity proofs are **research assumptions**, not production rules; no real keys or live chain state are modified. See [the revised cooldown/slashing guide](docs/evidence-slashing-simulation.md).
