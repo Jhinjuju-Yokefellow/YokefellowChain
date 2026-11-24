@@ -565,6 +565,8 @@ def simulate(p):
     combined = Counter()
     groups = Counter()
     max_attacker = 0
+    trials_with_coordinated_attacks = 0
+    trials_with_attack_stalls = 0
     first = None
     for trial_no in range(p.trials):
         trial = Trial(p, trial_no)
@@ -572,6 +574,8 @@ def simulate(p):
             trial.tick(epoch)
         if first is None:
             first = trial.report()
+        trials_with_coordinated_attacks += int(trial.stats['triggered_attack_epochs'] > 0)
+        trials_with_attack_stalls += int(trial.stats['stalls_during_triggered_attacks'] > 0)
         combined.update(trial.stats)
         groups.update(trial.groups)
         max_attacker = max(max_attacker, trial.selected_max_attackers)
@@ -597,6 +601,8 @@ def simulate(p):
             'attack_seat_assignments': combined['attacker_seats_after_activation'],
             'blocking_opportunity_epochs': combined['blocking_opportunity_epochs'],
             'triggered_attack_epochs': combined['triggered_attack_epochs'],
+            'trials_with_coordinated_attacks': trials_with_coordinated_attacks,
+            'trials_with_attack_stalls': trials_with_attack_stalls,
             'waiting_epochs': combined['waiting_epochs'],
             'deliberate_withhold_assignments': combined['deliberate_withhold_assignments'],
             'attacker_honest_participation': combined['attacker_honest_participation'],
