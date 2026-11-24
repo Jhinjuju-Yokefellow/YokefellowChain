@@ -3,8 +3,8 @@
 import argparse
 from collections import Counter
 from dataclasses import dataclass, asdict
+import hashlib
 import json
-import math
 import random
 
 import evidence_slashing_sim as base
@@ -70,6 +70,12 @@ class Vote:
     block: str
 
 
+def block_id(block):
+    # Bind an authenticated vote to the complete candidate, not its display name.
+    data = json.dumps(asdict(block), sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(data.encode('utf-8')).hexdigest()
+
+
 def valid_transition(block, balances, height, parent):
     return (block.height == height and block.parent == parent
             and type(block.amount) is int and block.amount > 0
@@ -83,13 +89,14 @@ def accepts(block, votes, members, committee, seats, balances, height, parent):
     No real signatures, fork choice, rounds, proposer selection or EVM execution.
     Each certificate independently validates its transition against the same parent.
     """
-    if not valid_transition(block, balances, height, parent):
+    if len(members) > seats or not valid_transition(block, balances, height, parent):
         return False
     signers = set()
+    digest = block_id(block)
     for vote in votes:
         if (vote.member not in members or vote.member in signers
                 or vote.committee != committee or vote.height != height
-                or vote.block != block.name):
+                or vote.block != digest):
             return False
         signers.add(vote.member)
     return len(signers) >= quorum(seats)
@@ -117,7 +124,8 @@ def certificate_probe(selected, seats, epoch):
     right = Block(height, parent, 'B', 'source', 'right', 10)
     invalid = Block(height, parent, 'INVALID', 'source', 'right', 11)
     def votes(block, names):
-        return [Vote(x, committee, height, block.name) for x in names]
+        digest = block_id(block)
+        return [Vote(x, committee, height, digest) for x in names]
     def verify(block, names):
         return accepts(block, votes(block, names), members, committee, seats,
                        balances, height, parent)
@@ -189,7 +197,8 @@ class Trial(base.Trial):
     def __init__(self, p, number=0):
         super().__init__(p, number)
         # Diagnostic probes must not perturb the primary lottery RNG.
-        self.diagnostic_rng = random.Random(p.seed + number + 10000019)
+        self.retry_rng = random.Random(p.seed + number + 10000019)
+        self.replacement_rng = random.Random(p.seed + number + 20000033)
 
     def choose(self, epoch):
         selected = select_candidates(self, epoch, self.rng)
@@ -241,7 +250,7 @@ class Trial(base.Trial):
                 self.stats['retry_rounds_used'] += 1
                 for o, b in selected:
                     if o.identity not in participated and not (strike and o.malicious):
-                        if self.diagnostic_rng.random() < p.honest_uptime:
+                        if self.retry_rng.random() < p.honest_uptime:
                             participated.add(o.identity)
                 if len(participated) >= q:
                     self.stats['same_committee_recoveries'] += 1
@@ -257,13 +266,13 @@ class Trial(base.Trial):
         # No rewards, fines or locks are applied to these unassigned candidates.
         if stalled and p.check_replacement:
             prior = {o.identity for o, _ in selected}
-            replacement = select_candidates(self, epoch, self.diagnostic_rng, prior)
+            replacement = select_candidates(self, epoch, self.replacement_rng, prior)
             self.stats['replacement_probes'] += 1
             self.stats['replacement_full_committees'] += int(len(replacement) == p.seats)
             next_bad = sum(o.malicious for o, _ in replacement) if active else 0
             next_strike = active and should_attack(p, next_bad)
             next_votes = sum(not (next_strike and o.malicious) and
-                             self.diagnostic_rng.random() < p.honest_uptime
+                             self.replacement_rng.random() < p.honest_uptime
                              for o, _ in replacement)
             self.stats['replacement_candidate_quorums'] += int(next_votes >= q)
             self.stats['replacement_authorized'] += 0
@@ -288,8 +297,15 @@ def simulate(p):
     total = Counter()
     worst = 0
     attacked_trials = 0
+    funding = None
     for i in range(p.trials):
         trial = Trial(p, i)
+        if funding is None:
+            funding = {'assignment_bonds_yes': trial.original_total,
+                       'attacker_assignment_bonds_yes': trial.adversarial_initial,
+                       'performance_reserves_yes': trial.initial_reserve,
+                       'attacker_performance_reserves_yes': trial.initial_attacker_reserve,
+                       'prefunded_rewards_yes': trial.initial_reward_pool}
         for epoch in range(p.epochs):
             trial.tick(epoch)
         total.update(trial.stats)
@@ -311,8 +327,10 @@ def simulate(p):
             'performance_fines_count', 'operators_disqualified')
     return {
         'configuration': asdict(p),
+        'starting_funds_per_trial': funding,
         'metrics': {**{k: total[k] for k in keys},
                     'worst_adversarial_seats': worst,
+                    'mean_filled_seats': total['filled']/total['epochs'],
                     'post_attack_initial_stall_rate': rate('post_attack_initial_stalls'),
                     'post_attack_unresolved_stall_rate': rate('post_attack_unresolved_stalls'),
                     'conflicting_certificate_probe_rate': rate('conflicting_valid_certificates'),
