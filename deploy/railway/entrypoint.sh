@@ -7,4 +7,4 @@ chmod 700 /data
 umask 077
 exec gosu yokefellow python3 -u /opt/yokefellow/deploy/railway/replay.py \
   --home /data/node --old /opt/yokefellow/genesis/evmd \
-  --new /opt/yokefellow/upgrade-v1/evmd --bind 0.0.0.0
+  --new /opt/yokefellow/upgrade-v1/evmd --tusd /opt/yokefellow/upgrade-tusd/evmd --bind 0.0.0.0

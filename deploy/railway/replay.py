@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Non-voting replay node: exact fast-devnet genesis, two approved releases."""
+"""Non-voting replay node: exact fast-devnet genesis, three approved releases."""
 import argparse
 import base64
 import hashlib
@@ -24,6 +24,7 @@ FIRST="BADF0292079646DCDB08294359DA265EF284F82E6CD56016644EC334F0443C7E"
 CHAIN="yokefellow-dev-1"
 UPGRADE="yokefellow-spot-public-queries-v1"
 HEIGHT=96
+TUSD_UPGRADE="yokefellow-test-usd-interface-v1"
 def call(*args):
     return subprocess.check_output([str(x) for x in args],text=True).strip()
 def rpc(port,path):
@@ -31,16 +32,19 @@ def rpc(port,path):
         return json.load(r)["result"]
 def marker(home):
     f=home/"data/upgrade-info.json"
-    if not f.exists(): return False
+    if not f.exists(): return 0
     m=json.loads(f.read_text())
-    if m.get("name")!=UPGRADE or str(m.get("height"))!=str(HEIGHT):
-        raise ValueError("Unknown upgrade marker: "+str(m))
-    return True
+    if m.get("name")==UPGRADE and str(m.get("height"))==str(HEIGHT):
+        return 1
+    if m.get("name")==TUSD_UPGRADE and str(m.get("height","")).isdigit() and int(m["height"])>HEIGHT:
+        return 2
+    raise ValueError("Unknown upgrade marker: "+str(m))
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--home",type=Path,required=True)
     p.add_argument("--old",type=Path,required=True)
     p.add_argument("--new",type=Path,required=True)
+    p.add_argument("--tusd",type=Path)
     p.add_argument("--genesis",type=Path)
     p.add_argument("--peer",action="append",default=[])
     p.add_argument("--p2p-port",type=int,default=26656)
@@ -52,7 +56,10 @@ def main():
     peer_ids(a.peer)
     if not 1024<=a.p2p_port<=65535 or not 1024<=a.rpc_port<=65535 or a.p2p_port==a.rpc_port:
         raise ValueError("Invalid ports")
-    if not a.old.is_file() or not a.new.is_file(): raise ValueError("Both release binaries required")
+    if not a.old.is_file() or not a.new.is_file(): raise ValueError("Both historical release binaries required")
+    if a.tusd and not a.tusd.is_file(): raise ValueError("tUSD upgrade executable missing")
+    binaries=[a.old,a.new,a.tusd]
+    releases=["genesis","upgrade-v1","upgrade-tusd"]
     if os.getenv("RAILWAY_ENVIRONMENT_ID") and os.getenv("RAILWAY_VOLUME_MOUNT_PATH")!="/data":
         raise ValueError("Railway persistent /data volume required")
     raw=a.genesis.read_bytes() if a.genesis else base64.b64decode(os.environ["YF_GENESIS_BASE64"],validate=True)
@@ -112,15 +119,19 @@ def main():
     signal.signal(signal.SIGTERM,shutdown);signal.signal(signal.SIGINT,shutdown)
     try:
         while not stop:
-            upgraded=marker(home)
-            binary=a.new if upgraded else a.old
-            print("Starting release "+("upgrade-v1" if upgraded else "genesis"),flush=True)
+            release=marker(home)
+            binary=binaries[release]
+            if binary is None: raise ValueError("Approved upgrade binary not configured: "+releases[release])
+            print("Starting release "+releases[release],flush=True)
             child=subprocess.Popen([str(binary),"start","--home",str(home),"--chain-id",CHAIN,
                                     "--minimum-gas-prices","0.000006fellow"])
             next_log=0
             while not stop:
-                if not upgraded and marker(home):
-                    print("Approved historical upgrade marker found; switching release",flush=True)
+                observed=marker(home)
+                if observed!=release:
+                    if observed!=release+1 or binaries[observed] is None:
+                        raise ValueError("Unexpected or unavailable upgrade transition")
+                    print("Approved upgrade marker found; switching to "+releases[observed],flush=True)
                     if child.poll() is None: child.terminate()
                     child.wait(timeout=120)
                     break
@@ -140,10 +151,10 @@ def main():
                         peers=rpc(a.rpc_port,"/net_info")["n_peers"]
                         print("SYNC "+json.dumps({"height":h,"app_hash":s["sync_info"]["latest_app_hash"],
                              "catching_up":s["sync_info"]["catching_up"],"peers":peers,
-                             "voting_power":power,"release":"upgrade-v1" if upgraded else "genesis"}),flush=True)
-                        if identity and upgraded:
+                             "voting_power":power,"release":releases[release]}),flush=True)
+                        if identity and release>0:
                             try:
-                                enroll(a.new,home,a.rpc_port,identity,s,peers)
+                                enroll(binary,home,a.rpc_port,identity,s,peers)
                             except (OSError,ValueError,KeyError,subprocess.SubprocessError) as e:
                                 print("REGISTRATION_CHECK_FAILED "+type(e).__name__,flush=True)
                     except (OSError,KeyError):
