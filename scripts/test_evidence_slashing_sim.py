@@ -11,7 +11,7 @@ class SlashingModelTests(unittest.TestCase):
                  honest_per_band=20, adversaries_per_band=2, attacker_aliases=2,
                  trials=2, epochs=12, attack_epoch=4,
                  identity_proof_epoch=5, evidence_epochs=4, detection_delay=1,
-                 challenge_epochs=2)
+                 challenge_epochs=2, miss_penalty_multiplier=0)
         d.update(kwargs)
         return m.Policy(**d)
 
@@ -435,6 +435,129 @@ class SlashingModelTests(unittest.TestCase):
             dict(attack_strategy='quorum', attack_threshold=13),
             dict(attack_threshold=-1),
         ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                self.policy(**kwargs).validate()
+
+    def test_performance_charge_is_three_rewards_and_earned_back_by_work(self):
+        p = self.policy(miss_penalty_multiplier=3, reward_yes=1)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        start = o.performance_reserve
+        principal = sum(b.principal for b in o.bonds)
+        t.charge_missed_duty(o)
+        self.assertEqual(start - o.performance_reserve, 3)
+        self.assertEqual(t.fine_fund, 3)
+        self.assertEqual(t.stats['honest_fines_yes'], 3)
+        self.assertFalse(o.banned)
+        self.assertEqual(sum(b.principal for b in o.bonds), principal)
+        for n in range(1, 4):
+            t.credit_reward(o)
+            self.assertEqual(o.performance_reserve, start - 3 + n)
+            self.assertEqual(o.reward_wallet, 0)
+        self.assertEqual(t.stats['reserve_yes_earned_back'], 3)
+        t.credit_reward(o)
+        self.assertEqual(o.reward_wallet, 1)
+        t.assert_economy()
+
+    def test_penalty_scales_with_assignment_reward(self):
+        p = self.policy(miss_penalty_multiplier=3, reward_yes=2)
+        self.assertEqual(p.miss_penalty_yes(), 6)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        start = o.performance_reserve
+        t.charge_missed_duty(o)
+        self.assertEqual(o.performance_reserve, start - 6)
+        for _ in range(3):
+            t.credit_reward(o)
+        self.assertEqual(o.performance_reserve, start)
+        t.assert_economy()
+
+    def test_only_missed_duties_are_charged_in_stalled_epoch(self):
+        p = self.policy(seats=4, foundation_seats=4, quotas=(0, 0, 0, 0),
+                        foundation_nodes=1, foundation_bonds=1,
+                        honest_per_band=0, adversaries_per_band=0,
+                        honest_uptime=0, miss_penalty_multiplier=3,
+                        penalty_scope='stall', evidence_epochs=1, epochs=2,
+                        trials=1)
+        t = m.Trial(p)
+        selected = t.tick(0)
+        self.assertEqual(len(selected), 1)
+        self.assertEqual(t.stats['performance_fines_count'], 1)
+        self.assertEqual(t.stats['honest_fines_yes'], 3)
+        self.assertEqual(t.fine_fund, 3)
+        self.assertEqual(t.claims, [])
+        self.assertEqual(t.treasury_yes, 0)
+        self.assertFalse(selected[0][0].banned)
+        t.assert_economy()
+
+    def test_no_charge_for_successful_voter_even_if_committee_stalls(self):
+        p = self.policy(seats=4, foundation_seats=4, quotas=(0, 0, 0, 0),
+                        foundation_nodes=1, foundation_bonds=1,
+                        honest_per_band=0, adversaries_per_band=0,
+                        honest_uptime=1, miss_penalty_multiplier=3,
+                        penalty_scope='stall', epochs=1, trials=1)
+        t = m.Trial(p)
+        t.tick(0)
+        self.assertEqual(t.stats['stalls'], 1)
+        self.assertEqual(t.stats['completed_assignments'], 1)
+        self.assertEqual(t.fine_fund, 0)
+        t.assert_economy()
+
+    def test_reserve_depletion_not_malicious_ban_or_base_bond_loss(self):
+        p = self.policy(miss_penalty_multiplier=3, performance_reserve_yes=3)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        self.assertEqual(o.performance_reserve, len(o.bonds) * 3)
+        for _ in o.bonds:
+            t.charge_missed_duty(o)
+        self.assertEqual(o.performance_reserve, 0)
+        self.assertIsNone(o.available_bond(100, p.bond_yes))
+        self.assertFalse(o.banned)
+        self.assertTrue(all(b.principal == p.bond_yes for b in o.bonds))
+        t.assert_economy()
+
+    def test_proven_malicious_violation_also_seizes_pledged_performance_reserve(self):
+        p = self.policy(miss_penalty_multiplier=3, attacker_aliases=1)
+        t = m.Trial(p)
+        o = t.by_name['a-3-0-0']
+        reserve = o.performance_reserve
+        b = o.bonds[0]
+        b.liability_until = 5
+        b.lock_until = 5
+        t.claim('equivocation', o, b, 0)
+        t.process_claims(1)
+        t.process_claims(3)
+        self.assertEqual(o.performance_reserve, 0)
+        self.assertEqual(t.seized_reserves, reserve)
+        self.assertEqual(t.treasury_yes, p.bond_yes * len(o.bonds))
+        self.assertTrue(o.banned)
+        t.assert_economy()
+
+    def test_coordinated_withholding_fines_do_not_create_malicious_claims(self):
+        p = self.policy(seats=12, foundation_seats=0, quotas=(3, 3, 3, 3),
+                        honest_per_band=0, adversaries_per_band=4,
+                        attacker_aliases=1, max_provider_seats=12,
+                        max_provisional_seats=12, max_low_confidence_seats=12,
+                        attack_strategy='quorum', attack_mode='withhold',
+                        attack_epoch=0, honest_uptime=1, epochs=1, trials=1,
+                        miss_penalty_multiplier=3)
+        t = m.Trial(p)
+        t.tick(0)
+        self.assertEqual(t.stats['deliberate_withhold_assignments'], 12)
+        self.assertEqual(t.stats['attacker_fines_yes'], 36)
+        self.assertEqual(t.stats['honest_fines_yes'], 0)
+        self.assertEqual(t.stats['conflicting_quorum_capacity_epochs'], 1)
+        self.assertEqual(t.stats['attacker_only_quorum_capacity_epochs'], 1)
+        self.assertEqual(t.claims, [])
+        self.assertEqual(t.treasury_yes, 0)
+        t.assert_economy()
+
+    def test_invalid_performance_penalties_rejected(self):
+        for kwargs in (dict(miss_penalty_multiplier=1),
+                       dict(miss_penalty_multiplier=-1),
+                       dict(miss_penalty_multiplier=3, performance_reserve_yes=2),
+                       dict(miss_penalty_multiplier=3, reward_yes=0),
+                       dict(penalty_scope='unknown')):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 self.policy(**kwargs).validate()
 
