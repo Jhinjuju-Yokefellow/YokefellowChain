@@ -8,6 +8,7 @@ import json
 import random
 
 import evidence_slashing_sim as base
+import committee_handoff as handoff
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,10 @@ class Policy(base.Policy):
     disruption_value_yes: int = 20  # assumed external benefit per successful stall
     retry_rounds: int = 2
     check_replacement: int = 1
+    compromised_foundation_nodes: int = 0
+    outage_probability: float = 0.0  # chance of starting a shared-provider outage per epoch
+    outage_providers: int = 0
+    outage_duration: int = 3  # entire epochs, including retries
 
     def validate(self):
         super().validate()
@@ -27,12 +32,21 @@ class Policy(base.Policy):
             raise ValueError('band_policy must be flexible or strict')
         if self.attacker_motivation not in ('destructive', 'economic'):
             raise ValueError('attacker_motivation must be destructive or economic')
-        for name in ('disruption_value_yes', 'retry_rounds', 'check_replacement'):
+        for name in ('disruption_value_yes', 'retry_rounds', 'check_replacement',
+                     'compromised_foundation_nodes', 'outage_providers', 'outage_duration'):
             n = getattr(self, name)
             if type(n) != int or n < 0:
                 raise ValueError(name + ' must be a nonnegative integer')
         if self.check_replacement not in (0, 1):
             raise ValueError('check_replacement must be 0 or 1')
+        if self.compromised_foundation_nodes > self.foundation_nodes:
+            raise ValueError('compromised reserved nodes exceed foundation population')
+        if not 0 <= self.outage_probability <= 1:
+            raise ValueError('outage_probability must be between 0 and 1')
+        if self.outage_probability and (not self.outage_providers or not self.outage_duration):
+            raise ValueError('enabled outages need positive provider count and duration')
+        if self.compromised_foundation_nodes and self.identity_proof_fraction:
+            raise ValueError('do not treat compromised foundation nodes as fraudulent registration aliases')
 
 
 def quorum(n):
@@ -199,6 +213,28 @@ class Trial(base.Trial):
         # Diagnostic probes must not perturb the primary lottery RNG.
         self.retry_rng = random.Random(p.seed + number + 10000019)
         self.replacement_rng = random.Random(p.seed + number + 20000033)
+        self.outage_rng = random.Random(p.seed + number + 30000041)
+        # Mark compromised legitimate operators, not extra identities or bonds.
+        compromised = [o for o in self.operators if o.foundation][:p.compromised_foundation_nodes]
+        for o in compromised:
+            o.malicious = True
+        self.adversarial_initial = sum(b.principal for o in self.operators if o.malicious for b in o.bonds)
+        self.initial_attacker_reserve = sum(o.performance_reserve for o in self.operators if o.malicious)
+        self.providers = sorted({o.provider for o in self.operators})
+        if p.outage_providers > len(self.providers):
+            raise ValueError('outage provider count exceeds synthetic provider population')
+        self.offline_providers = set()
+        self.outage_until = 0
+
+    def update_outage(self, epoch):
+        p = self.p
+        if epoch >= self.outage_until:
+            self.offline_providers.clear()
+            if p.outage_probability and self.outage_rng.random() < p.outage_probability:
+                self.offline_providers.update(self.outage_rng.sample(self.providers, p.outage_providers))
+                self.outage_until = epoch + p.outage_duration
+                self.stats['outage_events'] += 1
+        self.stats['outage_epochs'] += int(bool(self.offline_providers))
 
     def choose(self, epoch):
         selected = select_candidates(self, epoch, self.rng)
@@ -213,6 +249,7 @@ class Trial(base.Trial):
         self.process_claims(epoch)
         if p.enforcement:
             self.reveal_fraud(epoch)
+        self.update_outage(epoch)
         selected = self.choose(epoch)
         active = epoch >= p.attack_epoch
         bad = sum(o.malicious for o, _ in selected) if active else 0
@@ -226,6 +263,8 @@ class Trial(base.Trial):
         self.stats['reserved_seat_shortfall'] += max(0, p.foundation_seats -
                                                       sum(o.foundation for o, _ in selected))
         self.stats['attack_seat_assignments'] += bad
+        self.stats['compromised_reserved_assignments'] += sum(active and o.foundation and o.malicious for o, _ in selected)
+        self.stats['provider_outage_assignments'] += sum(o.provider in self.offline_providers for o, _ in selected)
         self.selected_max_attackers = max(self.selected_max_attackers, bad)
         self.stats['blocking_opportunity_epochs'] += int(active and opportunity)
         self.stats['triggered_attack_epochs'] += int(strike)
@@ -238,7 +277,8 @@ class Trial(base.Trial):
         # that duty, not a second reward, fine, or assignment.
         participated = set()
         for o, b in selected:
-            if not (strike and o.malicious) and self.rng.random() < p.honest_uptime:
+            if (o.provider not in self.offline_providers and not (strike and o.malicious)
+                    and self.rng.random() < p.honest_uptime):
                 participated.add(o.identity)
         initial_stall = len(participated) < q
         self.stats['initial_stalls'] += int(initial_stall)
@@ -249,7 +289,8 @@ class Trial(base.Trial):
             for _ in range(p.retry_rounds):
                 self.stats['retry_rounds_used'] += 1
                 for o, b in selected:
-                    if o.identity not in participated and not (strike and o.malicious):
+                    if (o.identity not in participated and o.provider not in self.offline_providers
+                            and not (strike and o.malicious)):
                         if self.retry_rng.random() < p.honest_uptime:
                             participated.add(o.identity)
                 if len(participated) >= q:
@@ -271,11 +312,21 @@ class Trial(base.Trial):
             self.stats['replacement_full_committees'] += int(len(replacement) == p.seats)
             next_bad = sum(o.malicious for o, _ in replacement) if active else 0
             next_strike = active and should_attack(p, next_bad)
-            next_votes = sum(not (next_strike and o.malicious) and
-                             self.replacement_rng.random() < p.honest_uptime
-                             for o, _ in replacement)
-            self.stats['replacement_candidate_quorums'] += int(next_votes >= q)
-            self.stats['replacement_authorized'] += 0
+            next_voters = {o.identity for o, _ in replacement
+                           if o.provider not in self.offline_providers and
+                           not (next_strike and o.malicious) and
+                           self.replacement_rng.random() < p.honest_uptime}
+            self.stats['replacement_candidate_quorums'] += int(len(next_voters) >= q)
+            # Nonvoters may be responsive to a retirement request, but a prior
+            # finality vote is irrevocable in this deliberately conservative model.
+            unavailable = {o.identity for o, _ in selected
+                           if o.provider in self.offline_providers or (strike and o.malicious)}
+            malicious = {o.identity for o, _ in selected if active and o.malicious}
+            self.stats.update(handoff.probe(
+                [o.identity for o, _ in selected], [o.identity for o, _ in replacement],
+                p.seats, participated, malicious, unavailable, next_voters,
+                height=epoch+1))
+            self.stats['replacement_authorized'] += 0  # no state transition in a probe
         for o, bond in selected:
             self.groups['foundation' if o.foundation else o.record.band(epoch)] += 1
             if o.identity in participated:
@@ -285,6 +336,7 @@ class Trial(base.Trial):
             else:
                 o.record.observe('miss', epoch)
                 self.extend_miss_cooldown(o, bond)
+                self.stats['provider_outage_misses'] += int(o.provider in self.offline_providers)
                 self.stats['deliberate_withholds'] += int(strike and o.malicious)
                 if p.penalty_scope == 'miss' or stalled:
                     self.charge_missed_duty(o)
@@ -320,6 +372,10 @@ def simulate(p):
             'economic_declines', 'same_committee_recoveries', 'retry_rounds_used',
             'replacement_probes', 'replacement_full_committees',
             'replacement_candidate_quorums', 'replacement_authorized',
+            'retirement_approvals', 'retirement_authorized', 'retirement_and_candidate_quorum',
+            'timeout_only_conflict_capacity', 'old_quorum_intersection_exposure',
+            'outage_events', 'outage_epochs', 'provider_outage_assignments',
+            'provider_outage_misses', 'compromised_reserved_assignments',
             'conflicting_valid_certificates', 'attacker_only_quorum_epochs',
             'invalid_transition_rejected_despite_quorum', 'invalid_transition_accepted',
             'undersized_epochs', 'reserved_seat_shortfall', 'deliberate_withholds',
@@ -348,8 +404,10 @@ def simulate(p):
             'Certificate probes use authenticated identity abstractions and two valid alternative transfers from one parent; no actual signatures, EVM, locking protocol or network execution.',
             'A successful conflicting-certificate probe is a safety counterexample under its assumed voting split, not an observed attack in the withholding run.',
             'Invalid state transitions must be independently rejected even with a quorum; the toy balance check is not an EVM validity proof.',
-            'Replacement candidate quorums measure availability only. Timeout does not authorize a new committee, and no replacement is finalized.',
-            'Retries retain votes on one block in the same committee. Independent availability draws do not model correlated partitions.',
+            'Replacement candidate quorums measure availability only. Retirement probes require old-quorum promises from responsive nonvoters; no replacement is finalized.',
+            'A retirement certificate relies on an honest quorum intersection and durable signer promises. No safe handoff is guaranteed if the old quorum is unavailable or adversarial overlap reaches its threshold.',
+            'Retries retain votes on one block. Synthetic provider outages persist across retries and multiple epochs; arbitrary network partitions and delayed messages remain unmodeled.',
+            'Compromised reserved nodes reuse existing bonds and are treated as adversarial after attack activation, not as new identities.',
             'Provider labels and seeded histories are hypothetical, not proof of independence. Strict quotas can reduce liveness.',
             'Economic attack decisions compare assumed external value with immediate foregone reward and fine; long-term costs and adversarial incentives remain unmodeled.',
         ],
