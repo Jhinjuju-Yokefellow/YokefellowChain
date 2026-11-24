@@ -91,10 +91,14 @@ def fork(upstream: Path, target: Path, resume: bool = False):
             "evmd/cmd/evmd/cmd/root.go",
             "evmd/cmd/evmd/cmd/testnet.go",
             "evmd/app.go",
+            "evmd/export.go",
         )
         additions = (
             "evmd/yespolicy/issuance.go",
             "evmd/yespolicy/issuance_test.go",
+            "evmd/yespolicy/plan.go",
+            "evmd/yespolicy/plan_test.go",
+            "evmd/yes_issuance.go",
         )
         prepared = []
         for rel in sources + additions:
@@ -416,7 +420,7 @@ def verify(out: Path, check_toml=True) -> dict:
     }
 
 
-def generate(binary: Path, out: Path):
+def generate(binary: Path, out: Path, enable_test_issuance=False):
     if not binary.is_file():
         raise ValueError(f"Build the isolated evmd binary first: {binary}")
     if out.exists():
@@ -429,6 +433,11 @@ def generate(binary: Path, out: Path):
     if any(g != originals[0] for g in originals):
         raise ValueError("Generated genesis files differ before customization")
     updated = customize(originals[0])
+    if enable_test_issuance:
+        # Only a disposable funded genesis account, never a production wallet.
+        treasury = updated["app_state"]["bank"]["balances"][0]["address"]
+        updated["app_state"]["yokefellow_yes"] = {"treasury": treasury}
+        print(f"Disposable issuance treasury: {treasury}")
     for p in genesis_paths(out):
         p.write_text(json.dumps(updated, sort_keys=True, indent=2) + "\n")
     configure_mempool(out)
@@ -450,6 +459,7 @@ def main():
     p = cmd.add_parser("genesis")
     p.add_argument("--binary", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-evm/build/evmd")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    p.add_argument("--enable-test-issuance", action="store_true", help="Enable issuance with a disposable funded genesis account")
     p = cmd.add_parser("verify")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
     p = cmd.add_parser("configure-mempool", help="Fix existing verified native YES validator configurations")
@@ -461,7 +471,7 @@ def main():
         if args.command == "fork":
             fork(args.upstream.resolve(), args.target.resolve(), resume=args.resume)
         elif args.command == "genesis":
-            generate(args.binary.resolve(), args.output.resolve())
+            generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance)
         elif args.command == "configure-mempool":
             configure_mempool(args.output.resolve())
             print(json.dumps(verify(args.output.resolve(), check_toml=False), indent=2))

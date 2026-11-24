@@ -64,3 +64,9 @@ Do not deploy or migrate existing Yokefellow contracts until those tests pass. N
 ## Native issuance implementation
 
 `source/evmd/yespolicy` contains the exact 23-year schedule from `YokefellowNetwork/v1/contracts/YES.sol`, including the final-year reconciliation, the approved 5/95 allocation and consensus-time year boundaries. The maintained app disables the upstream inflation mint function. The authorized annual mint handler, persistent issued-year ledger, reward reserve release and fee split are not active yet. Existing running binaries and genesis are unchanged. Build a new isolated worktree before testing; do not replace active validator binaries.
+
+### Signed annual issuance candidate
+
+The chain now has a native signed issuance entry point, a persistent issued-through-year cursor, full genesis export/import preservation, and atomic mint/treasury settlement. It accepts only a successful standard Cosmos bank transaction containing one 1-aye treasury self-transfer and memo `yokefellow:mint-annual-v1`, signed by the genesis-designated treasury. Initial test allocations count against year-one treasury issuance; burns never reopen the issuance cursor. The 5% reserve remains in the mint module account, unavailable to the treasury, pending the reward release implementation.
+
+Fresh disposable genesis generation can opt in with `--enable-test-issuance`. It prints the funded test account chosen as treasury. This is a source candidate, not a compiled or live-verified release. Do not start a second devnet with conflicting ports/chain identity, edit a running genesis, or enable production issuance. The existing devnet is unchanged.
