@@ -650,6 +650,93 @@ class SlashingModelTests(unittest.TestCase):
         self.assertEqual(t.treasury_yes, 0)
         t.assert_economy()
 
+    def test_bond_penalty_deducts_five_and_requires_full_collateral(self):
+        p = self.policy(penalty_source='bond', miss_penalty_multiplier=5)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        b, spare = o.bonds
+        b.liability_until = b.lock_until = 5
+        o.record.observe('miss', 0)
+        t.extend_miss_cooldown(o, b)
+        t.charge_missed_duty(o, b)
+        self.assertEqual(b.principal, 95)
+        self.assertEqual(spare.principal, 100)
+        self.assertEqual(t.fine_fund, 5)
+        self.assertEqual(t.principal_fines, 5)
+        self.assertEqual(t.treasury_yes, 0)
+        self.assertFalse(b.available(100, 100))
+        self.assertIs(o.available_bond(100, 100), spare)
+        self.assertFalse(o.banned)
+        t.credit_reward(o)
+        t.prepare_bonds(100)
+        self.assertEqual(b.principal, 95)
+        t.assert_economy()
+
+    def test_bond_redeposit_spends_wallet_and_obeys_cooldown(self):
+        p = self.policy(penalty_source='bond', miss_penalty_multiplier=5,
+                        bond_repair='wallet')
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        b = o.bonds[0]
+        b.liability_until = 5
+        b.lock_until = 7
+        wallet = o.reward_wallet
+        t.charge_missed_duty(o, b)
+        self.assertFalse(t.redeposit_bond(o, b, 6))
+        b.pending = 1
+        self.assertFalse(t.redeposit_bond(o, b, 7))
+        b.pending = 0
+        t.prepare_bonds(7)
+        self.assertEqual(b.principal, 100)
+        self.assertEqual(o.reward_wallet, wallet-5)
+        self.assertEqual(t.fine_fund, 5)
+        self.assertEqual(t.principal_topups, 5)
+        self.assertEqual(t.stats['honest_bonds_restored'], 1)
+        self.assertFalse(t.redeposit_bond(o, b, 8))
+        t.assert_economy()
+
+    def test_single_underfunded_bond_needs_real_new_wallet_funds(self):
+        p = self.policy(penalty_source='bond', miss_penalty_multiplier=5,
+                        performance_reserve_yes=0, attacker_aliases=4)
+        t = m.Trial(p)
+        o = t.by_name['a-3-0-0']
+        b = o.bonds[0]
+        t.charge_missed_duty(o, b)
+        self.assertIsNone(o.available_bond(100, 100))
+        self.assertFalse(t.redeposit_bond(o, b, 100))
+        for _ in range(5):
+            t.credit_reward(o)  # funded work outside this bond assignment
+        self.assertTrue(t.redeposit_bond(o, b, 100))
+        self.assertEqual(o.reward_wallet, 0)
+        self.assertTrue(b.available(100, 100))
+        self.assertEqual(t.fine_fund, 5)
+        t.assert_economy()
+
+    def test_full_confiscation_after_principal_fine_conserves_funds(self):
+        p = self.policy(penalty_source='bond', miss_penalty_multiplier=5)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        b = o.bonds[0]
+        b.liability_until = b.lock_until = 5
+        wallet = o.reward_wallet
+        t.charge_missed_duty(o, b)
+        t.claim('equivocation', o, b, 0)
+        t.process_claims(1)
+        t.process_claims(3)
+        self.assertTrue(o.banned)
+        self.assertEqual(t.treasury_yes, 195)
+        self.assertEqual(t.fine_fund, 5)
+        self.assertEqual(o.reward_wallet, wallet)
+        self.assertFalse(t.redeposit_bond(o, b, 100))
+        t.assert_economy()
+
+    def test_bond_penalty_policy_validation(self):
+        for changes in (dict(penalty_source='unknown'), dict(bond_repair='wallet'),
+                        dict(penalty_source='bond', miss_penalty_multiplier=100),
+                        dict(penalty_source='bond', bond_repair='unknown')):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.policy(**changes).validate()
+
     def test_invalid_performance_penalties_rejected(self):
         for kwargs in (dict(miss_penalty_multiplier=1),
                        dict(miss_penalty_multiplier=-1),
