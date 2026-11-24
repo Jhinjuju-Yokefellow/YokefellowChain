@@ -264,6 +264,31 @@ class ResilienceTests(unittest.TestCase):
         self.assertEqual(sorted(b.principal for _, b in selected), [90,100,100,100])
         t.assert_economy()
 
+    def test_recovery_probe_preselects_disjoint_roles_without_extra_spending(self):
+        p = self.policy(seats=12, foundation_seats=0, quotas=(3,3,3,3),
+                        honest_per_band=35, adversaries_per_band=0,
+                        honest_uptime=1, recovery_probe=1,
+                        reserve_seats=12, authority_seats=12)
+        t = m.Trial(p)
+        selected = t.tick(0)
+        self.assertEqual(len(selected),12)
+        self.assertEqual(t.stats['recovery_both_roles_full'],1)
+        self.assertEqual(t.stats['recovery_primary_finality_probe'],1)
+        self.assertEqual(t.stats['recovery_unresolved_probe'],0)
+        self.assertEqual(t.initial_reward_pool-t.reward_pool,12)
+        self.assertEqual(sum(b.lock_until>0 for b in t.bonds.values()),12)
+        t.assert_economy()
+
+    def test_recovery_diagnostics_preserve_primary_random_sequence(self):
+        p = self.policy(recovery_probe=1, reserve_seats=8, authority_seats=8)
+        a = m.simulate(p)
+        b = m.simulate(replace(p,recovery_probe=0))
+        for key in ('unresolved_stalls','completed_assignments','performance_fines_count',
+                    'conflicting_valid_certificates'):
+            self.assertEqual(a['metrics'][key],b['metrics'][key])
+        self.assertEqual(a['economy_mean_yes_per_trial'],b['economy_mean_yes_per_trial'])
+        self.assertEqual(a['metrics']['recovery_probes'],p.trials*p.epochs)
+
     def test_invalid_research_configuration(self):
         for kw in ({'retry_rounds': -1}, {'band_policy':'invented'},
                    {'attacker_motivation':'invented'}, {'check_replacement':2},
