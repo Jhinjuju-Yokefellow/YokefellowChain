@@ -23,6 +23,8 @@ const exchangeModule = "yokefellow_exchange"
 const exchangeGenesisKey = "yokefellow_exchange"
 var exchangeAddress = common.HexToAddress("0x0000000000000000000000000000000000000900")
 var exchangeConfigKey = []byte("config")
+// Non-genesis state enables this only via the approved release upgrade.
+var exchangePublicQueriesKey = []byte("public_queries_v1")
 var exchangeAssetPrefix = []byte("asset/")
 
 // The engine owns a dedicated consensus KV store. No offchain service can
@@ -65,7 +67,10 @@ func (app *EVMD) initExchange(ctx sdk.Context,raw json.RawMessage)error{
  if len(g.Entries)!=0{return fmt.Errorf("exchange state import not supported")}
  if len(app.BankKeeper.GetAllBalances(ctx,authtypes.NewModuleAddress(exchangeModule)))!=0{return fmt.Errorf("nonempty initial exchange custody")}
  cfg,err:=json.Marshal(g.Config);if err!=nil{return err}
- ctx.KVStore(app.keys[exchangeStoreKey]).Set(exchangeConfigKey,cfg)
+ store:=ctx.KVStore(app.keys[exchangeStoreKey])
+ store.Set(exchangeConfigKey,cfg)
+ // New chains created from this release already include the corrected behavior.
+ store.Set(exchangePublicQueriesKey,[]byte{1})
  return nil
 }
 func (app *EVMD) exportExchange(ctx sdk.Context,g GenesisState,modules []string)error{
@@ -99,9 +104,11 @@ func (p *exchangePrecompile) Run(evm *vm.EVM,c *vm.Contract,readonly bool)([]byt
   if len(c.Input)>4096{return nil,fmt.Errorf("exchange calldata too large")}
   e,cfg,err:=p.app.exchangeEngine(ctx);if err!=nil{return nil,err}
   owner:=c.Caller().Hex();addr:=sdk.AccAddress(c.Caller().Bytes())
-  // Public views do not spend assets or authorize actions. Unsigned eth_call may use the zero address.
-  if m.StateMutability!="view"&&m.StateMutability!="pure"&&(c.Caller()==(common.Address{})||p.app.BankKeeper.BlockedAddr(addr)){return nil,fmt.Errorf("invalid exchange caller")}
   store:=ctx.KVStore(p.app.keys[exchangeStoreKey])
+  // Preserve the old rule until governance activates the release. Public views
+  // then accept unsigned callers; every state-changing method still checks them.
+  publicView:=store.Has(exchangePublicQueriesKey)&&(m.StateMutability=="view"||m.StateMutability=="pure")
+  if !publicView&&(c.Caller()==(common.Address{})||p.app.BankKeeper.BlockedAddr(addr)){return nil,fmt.Errorf("invalid exchange caller")}
   asset:=func(d string)bool{return store.Has(append(append([]byte(nil),exchangeAssetPrefix...),[]byte(d)...))}
   checkDenom:=func(d string)error{
    if err:=sdk.ValidateDenom(d);err!=nil{return err}

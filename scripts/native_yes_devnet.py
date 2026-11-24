@@ -95,6 +95,7 @@ def fork(upstream: Path, target: Path, resume: bool = False):
             "evmd/cmd/evmd/cmd/testnet.go",
             "evmd/app.go",
             "evmd/export.go",
+            "evmd/upgrades.go",
         )
         additions = (
             "evmd/yespolicy/issuance.go",
