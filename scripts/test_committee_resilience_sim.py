@@ -42,7 +42,7 @@ class ResilienceTests(unittest.TestCase):
     def test_certificate_requires_unique_authenticated_members_and_domain(self):
         block = m.Block(1, 'p', 'A', 'source', 'receiver', 5)
         members = {'v'+str(i) for i in range(4)}
-        votes = [m.Vote('v'+str(i), 'c', 1, 'A') for i in range(3)]
+        votes = [m.Vote('v'+str(i), 'c', 1, m.block_id(block)) for i in range(3)]
         def check(v, b=block):
             return m.accepts(b, v, members, 'c', 4, {'source': 10}, 1, 'p')
         self.assertTrue(check(votes))
@@ -54,6 +54,9 @@ class ResilienceTests(unittest.TestCase):
         self.assertFalse(check(votes, replace(block, parent='other')))
         self.assertFalse(check(votes, replace(block, amount=-1)))
         self.assertFalse(check(votes, replace(block, amount=11)))
+        # A different but independently valid transfer cannot replay old votes.
+        self.assertFalse(check(votes, replace(block, amount=4)))
+        self.assertFalse(check(votes, replace(block, receiver='different')))
 
     def test_economic_attack_compares_value_with_foregone_reward_and_fine(self):
         p = self.policy(attacker_motivation='economic', disruption_value_yes=28)
@@ -145,8 +148,8 @@ class ResilienceTests(unittest.TestCase):
         self.assertEqual(trial.stats['attacker_fines_yes'], 0)
         self.assertEqual(trial.stats['attacker_rewards_yes'], 4)
 
-    def test_diagnostics_do_not_change_primary_sequence_without_retries(self):
-        p = self.policy(retry_rounds=0)
+    def test_replacement_diagnostics_do_not_change_primary_or_retry_sequence(self):
+        p = self.policy(retry_rounds=3, honest_uptime=.8)
         a = m.simulate(replace(p, check_replacement=0))
         b = m.simulate(replace(p, check_replacement=1))
         for key in ('unresolved_stalls', 'triggered_attack_epochs', 'completed_assignments',
