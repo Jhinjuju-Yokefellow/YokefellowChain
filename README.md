@@ -54,6 +54,9 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`scripts/committee_resilience_sim.py`](scripts/committee_resilience_sim.py) — committee sizes and diversity, retry and replacement diagnostics, conflicting certificate probes and attacker economics
 - [`scripts/test_committee_resilience_sim.py`](scripts/test_committee_resilience_sim.py) — 14 additional regression tests
 - [`docs/committee-resilience-simulation.md`](docs/committee-resilience-simulation.md) — controlled comparison commands and safety assumptions
+- [`scripts/committee_handoff.py`](scripts/committee_handoff.py) — explicit checkpoint and conservative retirement certificates
+- [`scripts/test_committee_handoff.py`](scripts/test_committee_handoff.py) — 16 handoff and correlated-failure regression tests
+- [`docs/committee-handoff-research.md`](docs/committee-handoff-research.md) — matched 40-seat concentration, outage and compromised-reserved-node stress scenarios
 
 ## First local action
 
@@ -124,3 +127,7 @@ The new output separates attacker and honest fines, rewards, and attacker net ea
 ## Committee resilience experiments
 
 Compare committee sizes with fixed operator funding, strict versus flexible reputation quotas, provider diversity, same-committee retries, and destructive versus economically motivated attackers. The certificate probes distinguish conflicting valid blocks from invalid state transitions. Replacement candidate probes do not authorize a new committee on timeout alone. See [committee resilience research](docs/committee-resilience-simulation.md).
+
+## Committee handoff and failure stress tests
+
+The resilience model now probes retirement certificates and supports persistent provider outages and compromised reserved nodes. See [the handoff research guide](docs/committee-handoff-research.md) for tests and matched 40-seat comparisons. A timeout never grants authority to a successor by itself; valid certificates rely on authenticated signatures, trusted chain state and honest quorum intersection.
