@@ -13,6 +13,7 @@ import math
 import random
 
 BANDS = ('provisional', 'developing', 'established', 'veteran')
+HISTORY_LIMIT = 20
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,8 @@ class Policy:
     miss_penalty_multiplier: int = 3  # 3x duty reward; 0 = historical control
     performance_reserve_yes: int = 12  # additional pledged YES per bond
     penalty_scope: str = 'stall'  # stall = missed duty during stalled epoch; miss = every miss
-    cooldown_mode: str = 'performance'  # performance or static (control case)
+    cooldown_mode: str = 'performance'  # consecutive, rolling, or static control
+    miss_history_window: int = HISTORY_LIMIT  # last completed duty observations, including current miss
     miss_cooldown_base: int = 2
     miss_cooldown_cap: int = 16
     attack_epoch: int = 20
@@ -61,7 +63,7 @@ class Policy:
                      'adversaries_per_band', 'attacker_aliases', 'attacker_bonds_per_controller',
                      'honest_bonds', 'foundation_nodes', 'foundation_bonds', 'bond_yes',
                      'evidence_epochs', 'detection_delay', 'challenge_epochs',
-                     'miss_cooldown_base', 'miss_cooldown_cap',
+                     'miss_cooldown_base', 'miss_cooldown_cap', 'miss_history_window',
                      'miss_penalty_multiplier', 'performance_reserve_yes',
                      'attack_epoch', 'attack_threshold', 'identity_proof_epoch',
                      'max_provider_seats', 'max_provisional_seats',
@@ -100,8 +102,10 @@ class Policy:
             raise ValueError('enabled penalty must exceed a positive duty reward')
         if self.performance_reserve_yes < self.miss_penalty_yes():
             raise ValueError('performance reserve per bond must cover one penalty')
-        if self.cooldown_mode not in ('performance', 'static'):
-            raise ValueError('cooldown_mode must be performance or static')
+        if self.cooldown_mode not in ('performance', 'rolling', 'static'):
+            raise ValueError('cooldown_mode must be performance, rolling or static')
+        if not 1 <= self.miss_history_window <= HISTORY_LIMIT:
+            raise ValueError(f'miss_history_window must be between 1 and {HISTORY_LIMIT}')
         if self.miss_cooldown_base > self.miss_cooldown_cap:
             raise ValueError('miss cooldown cap must not be below its base')
         for name in ('identity_proof_fraction', 'honest_uptime'):
@@ -131,7 +135,7 @@ class Record:
         self.assignments += 1
         self.last_epoch = epoch
         self.recent.append(1 if outcome == 'success' else 0)
-        self.recent[:] = self.recent[-20:]
+        self.recent[:] = self.recent[-HISTORY_LIMIT:]
         if outcome == 'success':
             self.successes += 1
             self.consecutive_misses = 0
@@ -474,24 +478,51 @@ class Trial:
         return selected
 
     def extend_miss_cooldown(self, op, bond):
-        """Extend only the selected bond's release; never seize YES for a missed duty.
+        """Delay only the implicated assignment bond, with no additional fine.
 
-        Extra delay increases with consecutive missed assignments, capped by
-        policy. A later successful duty resets the streak for *future* bonds;
-        it never prematurely releases a previously delayed commitment.
+        The original performance mode counts consecutive misses. Rolling mode
+        counts misses in a bounded history of actual duty outcomes, including
+        the current miss. Successful duties gradually displace earlier misses;
+        neither inactivity nor one success erases a rolling history. Existing
+        locks and the independent evidence deadline are never shortened.
         """
-        if self.p.cooldown_mode == 'static':
+        p = self.p
+        if p.cooldown_mode == 'static':
             return
-        if op.record.consecutive_misses < 1:
+        record = op.record
+        if record.consecutive_misses < 1 or not record.recent or record.recent[-1] != 0:
             raise ValueError('miss cooldown requires a recorded missed duty')
-        exponent = min(20, op.record.consecutive_misses - 1)
-        extra = min(self.p.miss_cooldown_cap,
-                    self.p.miss_cooldown_base * (1 << exponent))
+
+        def delay(misses):
+            return min(p.miss_cooldown_cap,
+                       p.miss_cooldown_base * (1 << min(20, misses - 1)))
+
+        consecutive = delay(record.consecutive_misses)
+        misses = record.consecutive_misses
+        if p.cooldown_mode == 'rolling':
+            # Fixed observation-window count: after a full window this is
+            # proportional to failure frequency. New operators get no extra
+            # punishment merely because their sample size is small.
+            misses = max(record.consecutive_misses,
+                         record.recent[-p.miss_history_window:].count(0))
+        extra = delay(misses)
         old = bond.lock_until
         bond.lock_until = max(old, bond.liability_until + extra)
-        if bond.lock_until > old:
+        delta = bond.lock_until - old
+        if delta:
+            group = 'adversarial' if op.malicious else 'honest'
             self.stats['miss_cooldowns_extended'] += 1
-            self.stats['additional_lock_epochs'] += bond.lock_until - old
+            self.stats['additional_lock_epochs'] += delta
+            self.stats[group + '_cooldown_extensions'] += 1
+            self.stats[group + '_additional_lock_epochs'] += delta
+            if extra == p.miss_cooldown_cap:
+                self.stats[group + '_capped_cooldowns'] += 1
+            # Incremental lock time attributable to the rolling rule rather
+            # than the old consecutive rule, on this exact duty history.
+            incremental = bond.lock_until - max(old, bond.liability_until + consecutive)
+            if incremental > 0:
+                self.stats[group + '_rolling_escalations'] += 1
+                self.stats[group + '_rolling_extra_lock_epochs'] += incremental
 
     def tick(self, epoch):
         p = self.p
@@ -596,6 +627,7 @@ class Trial:
                 'challenge_epochs': self.p.challenge_epochs,
                 'slash_scope': self.p.slash_scope,
                 'cooldown_mode': self.p.cooldown_mode,
+                'miss_history_window': self.p.miss_history_window,
                 'miss_penalty_multiplier': self.p.miss_penalty_multiplier,
                 'miss_penalty_yes': self.p.miss_penalty_yes(),
                 'performance_reserve_yes_per_bond': self.p.performance_reserve_yes,
@@ -630,6 +662,16 @@ class Trial:
                 'upheld_equivocations': self.stats['upheld_equivocation'],
                 'miss_cooldowns_extended': self.stats['miss_cooldowns_extended'],
                 'additional_lock_epochs': self.stats['additional_lock_epochs'],
+                'honest_cooldown_extensions': self.stats['honest_cooldown_extensions'],
+                'adversarial_cooldown_extensions': self.stats['adversarial_cooldown_extensions'],
+                'honest_additional_lock_epochs': self.stats['honest_additional_lock_epochs'],
+                'adversarial_additional_lock_epochs': self.stats['adversarial_additional_lock_epochs'],
+                'honest_capped_cooldowns': self.stats['honest_capped_cooldowns'],
+                'adversarial_capped_cooldowns': self.stats['adversarial_capped_cooldowns'],
+                'honest_rolling_escalations': self.stats['honest_rolling_escalations'],
+                'adversarial_rolling_escalations': self.stats['adversarial_rolling_escalations'],
+                'honest_rolling_extra_lock_epochs': self.stats['honest_rolling_extra_lock_epochs'],
+                'adversarial_rolling_extra_lock_epochs': self.stats['adversarial_rolling_extra_lock_epochs'],
                 'upheld_false_attestations': self.stats['upheld_false_attestation'],
                 'proven_linked_controllers': self.stats['controllers_with_assumed_identity_proof'],
                 'completed_assignments': self.stats['completed_assignments'],
@@ -703,6 +745,16 @@ def simulate(p):
             'upheld_equivocations': combined['upheld_equivocation'],
             'miss_cooldowns_extended': combined['miss_cooldowns_extended'],
             'additional_lock_epochs': combined['additional_lock_epochs'],
+            'honest_cooldown_extensions': combined['honest_cooldown_extensions'],
+            'adversarial_cooldown_extensions': combined['adversarial_cooldown_extensions'],
+            'honest_additional_lock_epochs': combined['honest_additional_lock_epochs'],
+            'adversarial_additional_lock_epochs': combined['adversarial_additional_lock_epochs'],
+            'honest_capped_cooldowns': combined['honest_capped_cooldowns'],
+            'adversarial_capped_cooldowns': combined['adversarial_capped_cooldowns'],
+            'honest_rolling_escalations': combined['honest_rolling_escalations'],
+            'adversarial_rolling_escalations': combined['adversarial_rolling_escalations'],
+            'honest_rolling_extra_lock_epochs': combined['honest_rolling_extra_lock_epochs'],
+            'adversarial_rolling_extra_lock_epochs': combined['adversarial_rolling_extra_lock_epochs'],
             'upheld_false_attestations': combined['upheld_false_attestation'],
             'claims_submitted': combined['claims_submitted'],
             'claims_superseded': combined['superseded_claims'],
@@ -738,6 +790,7 @@ def simulate(p):
             'This is an offline Monte Carlo research model, NOT CometBFT validator policy.',
             'External cryptographic and identity-fraud proof validity are assumed, not verified by software.',
             'Missed work extends cooldown and can incur a limited performance charge; no malicious finding is implied.',
+            'Rolling cooldown counts missed assigned duties, not idle epochs. It changes only new locks; it cannot prove malicious intent.',
             'Only adjudicated proof of malicious equivocation or fraudulent attestation seizes pledged YES.',
             'Operator-wide seizure is the default; assignment-only slashing is a research control.',
             'No collateral withdrawal/exit transactions exist in this model; real custody must enforce withdrawal liability.',
