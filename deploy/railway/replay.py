@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Non-voting replay node: exact fast-devnet genesis, two approved releases."""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+import fcntl
+import tempfile
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"node"))
+from node import set_toml, peer_ids
+
+GENESIS_SHA="4b049871e98d246d0b41ea8dd16d7cda2808815be32163b7f8a62efe280bf857"
+FIRST="BADF0292079646DCDB08294359DA265EF284F82E6CD56016644EC334F0443C7E"
+CHAIN="yokefellow-dev-1"
+UPGRADE="yokefellow-spot-public-queries-v1"
+HEIGHT=96
+def call(*args):
+    return subprocess.check_output([str(x) for x in args],text=True).strip()
+def rpc(port,path):
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}"+path,timeout=3) as r:
+        return json.load(r)["result"]
+def marker(home):
+    f=home/"data/upgrade-info.json"
+    if not f.exists(): return False
+    m=json.loads(f.read_text())
+    if m.get("name")!=UPGRADE or str(m.get("height"))!=str(HEIGHT):
+        raise ValueError("Unknown upgrade marker: "+str(m))
+    return True
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--home",type=Path,required=True)
+    p.add_argument("--old",type=Path,required=True)
+    p.add_argument("--new",type=Path,required=True)
+    p.add_argument("--genesis",type=Path)
+    p.add_argument("--peer",action="append",default=[])
+    p.add_argument("--p2p-port",type=int,default=26656)
+    p.add_argument("--rpc-port",type=int,default=26657)
+    p.add_argument("--bind",choices=["127.0.0.1","0.0.0.0"],default="127.0.0.1")
+    a=p.parse_args()
+    home=a.home.resolve()
+    a.old=a.old.resolve(); a.new=a.new.resolve()
+    peer_ids(a.peer)
+    if not 1024<=a.p2p_port<=65535 or not 1024<=a.rpc_port<=65535 or a.p2p_port==a.rpc_port:
+        raise ValueError("Invalid ports")
+    if not a.old.is_file() or not a.new.is_file(): raise ValueError("Both release binaries required")
+    if os.getenv("RAILWAY_ENVIRONMENT_ID") and os.getenv("RAILWAY_VOLUME_MOUNT_PATH")!="/data":
+        raise ValueError("Railway persistent /data volume required")
+    raw=a.genesis.read_bytes() if a.genesis else base64.b64decode(os.environ["YF_GENESIS_BASE64"],validate=True)
+    if hashlib.sha256(raw).hexdigest()!=GENESIS_SHA:
+        raise ValueError("Wrong fast-devnet genesis checksum")
+    home.parent.mkdir(parents=True,exist_ok=True)
+    lock=(home.parent/("."+home.name+".lock")).open("a+")
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    if not home.exists():
+        # Initialize atomically in a new directory; do not copy any validator secrets.
+        with tempfile.TemporaryDirectory(prefix=".init-",dir=home.parent) as tmp:
+            staged=Path(tmp)/"node"
+            subprocess.run([str(a.old),"init","yokefellow-full-node","--chain-id",CHAIN,"--home",str(staged)],check=True)
+            (staged/"config/genesis.json").write_bytes(raw)
+            subprocess.run([str(a.old),"genesis","validate-genesis","--home",str(staged)],check=True)
+            os.rename(staged,home)
+    if (home/"config/genesis.json").read_bytes()!=raw:
+        raise ValueError("Existing home belongs to another chain")
+    # Refuse a genesis validator key, including if someone copied a node home.
+    key=json.loads((home/"config/priv_validator_key.json").read_text())["pub_key"]["value"]
+    g=json.loads(raw)
+    for tx in g["app_state"]["genutil"]["gen_txs"]:
+        for msg in tx["body"]["messages"]:
+            if msg.get("pubkey",{}).get("key")==key:
+                raise ValueError("Genesis validator key prohibited")
+    set_toml(home/"config/config.toml",{
+        ("rpc","laddr"):f"tcp://127.0.0.1:{a.rpc_port}",("rpc","unsafe"):False,
+        ("rpc","cors_allowed_origins"):[],
+        ("p2p","laddr"):f"tcp://{a.bind}:{a.p2p_port}",
+        ("p2p","external_address"):"",("p2p","persistent_peers"):",".join(a.peer),
+        ("p2p","seeds"):"",("p2p","pex"):False,("p2p","addr_book_strict"):False,
+        ("p2p","private_peer_ids"): "",("mempool","type"):"app",
+        ("statesync","enable"):False,("instrumentation","prometheus"):False,
+    })
+    set_toml(home/"config/app.toml",{
+        ("","minimum-gas-prices"):"0.000006fellow",("","pruning"):"nothing",("","min-retain-blocks"):0,
+        ("api","enable"):False,("grpc","enable"):False,("grpc-web","enable"):False,
+        ("evm","evm-chain-id"):84532026,("evm","geth-metrics-address"):"127.0.0.1:8100",
+        ("json-rpc","enable"):False,("json-rpc","enable-indexer"):False,
+    })
+    print("NODE_ID="+call(a.old,"comet","show-node-id","--home",home),flush=True)
+    stop=False
+    child=None
+    def shutdown(*_):
+        nonlocal stop
+        stop=True
+        if child and child.poll() is None: child.terminate()
+    signal.signal(signal.SIGTERM,shutdown);signal.signal(signal.SIGINT,shutdown)
+    try:
+        while not stop:
+            upgraded=marker(home)
+            binary=a.new if upgraded else a.old
+            print("Starting release "+("upgrade-v1" if upgraded else "genesis"),flush=True)
+            child=subprocess.Popen([str(binary),"start","--home",str(home),"--chain-id",CHAIN,
+                                    "--minimum-gas-prices","0.000006fellow"])
+            next_log=0
+            while not stop:
+                if not upgraded and marker(home):
+                    print("Approved historical upgrade marker found; switching release",flush=True)
+                    if child.poll() is None: child.terminate()
+                    child.wait(timeout=120)
+                    break
+                if child.poll() is not None:
+                    raise RuntimeError("Node exited unexpectedly: "+str(child.returncode))
+                if time.monotonic()>=next_log:
+                    next_log=time.monotonic()+15
+                    try:
+                        s=rpc(a.rpc_port,"/status")
+                        h=int(s["sync_info"]["latest_block_height"])
+                        if s["node_info"]["network"]!=CHAIN or int(s["validator_info"]["voting_power"])!=0:
+                            raise ValueError("Unexpected chain or voting power")
+                        if h>0:
+                            first=rpc(a.rpc_port,"/block?height=1")["block_id"]["hash"]
+                            if first.upper()!=FIRST: raise ValueError("Wrong block-one hash")
+                        peers=rpc(a.rpc_port,"/net_info")["n_peers"]
+                        print("SYNC "+json.dumps({"height":h,"app_hash":s["sync_info"]["latest_app_hash"],
+                             "catching_up":s["sync_info"]["catching_up"],"peers":peers,
+                             "voting_power":0,"release":"upgrade-v1" if upgraded else "genesis"}),flush=True)
+                    except (OSError,KeyError):
+                        pass
+                time.sleep(1)
+            if stop: break
+    finally:
+        if child and child.poll() is None:
+            child.terminate()
+            child.wait(timeout=120)
+if __name__=="__main__":
+    main()
