@@ -81,7 +81,7 @@ def fork(upstream: Path, target: Path, resume: bool = False):
             return
         raise ValueError("Unexpected completion marker in worktree")
 
-    # The three chain-specific Go files are versioned in this repository.
+    # The chain-specific Go files are versioned in this repository.
     # Fresh builds use the maintained source directly. The old exact-patch path
     # below remains only for recovering older, partially prepared worktrees.
     if not resume:
@@ -90,16 +90,25 @@ def fork(upstream: Path, target: Path, resume: bool = False):
             "evmd/config/bech32.go",
             "evmd/cmd/evmd/cmd/root.go",
             "evmd/cmd/evmd/cmd/testnet.go",
+            "evmd/app.go",
+        )
+        additions = (
+            "evmd/yespolicy/issuance.go",
+            "evmd/yespolicy/issuance_test.go",
         )
         prepared = []
-        for rel in sources:
-            original = subprocess.check_output(["git", "-C", str(target), "show", f"{PIN}:{rel}"])
+        for rel in sources + additions:
             dest = target / rel
-            if dest.read_bytes() != original:
-                raise ValueError(f"Pinned source drift: {dest}")
+            if rel in sources:
+                original = subprocess.check_output(["git", "-C", str(target), "show", f"{PIN}:{rel}"])
+                if dest.read_bytes() != original:
+                    raise ValueError(f"Pinned source drift: {dest}")
+            elif dest.exists():
+                raise ValueError(f"Unexpected existing Yokefellow source: {dest}")
             formatted = subprocess.check_output(["gofmt"], input=(overlay / rel).read_bytes())
             prepared.append((dest, formatted))
         for dest, formatted in prepared:
+            dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(formatted)
         marker.write_text(PIN + "\n")
         print(f"Isolated source fork: {target}\nNext: cd {target} && make build")

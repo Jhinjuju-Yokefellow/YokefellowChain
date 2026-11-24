@@ -60,3 +60,7 @@ The native YES application fork and local tests addressed:
 4. Tests for gas payment, bank transfers, EVM transactions, denomination consistency, restart and multi-validator block agreement.
 
 Do not deploy or migrate existing Yokefellow contracts until those tests pass. No real keys, seed phrases, generated genesis validator keys, state directories, or secrets belong in Git.
+
+## Native issuance implementation
+
+`source/evmd/yespolicy` contains the exact 23-year schedule from `YokefellowNetwork/v1/contracts/YES.sol`, including the final-year reconciliation, the approved 5/95 allocation and consensus-time year boundaries. The maintained app disables the upstream inflation mint function. The authorized annual mint handler, persistent issued-year ledger, reward reserve release and fee split are not active yet. Existing running binaries and genesis are unchanged. Build a new isolated worktree before testing; do not replace active validator binaries.
