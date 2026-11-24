@@ -157,6 +157,42 @@ class ResilienceTests(unittest.TestCase):
             self.assertEqual(a['metrics'][key], b['metrics'][key])
         self.assertEqual(a['economy_mean_yes_per_trial'], b['economy_mean_yes_per_trial'])
 
+    def test_rolling_cooldown_is_enforced_in_resilience_selection(self):
+        common = dict(seats=4, foundation_seats=4, quotas=(0,0,0,0),
+                      foundation_nodes=1, foundation_bonds=1, honest_per_band=0,
+                      adversaries_per_band=0, honest_uptime=0, retry_rounds=0,
+                      check_replacement=0, epochs=10, trials=1)
+        for mode, expected in [('performance', 1), ('rolling', 0)]:
+            with self.subTest(mode=mode):
+                trial = m.Trial(self.policy(**common, cooldown_mode=mode))
+                op = trial.operators[0]
+                op.record.observe('miss', -10)
+                op.record.observe('success', -5)
+                self.assertEqual(len(trial.tick(0)), 1)
+                self.assertEqual(op.bonds[0].lock_until, 7 if mode == 'performance' else 9)
+                self.assertEqual(len(trial.tick(7)), expected)
+                self.assertEqual(trial.stats['honest_performance_lock_excluded_epochs'],
+                                 1 if mode == 'rolling' else 0)
+                self.assertFalse(op.banned)
+                self.assertEqual(op.bonds[0].principal, trial.p.bond_yes)
+                trial.assert_economy()
+
+    def test_rolling_report_separates_cooldown_burdens_and_is_deterministic(self):
+        p = self.policy(cooldown_mode='rolling', honest_uptime=.75,
+                        epochs=20, retry_rounds=0)
+        report = m.simulate(p)
+        self.assertEqual(report, m.simulate(p))
+        metrics = report['metrics']
+        self.assertEqual(metrics['additional_lock_epochs'],
+                         metrics['honest_additional_lock_epochs'] +
+                         metrics['adversarial_additional_lock_epochs'])
+        self.assertEqual(metrics['miss_cooldowns_extended'],
+                         metrics['honest_cooldown_extensions'] +
+                         metrics['adversarial_cooldown_extensions'])
+        for group in ('honest', 'adversarial'):
+            self.assertGreaterEqual(metrics[group+'_performance_lock_exclusion_rate'], 0)
+            self.assertLessEqual(metrics[group+'_performance_lock_exclusion_rate'], 1)
+
     def test_invalid_research_configuration(self):
         for kw in ({'retry_rounds': -1}, {'band_policy':'invented'},
                    {'attacker_motivation':'invented'}, {'check_replacement':2},
