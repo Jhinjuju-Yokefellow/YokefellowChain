@@ -27,6 +27,8 @@ class Policy:
     attacker_aliases: int = 4
     attacker_history: str = 'band'  # band, established, veteran synthetic histories
     attacker_bonds_per_controller: int = 4
+    attacker_principal_budget_yes: int = 0  # zero preserves legacy population
+    attacker_extra_budget_yes: int = 576  # fixed unpledged cash in budget mode
     honest_bonds: int = 2
     foundation_nodes: int = 4
     foundation_bonds: int = 5
@@ -68,6 +70,7 @@ class Policy:
         for name in ('seats', 'foundation_seats', 'honest_per_band',
                      'adversaries_per_band', 'attacker_aliases', 'attacker_bonds_per_controller',
                      'honest_bonds', 'foundation_nodes', 'foundation_bonds', 'bond_yes',
+                     'attacker_principal_budget_yes', 'attacker_extra_budget_yes',
                      'evidence_epochs', 'detection_delay', 'challenge_epochs',
                      'miss_cooldown_base', 'miss_cooldown_cap', 'miss_history_window',
                      'miss_penalty_multiplier', 'miss_penalty_max_steps', 'penalty_history_window',
@@ -91,6 +94,12 @@ class Policy:
             raise ValueError('reserved and bracket quotas must sum to committee seats')
         if self.adversaries_per_band and self.attacker_aliases > self.attacker_bonds_per_controller:
             raise ValueError('each adversarial alias needs one real X collateral commitment')
+        if self.attacker_principal_budget_yes:
+            maximum = 4*self.adversaries_per_band*self.attacker_aliases
+            count, remainder = divmod(self.attacker_principal_budget_yes, self.bond_yes)
+            if (self.penalty_source != 'bond' or self.attacker_bonds_per_controller != self.attacker_aliases
+                    or remainder or not 1 <= count <= maximum):
+                raise ValueError('budget experiment requires bond funding, one bond per alias and an exactly divisible budget within configured alias capacity')
         if self.slash_scope not in ('operator', 'assignment'):
             raise ValueError('slash_scope must be operator or assignment')
         if self.attack_mode not in ('withhold', 'equivocate'):
@@ -279,10 +288,19 @@ class Claim:
 def population(p):
     p.validate()
     ops = []
-    def add(identity, controller, provider, foundation, malicious, n, bonds):
+    allocation = None
+    if p.attacker_principal_budget_yes:
+        # Spread the fixed affordable identities across brackets and controllers
+        # before adding more aliases to any controller. No unbacked identities.
+        count = p.attacker_principal_budget_yes // p.bond_yes
+        slots = [(group, j, alias) for alias in range(p.attacker_aliases)
+                 for j in range(p.adversaries_per_band) for group in range(4)][:count]
+        cash, remainder = divmod(p.attacker_extra_budget_yes, count)
+        allocation = {slot: cash + int(i < remainder) for i, slot in enumerate(slots)}
+    def add(identity, controller, provider, foundation, malicious, n, bonds, cash=None):
         pledged = [Bond(f'{identity}-bond-{i}', identity, p.bond_yes)
                    for i in range(bonds)]
-        extra = bonds * p.performance_reserve_yes
+        extra = bonds * p.performance_reserve_yes if cash is None else cash
         reserve = extra if p.penalty_source == 'reserve' else 0
         ops.append(Operator(identity, controller, provider, foundation, malicious,
                             seed_record(n), pledged, performance_reserve=reserve,
@@ -299,12 +317,16 @@ def population(p):
         for j in range(p.adversaries_per_band):
             ctrl = f'a-{group}-{j}'
             for alias in range(p.attacker_aliases):
+                slot = (group, j, alias)
+                if allocation is not None and slot not in allocation:
+                    continue
                 amount = (p.attacker_bonds_per_controller//p.attacker_aliases
                           + (alias < p.attacker_bonds_per_controller%p.attacker_aliases))
                 attacker_seed = (history if p.attacker_history == 'band' else
                                  65 if p.attacker_history == 'established' else 180)
                 add(f'{ctrl}-{alias}', ctrl,
-                    f'host-{(j*5+alias+group)%16}', False, True, attacker_seed, amount)
+                    f'host-{(j*5+alias+group)%16}', False, True, attacker_seed, amount,
+                    None if allocation is None else allocation[slot])
     return ops
 
 
@@ -841,7 +863,9 @@ def simulate(p):
                           'epochs_per_trial': p.epochs, 'seed': p.seed,
                           'bond_yes': p.bond_yes,
                           'attackers_per_band': p.adversaries_per_band,
-                          'attacker_bonds_per_controller': p.attacker_bonds_per_controller},
+                          'attacker_bonds_per_controller': p.attacker_bonds_per_controller,
+                          'attacker_principal_budget_yes': p.attacker_principal_budget_yes,
+                          'attacker_extra_budget_yes': p.attacker_extra_budget_yes},
         'metrics': {
             'epochs': n,
             'post_attack_epochs': attack_n,
