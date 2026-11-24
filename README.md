@@ -48,7 +48,7 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`scripts/test_reputation_committee_sim.py`](scripts/test_reputation_committee_sim.py) — tests for confidence, rating changes, stake reuse, committee caps, and attacker behavior
 - [`docs/reputation-committee-simulation.md`](docs/reputation-committee-simulation.md) — experiment assumptions, CLI comparisons and limitations
 - [`scripts/evidence_slashing_sim.py`](scripts/evidence_slashing_sim.py) — research v3 revised: performance-dependent bond cooldowns govern eligibility; only adjudicated malicious proof permits YES seizure
-- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 33 regression tests covering slashing, collateral cooldown, selective coordinated withholding and synthetic veteran attacker histories
+- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 41 regression tests covering slashing, collateral cooldown, selective coordinated withholding and synthetic veteran attacker histories
 - [`docs/evidence-slashing-simulation.md`](docs/evidence-slashing-simulation.md) — reproducible comparisons and limitations of simulated identity proof
 - [`docs/coordinated-withholding-simulation.md`](docs/coordinated-withholding-simulation.md) — conditional quorum disruption, long-con veterans, attacker Sybil density, collateral cooldown and no-provable-malice tests
 
@@ -92,7 +92,7 @@ python3 scripts/evidence_slashing_sim.py --attacker-aliases 1 --attack-mode equi
 python3 scripts/evidence_slashing_sim.py --attacker-aliases 1 --attack-mode equivocate --slash-scope operator
 ```
 
-Successful duties unlock a commitment after its standard evidence window. Missed duties extend that commitment's cooldown, naturally reducing future participation **without seizing YES, suspension or an arbitrary lottery throttle**. Only adjudicated proof of malicious conduct such as equivocation or a proven fraudulent independence attestation can lead to seizure. By default, this confiscates **all YES collateral pledged by the offending operator**, not only the bond for the offending action. It does not seize unrelated users' funds or merely suspected aliases. Confiscated YES moves to an illustrative security fund and is never burned. All amounts and identity proofs are **research assumptions**, not production rules; no real keys or live chain state are modified. See [the revised cooldown/slashing guide](docs/evidence-slashing-simulation.md).
+Successful duties unlock a commitment after its standard evidence window. Missed duties extend that commitment's cooldown, naturally reducing future participation **without a malicious ban or an arbitrary lottery throttle**. A missed duty in a stalled epoch now incurs a separate performance charge of three duty rewards by default. Only adjudicated proof of malicious conduct can lead to full confiscation. By default, this confiscates **all YES collateral pledged by the offending operator**, not only the bond for the offending action. It does not seize unrelated users' funds or merely suspected aliases. Confiscated YES moves to an illustrative security fund and is never burned. All amounts and identity proofs are **research assumptions**, not production rules; no real keys or live chain state are modified. See [the revised cooldown/slashing guide](docs/evidence-slashing-simulation.md).
 
 ## Research: coordinated long-con vote withholding (offline only)
 
@@ -103,4 +103,17 @@ python3 scripts/evidence_slashing_sim.py --attack-strategy quorum --attack-mode 
 python3 scripts/evidence_slashing_sim.py --attack-strategy quorum --attack-mode withhold --honest-per-band 15 --trials 200 --epochs 100
 ```
 
-In `quorum` mode, attackers behave honestly until the elected coalition is large enough to threaten finality. Withholding creates observable misses and longer collateral cooldowns, **not provable malice or YES seizure**. Use `--attacker-history established` or `--attacker-history veteran` to simulate attackers who already earned long service histories. Neither their identities nor the history-farming cost are actually verified. See [coordinated withholding research](docs/coordinated-withholding-simulation.md).
+In `quorum` mode, attackers behave honestly until the elected coalition is large enough to threaten finality. Withholding creates observable misses and longer collateral cooldowns, **not provable malice or full collateral confiscation**; a limited performance charge applies to missed duties in stalled epochs. Use `--attacker-history established` or `--attacker-history veteran` to simulate attackers who already earned long service histories. Neither their identities nor the history-farming cost are actually verified. See [coordinated withholding research](docs/coordinated-withholding-simulation.md).
+
+## Three-reward performance charge
+
+The default `--miss-penalty-multiplier 3` charges 3 YES per missed duty at a 1 YES reward rate. There is no reward for that missed duty. By default `--penalty-scope stall` charges only operators who miss a duty in a stalled epoch; successful voters are not charged. `--penalty-scope miss` tests charging every miss. Each assignment bond has an experimental additional 12 YES performance reserve (`--performance-reserve-yes 12`), pooled within its operator. The base bond is not reduced by these limited charges. Rewards restore the reserve before becoming unpledged earnings; accumulated earnings are automatically repledged to cover reserve losses. Once the reserve cannot cover a charge, additional funding or earnings from other work are needed; external funding and other work are not modeled. Full malicious confiscation includes the pledged reserve. Rewards are prefunded, charges and seizures transfer to security-fund ledgers, and conservation is asserted.
+
+Compare otherwise identical scenarios:
+
+```bash
+python3 scripts/evidence_slashing_sim.py --attack-mode withhold --attack-strategy quorum --miss-penalty-multiplier 0
+python3 scripts/evidence_slashing_sim.py --attack-mode withhold --attack-strategy quorum --miss-penalty-multiplier 3
+```
+
+The new output separates attacker and honest fines, rewards, and attacker net earnings. `conflicting_quorum_capacity_epochs` counts committees with sufficient adversarial overlap for two conflicting strict quorum certificates (a necessary capacity condition, not an executed safety attack). `attacker_only_quorum_capacity_epochs` counts committees where adversaries alone have enough seats for a quorum. Neither metric establishes acceptance of invalid transactions. Charge attribution and eventual settlement after a stalled epoch are abstract assumptions of the simulator.
