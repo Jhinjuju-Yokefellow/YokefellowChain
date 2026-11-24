@@ -53,7 +53,7 @@ def quorum(n):
     return 2*n//3 + 1
 
 
-def should_attack(p, adversaries):
+def should_attack(p, adversaries, records=None):
     """Economic case compares hypothetical external benefit with immediate cost.
 
     No such benefit is credited to the YES ledger. This is not a strategic
@@ -63,7 +63,14 @@ def should_attack(p, adversaries):
         return False
     if p.attacker_motivation == 'destructive':
         return True
-    return p.disruption_value_yes > adversaries * (p.reward_yes + p.miss_penalty_yes())
+    if p.penalty_schedule == 'rolling':
+        if records is None or len(records) != adversaries:
+            raise ValueError('rolling economic attack requires each selected attacker history')
+        cost = sum(p.reward_yes + p.duty_penalty_yes(record, prospective=True)
+                   for record in records)
+    else:
+        cost = adversaries * (p.reward_yes + p.miss_penalty_yes())
+    return p.disruption_value_yes > cost
 
 
 @dataclass(frozen=True)
@@ -274,7 +281,7 @@ class Trial(base.Trial):
         bad = sum(o.malicious for o, _ in selected) if active else 0
         q = quorum(p.seats)
         opportunity = bad >= p.seats-q+1
-        strike = active and should_attack(p, bad)
+        strike = active and should_attack(p, bad, [o.record for o, _ in selected if o.malicious])
         self.stats['epochs'] += 1
         self.stats['attack_epochs'] += int(active)
         self.stats['filled'] += len(selected)
@@ -331,7 +338,7 @@ class Trial(base.Trial):
             self.stats['replacement_probes'] += 1
             self.stats['replacement_full_committees'] += int(len(replacement) == p.seats)
             next_bad = sum(o.malicious for o, _ in replacement) if active else 0
-            next_strike = active and should_attack(p, next_bad)
+            next_strike = active and should_attack(p, next_bad, [o.record for o, _ in replacement if o.malicious])
             next_voters = {o.identity for o, _ in replacement
                            if o.provider not in self.offline_providers and
                            not (next_strike and o.malicious) and
@@ -422,7 +429,10 @@ def simulate(p):
             'attacker_principal_redeposited_yes', 'honest_principal_redeposited_yes',
             'attacker_bonds_restored', 'honest_bonds_restored',
             'attacker_bond_mode_operator_epochs', 'honest_bond_mode_operator_epochs',
-            'attacker_principal_excluded_epochs', 'honest_principal_excluded_epochs')
+            'attacker_principal_excluded_epochs', 'honest_principal_excluded_epochs',
+            'attacker_rolling_penalty_escalations', 'honest_rolling_penalty_escalations',
+            'attacker_rolling_penalty_at_cap', 'honest_rolling_penalty_at_cap',
+            'attacker_rolling_penalty_extra_yes', 'honest_rolling_penalty_extra_yes')
     return {
         'configuration': asdict(p),
         'starting_funds_per_trial': funding,
@@ -430,6 +440,7 @@ def simulate(p):
                     'worst_adversarial_seats': worst,
                     'mean_filled_seats': total['filled']/total['epochs'],
                     'mean_adversarial_seats_after_activation': total['attack_seat_assignments']/n if n else None,
+                    'deliberate_withholding_fraction': (total['deliberate_withholds']/total['attack_seat_assignments'] if total['attack_seat_assignments'] else None),
                     **{group + '_performance_lock_exclusion_rate': (
                         total[group + '_performance_lock_excluded_epochs'] /
                         total[group + '_funded_operator_epochs']
@@ -443,6 +454,10 @@ def simulate(p):
             'attacker_rewards': total['attacker_rewards_yes']/p.trials,
             'attacker_fines': total['attacker_fines_yes']/p.trials,
             'honest_fines': total['honest_fines_yes']/p.trials,
+            'honest_rewards': total['honest_rewards_yes']/p.trials,
+            'honest_net_protocol_earnings': (total['honest_rewards_yes']-total['honest_fines_yes']-total['yes_seized']+total['attacker_base_yes_seized']-total['reserve_yes_seized']+total['attacker_reserve_yes_seized'])/p.trials,
+            'attacker_extra_penalty_yes': total['attacker_rolling_penalty_extra_yes']/p.trials,
+            'honest_extra_penalty_yes': total['honest_rolling_penalty_extra_yes']/p.trials,
             **{group + '_' + metric: total[group + '_' + metric]/p.trials
                for group in ('attacker', 'honest')
                for metric in ('principal_fines_yes', 'principal_redeposited_yes',
