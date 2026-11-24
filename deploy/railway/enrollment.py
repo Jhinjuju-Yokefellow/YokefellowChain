@@ -63,9 +63,15 @@ def enroll(binary,home,port,identity,status,peers):
     if int(status["validator_info"]["voting_power"])!=0: return
     node=f"tcp://127.0.0.1:{port}"
     def query(*args):
-        return json.loads(subprocess.check_output([str(binary),"query",*args,"--node",node,"--output","json"],
-                          stderr=subprocess.DEVNULL,text=True,timeout=15))
-    validators=query("staking","validators","--limit","100")
+        result=subprocess.run([str(binary),"query",*args,"--node",node,"--output","json"],
+                              capture_output=True,text=True,timeout=15)
+        if result.returncode:
+            # Read-only queries carry no signing secrets. Preserve bounded diagnostics.
+            print("REGISTRATION_QUERY_FAILED "+json.dumps({"query":list(args[:2]),
+                  "code":result.returncode,"error":result.stderr[-1200:]}),flush=True)
+            result.check_returncode()
+        return json.loads(result.stdout)
+    validators=query("staking","validators")
     if any(v["operator_address"]==identity["operator"] or v.get("consensus_pubkey",{}).get("key")==identity["consensus_pubkey"] for v in validators["validators"]):
         print("REGISTRATION_ALREADY_EXISTS",flush=True)
         return
