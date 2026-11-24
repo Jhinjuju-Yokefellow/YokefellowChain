@@ -11,7 +11,7 @@ This is executable deployment infrastructure, not a replacement consensus protoc
 
 ## Prepare and install
 
-Copy the reviewed evmd executable, its independently verified SHA256, and **only the exact public genesis.json** to each host. Never copy node_key.json, priv_validator_key.json, priv_validator_state.json, keyrings or databases from the existing WSL devnet. Verify chain genesis checksum on each host. Gather persistent peer IDs from existing trusted peers (comet show-node-id); the installer prints new IDs. Sentries can be installed before the validator using known public peers; after the validator's ID exists, update their private_peer_ids and persistent_peers through controlled configuration maintenance before the validator goes online. Do not expose a validator while peers/firewalls are incomplete.
+Copy the reviewed evmd executable, its independently verified SHA256, and **only the exact public genesis.json** to each host. Never copy node_key.json, priv_validator_key.json, priv_validator_state.json, keyrings or databases from the existing WSL devnet. Verify chain genesis checksum on each host. Gather persistent peer IDs from existing trusted peers (comet show-node-id); the installer prints new IDs. Sentries can be installed before the validator using known public peers without private IDs initially. After installing the validator (but before starting it), stop each sentry and use the sentry-peers command below to add the protected validator ID and persistent peers. Do not expose a validator while peers/firewalls are incomplete.
 
 Example on a new RPC host (replace all placeholders with verified values):
 
@@ -28,7 +28,17 @@ sudo python3 node.py install \
   --peer "$PEER_ID@$PEER_HOST:26656"
 ~~~
 
-Validator variant: --role validator, two or more --peer arguments pointing to its sentries, and corresponding --sentry-ip arguments containing the actual IPv4 source addresses seen by the validator. Sentry variant: --role sentry, --private-peer-id for each protected validator ID, and --peer for trusted connectivity. Public roles may set --external-address DNS:26656. Installer refuses existing node homes, verifies binary/genesis digests, generates fresh keys, validates genesis, sets owner-only node home permissions and installs hardened systemd units. No process is started automatically. Run only after existing peers are reachable from the new host (the local WSL peers are not public bootstrap nodes). Existing installations need coordinated config maintenance, not a second install.
+Validator variant: --role validator, two or more --peer arguments pointing to its sentries, and corresponding --sentry-ip arguments containing the actual IPv4 source addresses seen by the validator. Sentry variant: --role sentry, --peer for trusted connectivity, and --private-peer-id for each already known protected validator ID. For a newly installed validator, update each sentry before bringing that validator online:
+
+~~~bash
+sudo systemctl stop yokefellow-node.service
+sudo python3 /usr/local/lib/yokefellow/node.py sentry-peers \
+  --peer "$PUBLIC_PEER" --peer "$VALIDATOR_ID@$VALIDATOR_PRIVATE_IP:26656" \
+  --private-peer-id "$VALIDATOR_ID"
+sudo systemctl start yokefellow-node.service
+~~~
+
+Retain all other required persistent peers and private IDs in this command; it replaces the lists. Public roles may set --external-address DNS:26656. Installer refuses existing node homes, verifies binary/genesis digests, generates fresh keys, validates genesis, sets owner-only node home permissions and installs hardened systemd units. No process is started automatically. Run only after existing peers are reachable from the new host (the local WSL peers are not public bootstrap nodes). Existing installations need coordinated config maintenance, not a second install.
 
 Review /etc/yokefellow/firewall.nft; it is a narrow additional nftables filter, not a replacement firewall. Check it with `sudo nft -c -f /etc/yokefellow/firewall.nft` then apply once with `sudo nft -f /etc/yokefellow/firewall.nft`. Make this table persistent using the host's firewall management without flushing other rules. Validate both cloud firewall and host firewall from another machine: validator TCP 26656 allowed only from sentry IPs, public roles TCP 26656 allowed for peers, RPC host HTTPS 443 allowed, SSH restricted to admin addresses, all raw RPC/admin/metrics ports denied externally. The generated table does not manage SSH or cloud security groups. Avoid public IPv6 bypasses; validator peer allowlist is IPv4 only.
 

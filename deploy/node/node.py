@@ -118,8 +118,6 @@ def configure(home, a, genesis):
     is_validator = a.role == "validator"
     if is_validator and (len(ids) < 2 or len(a.sentry_ip) < 2):
         raise ValueError("Validators require at least two sentry peers and their source IPv4 addresses.")
-    if a.role == "sentry" and not hidden:
-        raise ValueError("Sentries require protected validator node IDs via --private-peer-id.")
     if a.role != "sentry" and hidden:
         raise ValueError("Only sentries accept --private-peer-id.")
     if not ids:
@@ -141,7 +139,7 @@ def configure(home, a, genesis):
         ("p2p","unconditional_peer_ids"): ",".join(sorted(set(ids+hidden))),
         ("p2p","pex"):not is_validator,
         ("p2p","addr_book_strict"):False if is_validator or a.role=="sentry" else True,
-        ("mempool","type"):"nop",
+        ("mempool","type"):"app",
         ("statesync","enable"):False,
         ("instrumentation","prometheus"):True,
         ("instrumentation","prometheus_listen_addr"):"127.0.0.1:26660",
@@ -218,7 +216,8 @@ def install(a):
         raise ValueError("Current binary is development-only; production identity not established.")
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?fellow",a.min_gas_prices):
         raise ValueError("Set the reviewed minimum gas price in fellow.")
-    if a.role=="validator" and a.min_gas_prices.startswith("0fellow"):
+    from decimal import Decimal
+    if a.role=="validator" and Decimal(a.min_gas_prices[:-6])<=0:
         raise ValueError("Zero gas price prohibited for validators.")
     peer_ids(a.peer)
     binary=install_binary(a.binary,a.binary_sha)
@@ -235,12 +234,12 @@ def install(a):
     shutil.copyfile(a.genesis,staging/"config/genesis.json")
     require_hash(staging/"config/genesis.json",a.genesis_sha)
     configure(staging,a,g)
-    run("runuser","-u",USER,"--",binary,"genesis","validate-genesis","--home",staging)
     for p in staging.rglob("*"):
         if p.is_symlink():
             raise ValueError("Unexpected symlink in fresh node home.")
         shutil.chown(p,USER,USER)
         os.chmod(p,0o700 if p.is_dir() else 0o600)
+    run("runuser","-u",USER,"--",binary,"genesis","validate-genesis","--home",staging)
     os.rename(staging,HOME)
     CONF.mkdir(mode=0o755,parents=True,exist_ok=True)
     settings={"role":a.role,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,
@@ -300,6 +299,21 @@ def stopped():
     shutil.chown(HOME/".node.lock",USER,USER)
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     return lock
+
+def sentry_peers(a):
+    with stopped():
+        if settings()["role"]!="sentry":
+            raise ValueError("Only a sentry can update protected peer IDs using this command.")
+        ids=peer_ids(a.peer)
+        hidden=a.private_peer_id
+        if not ids or not hidden or any(not re.fullmatch(r"[a-f0-9]{40}", i) for i in hidden):
+            raise ValueError("Specify trusted persistent peers and protected validator IDs.")
+        path=HOME/"config/config.toml"
+        set_toml(path,{("p2p","persistent_peers"):",".join(a.peer),
+                       ("p2p","private_peer_ids"):",".join(hidden),
+                       ("p2p","unconditional_peer_ids"):",".join(sorted(set(ids+hidden)))})
+        shutil.chown(path,USER,USER)
+        print("Sentry peer policy updated; restart before connecting protected validator.")
 
 def upgrade(a):
     with stopped():
@@ -407,6 +421,7 @@ def main():
     i.add_argument("--private-peer-id",action="append",default=[])
     i.add_argument("--sentry-ip",action="append",default=[])
     i.add_argument("--external-address")
+    sp=sub.add_parser("sentry-peers");sp.add_argument("--peer",action="append",required=True);sp.add_argument("--private-peer-id",action="append",required=True)
     sub.add_parser("run")
     h=sub.add_parser("health");h.add_argument("--max-age",type=int,default=60)
     v=sub.add_parser("validator-file")
@@ -417,7 +432,7 @@ def main():
     u.add_argument("--binary",type=Path,required=True);u.add_argument("--binary-sha",required=True)
     z=sub.add_parser("backup");z.add_argument("--recipient",required=True);z.add_argument("--output",required=True)
     a=p.parse_args()
-    {"install":lambda:install(a),"run":launch,"health":lambda:health(a),
+    {"install":lambda:install(a),"run":launch,"health":lambda:health(a),"sentry-peers":lambda:sentry_peers(a),
      "validator-file":lambda:validator_file(a),"upgrade":lambda:upgrade(a),"backup":lambda:backup(a)}[a.cmd]()
 
 if __name__=="__main__":
