@@ -38,6 +38,8 @@ class Policy:
     miss_cooldown_cap: int = 16
     attack_epoch: int = 20
     attack_mode: str = 'withhold'  # withhold or equivocate
+    attack_strategy: str = 'always'  # always or quorum (selective coordinated strike)
+    attack_threshold: int = 0  # 0 = minimum withheld votes needed to block finality
     identity_proof_epoch: int = 25
     identity_proof_fraction: float = 0.0  # independent, verified evidence assumed
     max_provider_seats: int = 4
@@ -56,7 +58,7 @@ class Policy:
                      'honest_bonds', 'foundation_nodes', 'foundation_bonds', 'bond_yes',
                      'evidence_epochs', 'detection_delay', 'challenge_epochs',
                      'miss_cooldown_base', 'miss_cooldown_cap',
-                     'attack_epoch', 'identity_proof_epoch',
+                     'attack_epoch', 'attack_threshold', 'identity_proof_epoch',
                      'max_provider_seats', 'max_provisional_seats',
                      'max_low_confidence_seats', 'reward_yes', 'epochs', 'trials', 'seed'):
             value = getattr(self, name)
@@ -79,6 +81,12 @@ class Policy:
             raise ValueError('slash_scope must be operator or assignment')
         if self.attack_mode not in ('withhold', 'equivocate'):
             raise ValueError('attack_mode must be withhold or equivocate')
+        if self.attack_strategy not in ('always', 'quorum'):
+            raise ValueError('attack_strategy must be always or quorum')
+        if self.attack_strategy == 'quorum' and self.attack_mode != 'withhold':
+            raise ValueError('quorum coordination only models non-slashable withholding')
+        if self.attack_threshold > self.seats:
+            raise ValueError('attack_threshold cannot exceed committee size')
         if self.cooldown_mode not in ('performance', 'static'):
             raise ValueError('cooldown_mode must be performance or static')
         if self.miss_cooldown_base > self.miss_cooldown_cap:
@@ -421,19 +429,38 @@ class Trial:
         self.stats['filled'] += len(selected)
         if len(selected) < p.seats:
             self.stats['undersized_epochs'] += 1
-        attacking = sum(o.malicious and epoch >= p.attack_epoch for o, _ in selected)
+        potential_attackers = sum(o.malicious for o, _ in selected)
+        attacking = potential_attackers if epoch >= p.attack_epoch else 0
         self.selected_max_attackers = max(self.selected_max_attackers, attacking)
+        finality_votes = 2*p.seats//3 + 1
+        # Minimum absences needed to prevent finality if every other seat votes.
+        blocking_count = p.seats - finality_votes + 1
+        trigger = p.attack_threshold or blocking_count
+        attack_now = (epoch >= p.attack_epoch and attacking > 0 and
+                      (p.attack_strategy == 'always' or attacking >= trigger))
         if epoch >= p.attack_epoch:
             self.stats['attack_epochs'] += 1
             self.stats['attacker_seats_after_activation'] += attacking
             if attacking >= p.seats//3 + 1:
                 self.stats['unsafe_composition_epochs'] += 1
+            if attacking >= blocking_count:
+                self.stats['blocking_opportunity_epochs'] += 1
+            if attack_now:
+                self.stats['triggered_attack_epochs'] += 1
+            elif attacking:
+                self.stats['waiting_epochs'] += 1
         votes = 0
         for op, bond in selected:
             self.groups['foundation' if op.foundation else op.record.band(epoch)] += 1
-            if op.malicious and epoch >= p.attack_epoch:
+            if op.malicious and attack_now:
                 outcome = 'equivocation' if p.attack_mode == 'equivocate' else 'miss'
+                if outcome == 'miss':
+                    self.stats['deliberate_withhold_assignments'] += 1
             else:
+                # While waiting, long-con operators do real useful work and
+                # maintain their reputation; they receive ordinary duty rewards.
+                if op.malicious:
+                    self.stats['attacker_honest_participation'] += 1
                 outcome = 'success' if self.rng.random() < p.honest_uptime else 'miss'
             if outcome == 'success':
                 votes += 1
@@ -451,10 +478,14 @@ class Trial:
                 self.extend_miss_cooldown(op, bond)
                 # Missed assignments are poor performance, NOT provable malice.
                 # Eligibility slows because that bond remains locked longer.
-        if votes < (2*p.seats)//3 + 1:
+        if votes < finality_votes:
             self.stats['stalls'] += 1
             if epoch >= p.attack_epoch:
                 self.stats['stalls_after_activation'] += 1
+            if attack_now:
+                self.stats['stalls_during_triggered_attacks'] += 1
+            else:
+                self.stats['stalls_without_triggered_attacks'] += 1
         return selected
 
     def report(self):
@@ -467,6 +498,8 @@ class Trial:
                 'brackets': dict(zip(BANDS, self.p.quotas)),
                 'attacker_aliases': self.p.attacker_aliases,
                 'attack_mode': self.p.attack_mode, 'attack_epoch': self.p.attack_epoch,
+                'attack_strategy': self.p.attack_strategy,
+                'attack_threshold': self.p.attack_threshold,
                 'identity_proof_fraction': self.p.identity_proof_fraction,
                 'identity_proof_epoch': self.p.identity_proof_epoch,
                 'evidence_epochs': self.p.evidence_epochs,
@@ -488,6 +521,13 @@ class Trial:
                 'undersized_epoch_rate': round(self.stats['undersized_epochs']/n, 6) if n else None,
                 'worst_adversarial_seats': self.selected_max_attackers,
                 'attack_seat_assignments': self.stats['attacker_seats_after_activation'],
+                'blocking_opportunity_epochs': self.stats['blocking_opportunity_epochs'],
+                'triggered_attack_epochs': self.stats['triggered_attack_epochs'],
+                'waiting_epochs': self.stats['waiting_epochs'],
+                'deliberate_withhold_assignments': self.stats['deliberate_withhold_assignments'],
+                'attacker_honest_participation': self.stats['attacker_honest_participation'],
+                'stalls_during_triggered_attacks': self.stats['stalls_during_triggered_attacks'],
+                'stalls_without_triggered_attacks': self.stats['stalls_without_triggered_attacks'],
                 'claims_submitted': self.stats['claims_submitted'],
                 'claims_superseded': self.stats['superseded_claims'],
                 'bonds_fully_seized': self.stats['bonds_fully_seized'],
@@ -549,6 +589,13 @@ def simulate(p):
             'undersized_epoch_rate': round(combined['undersized_epochs']/n, 6),
             'worst_adversarial_seats': max_attacker,
             'attack_seat_assignments': combined['attacker_seats_after_activation'],
+            'blocking_opportunity_epochs': combined['blocking_opportunity_epochs'],
+            'triggered_attack_epochs': combined['triggered_attack_epochs'],
+            'waiting_epochs': combined['waiting_epochs'],
+            'deliberate_withhold_assignments': combined['deliberate_withhold_assignments'],
+            'attacker_honest_participation': combined['attacker_honest_participation'],
+            'stalls_during_triggered_attacks': combined['stalls_during_triggered_attacks'],
+            'stalls_without_triggered_attacks': combined['stalls_without_triggered_attacks'],
             'upheld_equivocations': combined['upheld_equivocation'],
             'miss_cooldowns_extended': combined['miss_cooldowns_extended'],
             'additional_lock_epochs': combined['additional_lock_epochs'],
@@ -577,6 +624,9 @@ def simulate(p):
             'Only adjudicated proof of malicious equivocation or fraudulent attestation seizes pledged YES.',
             'Operator-wide seizure is the default; assignment-only slashing is a research control.',
             'No collateral withdrawal/exit transactions exist in this model; real custody must enforce withdrawal liability.',
+            'Selective withholding is non-slashable in this model even if simulated intent is hostile.',
+            'The quorum strategy assumes perfect coordination after seeing current committee membership.',
+            'Withholding threshold counts seats, not real CometBFT voting power or network conditions.',
             'A real protocol must separate absence from malicious intent and allow objective appeals.',
             'Controller links and physical provider labels are not discoverable from ELO or IP alone.',
             'Identity-proof fraction is an oracle assumption, not a Sybil-defense accomplishment.',
