@@ -847,6 +847,34 @@ class SlashingModelTests(unittest.TestCase):
         self.assertEqual(len(r.penalty_recent), m.PENALTY_HISTORY_LIMIT)
         self.assertEqual(len(r.recent), m.HISTORY_LIMIT)
 
+    def test_fixed_attacker_capital_limits_funded_identities(self):
+        for bond, count in ((100,48), (200,24), (400,12), (800,6)):
+            with self.subTest(bond=bond):
+                p = self.policy(penalty_source='bond', bond_yes=bond,
+                                adversaries_per_band=3, attacker_aliases=4,
+                                attacker_bonds_per_controller=4,
+                                attacker_principal_budget_yes=4800,
+                                attacker_extra_budget_yes=576)
+                t = m.Trial(p)
+                bad = [o for o in t.operators if o.malicious]
+                self.assertEqual(len(bad), count)
+                self.assertTrue(all(len(o.bonds)==1 for o in bad))
+                self.assertEqual(t.adversarial_initial, 4800)
+                self.assertEqual(t.initial_attacker_wallet, 576)
+                self.assertEqual(len({o.controller for o in bad}), min(count,12))
+                t.assert_economy()
+
+    def test_fixed_budget_rejects_unbacked_or_incompatible_population(self):
+        common = dict(penalty_source='bond', attacker_aliases=4,
+                      attacker_bonds_per_controller=4,
+                      adversaries_per_band=3, attacker_principal_budget_yes=4800)
+        for changes in (dict(bond_yes=700), dict(bond_yes=5000),
+                        dict(attacker_principal_budget_yes=4900),
+                        dict(penalty_source='reserve'),
+                        dict(attacker_bonds_per_controller=8)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.policy(**{**common, **changes}).validate()
+
     def test_financial_window_validation(self):
         for window in (0, -1, 1001, 1.5, True):
             with self.subTest(window=window), self.assertRaises(ValueError):
