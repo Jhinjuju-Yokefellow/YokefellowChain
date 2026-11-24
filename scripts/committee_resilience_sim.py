@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Committee resilience and certificate research using the existing YES economy."""
+import argparse
+from collections import Counter
+from dataclasses import dataclass, asdict
+import json
+import math
+import random
+
+import evidence_slashing_sim as base
+
+
+@dataclass(frozen=True)
+class Policy(base.Policy):
+    attack_strategy: str = 'quorum'
+    band_policy: str = 'flexible'  # flexible spillover, or strict quotas
+    attacker_motivation: str = 'destructive'  # or economic
+    disruption_value_yes: int = 20  # assumed external benefit per successful stall
+    retry_rounds: int = 2
+    check_replacement: int = 1
+
+    def validate(self):
+        super().validate()
+        if self.attack_mode != 'withhold' or self.attack_strategy != 'quorum':
+            raise ValueError('resilience experiments use quorum withholding; certificate tests are separate probes')
+        if self.band_policy not in ('flexible', 'strict'):
+            raise ValueError('band_policy must be flexible or strict')
+        if self.attacker_motivation not in ('destructive', 'economic'):
+            raise ValueError('attacker_motivation must be destructive or economic')
+        for name in ('disruption_value_yes', 'retry_rounds', 'check_replacement'):
+            n = getattr(self, name)
+            if type(n) != int or n < 0:
+                raise ValueError(name + ' must be a nonnegative integer')
+        if self.check_replacement not in (0, 1):
+            raise ValueError('check_replacement must be 0 or 1')
+
+
+def quorum(n):
+    return 2*n//3 + 1
+
+
+def should_attack(p, adversaries):
+    """Economic case compares hypothetical external benefit with immediate cost.
+
+    No such benefit is credited to the YES ledger. This is not a strategic
+    equilibrium or a prediction of attacker behavior.
+    """
+    if adversaries < (p.attack_threshold or p.seats - quorum(p.seats) + 1):
+        return False
+    if p.attacker_motivation == 'destructive':
+        return True
+    return p.disruption_value_yes > adversaries * (p.reward_yes + p.miss_penalty_yes())
+
+
+@dataclass(frozen=True)
+class Block:
+    height: int
+    parent: str
+    name: str
+    sender: str
+    receiver: str
+    amount: int
+
+
+@dataclass(frozen=True)
+class Vote:
+    member: str
+    committee: str
+    height: int
+    block: str
+
+
+def valid_transition(block, balances, height, parent):
+    return (block.height == height and block.parent == parent
+            and type(block.amount) is int and block.amount > 0
+            and block.sender != block.receiver
+            and balances.get(block.sender, 0) >= block.amount)
+
+
+def accepts(block, votes, members, committee, seats, balances, height, parent):
+    """Toy certificate verifier: signatures are abstract authenticated identities.
+
+    No real signatures, fork choice, rounds, proposer selection or EVM execution.
+    Each certificate independently validates its transition against the same parent.
+    """
+    if not valid_transition(block, balances, height, parent):
+        return False
+    signers = set()
+    for vote in votes:
+        if (vote.member not in members or vote.member in signers
+                or vote.committee != committee or vote.height != height
+                or vote.block != block.name):
+            return False
+        signers.add(vote.member)
+    return len(signers) >= quorum(seats)
+
+
+def certificate_probe(selected, seats, epoch):
+    """Construct bounded synthetic witnesses, not a network attack implementation.
+
+    Two alternative individually valid payments use the same source balance.
+    Each honest signer votes for at most one alternative. The test assumes all
+    selected attackers equivocate, with adversarially partitioned honest votes.
+    This is a counterfactual separate from the withholding strategy and economy.
+    """
+    committee = 'primary'
+    height = epoch + 1
+    parent = 'parent'
+    balances = {'source': 10}
+    members = {o.identity for o, _ in selected}
+    malicious = [o.identity for o, _ in selected if o.malicious]
+    honest = [o.identity for o, _ in selected if not o.malicious]
+    q = quorum(seats)
+    bad = malicious[:q]
+    needed = max(0, q-len(bad))
+    left = Block(height, parent, 'A', 'source', 'left', 10)
+    right = Block(height, parent, 'B', 'source', 'right', 10)
+    invalid = Block(height, parent, 'INVALID', 'source', 'right', 11)
+    def votes(block, names):
+        return [Vote(x, committee, height, block.name) for x in names]
+    def verify(block, names):
+        return accepts(block, votes(block, names), members, committee, seats,
+                       balances, height, parent)
+    left_names = bad + honest[:needed]
+    right_names = bad + honest[needed:2*needed]
+    return {
+        'conflicting_valid_certificates': int(verify(left, left_names) and
+                                               verify(right, right_names)),
+        'invalid_transition_rejected_despite_quorum': int(len(bad) >= q and
+                                                            not verify(invalid, bad)),
+        'invalid_transition_accepted': int(verify(invalid, bad)),
+    }
+
+
+def select_candidates(trial, epoch, rng, excluded=()):
+    """Pure candidate selection; no custody changes, no fallback authorization."""
+    p = trial.p
+    excluded = set(excluded)
+    pool = [o for o in trial.operators if o.identity not in excluded
+            and o.available_bond(epoch, p.bond_yes)]
+    foundation = [o for o in pool if o.foundation]
+    public = [o for o in pool if not o.foundation]
+    rng.shuffle(foundation)
+    rng.shuffle(public)
+    selected = []
+    counts = Counter()
+    providers = Counter()
+    seen = set()
+    controllers = set()
+    def accept(o):
+        b = o.available_bond(epoch, p.bond_yes)
+        band = o.record.band(epoch)
+        controller = o.controller if o.controller in trial.known_controllers else o.identity
+        if b is None or o.identity in seen or controller in controllers:
+            return False
+        if providers[o.provider] >= p.max_provider_seats:
+            return False
+        if not o.foundation:
+            if band == 'provisional' and counts['provisional'] >= p.max_provisional_seats:
+                return False
+            if o.record.low_confidence() and counts['low_confidence'] >= p.max_low_confidence_seats:
+                return False
+            counts[band] += 1
+            counts['low_confidence'] += int(o.record.low_confidence())
+        providers[o.provider] += 1
+        seen.add(o.identity)
+        controllers.add(controller)
+        selected.append((o, b))
+        return True
+    for o in foundation:
+        if len(selected) >= p.foundation_seats:
+            break
+        accept(o)
+    for band, limit in zip(base.BANDS, p.quotas):
+        for o in public:
+            if counts[band] >= limit or len(selected) >= p.seats:
+                break
+            if o.record.band(epoch) == band:
+                accept(o)
+    if p.band_policy == 'flexible':
+        for o in public:
+            if len(selected) >= p.seats:
+                break
+            accept(o)
+    return selected
+
+
+class Trial(base.Trial):
+    def __init__(self, p, number=0):
+        super().__init__(p, number)
+        # Diagnostic probes must not perturb the primary lottery RNG.
+        self.diagnostic_rng = random.Random(p.seed + number + 10000019)
+
+    def choose(self, epoch):
+        selected = select_candidates(self, epoch, self.rng)
+        for op, bond in selected:
+            assert bond.available(epoch, self.p.bond_yes)
+            bond.liability_until = epoch + self.p.evidence_epochs + 1
+            bond.lock_until = bond.liability_until
+        return selected
+
+    def tick(self, epoch):
+        p = self.p
+        self.process_claims(epoch)
+        if p.enforcement:
+            self.reveal_fraud(epoch)
+        selected = self.choose(epoch)
+        active = epoch >= p.attack_epoch
+        bad = sum(o.malicious for o, _ in selected) if active else 0
+        q = quorum(p.seats)
+        opportunity = bad >= p.seats-q+1
+        strike = active and should_attack(p, bad)
+        self.stats['epochs'] += 1
+        self.stats['attack_epochs'] += int(active)
+        self.stats['filled'] += len(selected)
+        self.stats['undersized_epochs'] += int(len(selected) < p.seats)
+        self.stats['reserved_seat_shortfall'] += max(0, p.foundation_seats -
+                                                      sum(o.foundation for o, _ in selected))
+        self.stats['attack_seat_assignments'] += bad
+        self.selected_max_attackers = max(self.selected_max_attackers, bad)
+        self.stats['blocking_opportunity_epochs'] += int(active and opportunity)
+        self.stats['triggered_attack_epochs'] += int(strike)
+        self.stats['economic_declines'] += int(active and opportunity and not strike
+                                                 and p.attacker_motivation == 'economic')
+        if active:
+            self.stats.update(certificate_probe(selected, p.seats, epoch))
+            self.stats['attacker_only_quorum_epochs'] += int(bad >= q)
+        # One primary duty per selected identity. A retry is a continuation of
+        # that duty, not a second reward, fine, or assignment.
+        participated = set()
+        for o, b in selected:
+            if not (strike and o.malicious) and self.rng.random() < p.honest_uptime:
+                participated.add(o.identity)
+        initial_stall = len(participated) < q
+        self.stats['initial_stalls'] += int(initial_stall)
+        self.stats['post_attack_initial_stalls'] += int(active and initial_stall)
+        # Retry the SAME block and SAME committee; a valid vote can be retained.
+        # Persistent withholding remains persistent throughout this duty.
+        if initial_stall:
+            for _ in range(p.retry_rounds):
+                self.stats['retry_rounds_used'] += 1
+                for o, b in selected:
+                    if o.identity not in participated and not (strike and o.malicious):
+                        if self.diagnostic_rng.random() < p.honest_uptime:
+                            participated.add(o.identity)
+                if len(participated) >= q:
+                    self.stats['same_committee_recoveries'] += 1
+                    break
+        stalled = len(participated) < q
+        self.stats['unresolved_stalls'] += int(stalled)
+        self.stats['post_attack_unresolved_stalls'] += int(active and stalled)
+        self.stats['attack_stalls'] += int(strike and stalled)
+        if strike and stalled:
+            self.stats['assumed_external_disruption_value'] += p.disruption_value_yes
+        # A distinct candidate committee is an availability probe, NOT a valid
+        # transition. A timeout alone cannot revoke prior votes or authorize it.
+        # No rewards, fines or locks are applied to these unassigned candidates.
+        if stalled and p.check_replacement:
+            prior = {o.identity for o, _ in selected}
+            replacement = select_candidates(self, epoch, self.diagnostic_rng, prior)
+            self.stats['replacement_probes'] += 1
+            self.stats['replacement_full_committees'] += int(len(replacement) == p.seats)
+            next_bad = sum(o.malicious for o, _ in replacement) if active else 0
+            next_strike = active and should_attack(p, next_bad)
+            next_votes = sum(not (next_strike and o.malicious) and
+                             self.diagnostic_rng.random() < p.honest_uptime
+                             for o, _ in replacement)
+            self.stats['replacement_candidate_quorums'] += int(next_votes >= q)
+            self.stats['replacement_authorized'] += 0
+        for o, bond in selected:
+            self.groups['foundation' if o.foundation else o.record.band(epoch)] += 1
+            if o.identity in participated:
+                o.record.observe('success', epoch)
+                self.credit_reward(o)
+                self.stats['completed_assignments'] += 1
+            else:
+                o.record.observe('miss', epoch)
+                self.extend_miss_cooldown(o, bond)
+                self.stats['deliberate_withholds'] += int(strike and o.malicious)
+                if p.penalty_scope == 'miss' or stalled:
+                    self.charge_missed_duty(o)
+        self.assert_economy()
+        return selected
+
+
+def simulate(p):
+    p.validate()
+    total = Counter()
+    worst = 0
+    attacked_trials = 0
+    for i in range(p.trials):
+        trial = Trial(p, i)
+        for epoch in range(p.epochs):
+            trial.tick(epoch)
+        total.update(trial.stats)
+        worst = max(worst, trial.selected_max_attackers)
+        attacked_trials += int(trial.stats['attack_stalls'] > 0)
+    n = total['attack_epochs']
+    def rate(key):
+        return total[key]/n if n else None
+    keys = ('epochs', 'attack_epochs', 'initial_stalls', 'unresolved_stalls',
+            'post_attack_initial_stalls', 'post_attack_unresolved_stalls',
+            'blocking_opportunity_epochs', 'triggered_attack_epochs',
+            'economic_declines', 'same_committee_recoveries', 'retry_rounds_used',
+            'replacement_probes', 'replacement_full_committees',
+            'replacement_candidate_quorums', 'replacement_authorized',
+            'conflicting_valid_certificates', 'attacker_only_quorum_epochs',
+            'invalid_transition_rejected_despite_quorum', 'invalid_transition_accepted',
+            'undersized_epochs', 'reserved_seat_shortfall', 'deliberate_withholds',
+            'completed_assignments', 'miss_cooldowns_extended',
+            'performance_fines_count', 'operators_disqualified')
+    return {
+        'configuration': asdict(p),
+        'metrics': {**{k: total[k] for k in keys},
+                    'worst_adversarial_seats': worst,
+                    'post_attack_initial_stall_rate': rate('post_attack_initial_stalls'),
+                    'post_attack_unresolved_stall_rate': rate('post_attack_unresolved_stalls'),
+                    'conflicting_certificate_probe_rate': rate('conflicting_valid_certificates'),
+                    'trials_with_attack_stalls': attacked_trials},
+        'economy_mean_yes_per_trial': {
+            'attacker_rewards': total['attacker_rewards_yes']/p.trials,
+            'attacker_fines': total['attacker_fines_yes']/p.trials,
+            'honest_fines': total['honest_fines_yes']/p.trials,
+            'attacker_net_protocol_earnings': (
+                total['attacker_rewards_yes']-total['attacker_fines_yes']-
+                total['attacker_base_yes_seized']-total['attacker_reserve_yes_seized']
+            )/p.trials,
+            'assumed_external_disruption_value_not_paid': total['assumed_external_disruption_value']/p.trials},
+        'limits': [
+            'Certificate probes use authenticated identity abstractions and two valid alternative transfers from one parent; no actual signatures, EVM, locking protocol or network execution.',
+            'A successful conflicting-certificate probe is a safety counterexample under its assumed voting split, not an observed attack in the withholding run.',
+            'Invalid state transitions must be independently rejected even with a quorum; the toy balance check is not an EVM validity proof.',
+            'Replacement candidate quorums measure availability only. Timeout does not authorize a new committee, and no replacement is finalized.',
+            'Retries retain votes on one block in the same committee. Independent availability draws do not model correlated partitions.',
+            'Provider labels and seeded histories are hypothetical, not proof of independence. Strict quotas can reduce liveness.',
+            'Economic attack decisions compare assumed external value with immediate foregone reward and fine; long-term costs and adversarial incentives remain unmodeled.',
+        ],
+    }
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    default = Policy()
+    for name in Policy.__dataclass_fields__:
+        value = getattr(default, name)
+        if name == 'quotas':
+            ap.add_argument('--quotas', help='comma-separated bracket quotas')
+        elif name == 'enforcement':
+            ap.add_argument('--enforcement', choices=('on', 'off'), default='on')
+        else:
+            ap.add_argument('--'+name.replace('_', '-'), type=type(value), default=value)
+    args = vars(ap.parse_args(argv))
+    args['enforcement'] = args['enforcement'] == 'on'
+    quotas = args.pop('quotas')
+    try:
+        if quotas:
+            args['quotas'] = tuple(int(x) for x in quotas.split(','))
+        else:
+            public = args['seats']-args['foundation_seats']
+            args['quotas'] = tuple(public//4 + int(i < public%4) for i in range(4))
+        print(json.dumps(simulate(Policy(**args)), indent=2))
+    except ValueError as exc:
+        ap.error(str(exc))
+
+
+if __name__ == '__main__':
+    main()
