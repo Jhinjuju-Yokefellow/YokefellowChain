@@ -48,8 +48,9 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`scripts/test_reputation_committee_sim.py`](scripts/test_reputation_committee_sim.py) — tests for confidence, rating changes, stake reuse, committee caps, and attacker behavior
 - [`docs/reputation-committee-simulation.md`](docs/reputation-committee-simulation.md) — experiment assumptions, CLI comparisons and limitations
 - [`scripts/evidence_slashing_sim.py`](scripts/evidence_slashing_sim.py) — research v3 revised: performance-dependent bond cooldowns govern eligibility; only adjudicated malicious proof permits YES seizure
-- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 25 regression tests including operator-wide confiscation, false-claim freezes, no double-seizure, cooldowns and evidence windows
+- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 33 regression tests covering slashing, collateral cooldown, selective coordinated withholding and synthetic veteran attacker histories
 - [`docs/evidence-slashing-simulation.md`](docs/evidence-slashing-simulation.md) — reproducible comparisons and limitations of simulated identity proof
+- [`docs/coordinated-withholding-simulation.md`](docs/coordinated-withholding-simulation.md) — conditional quorum disruption, long-con veterans, attacker Sybil density, collateral cooldown and no-provable-malice tests
 
 ## First local action
 
@@ -92,3 +93,14 @@ python3 scripts/evidence_slashing_sim.py --attacker-aliases 1 --attack-mode equi
 ```
 
 Successful duties unlock a commitment after its standard evidence window. Missed duties extend that commitment's cooldown, naturally reducing future participation **without seizing YES, suspension or an arbitrary lottery throttle**. Only adjudicated proof of malicious conduct such as equivocation or a proven fraudulent independence attestation can lead to seizure. By default, this confiscates **all YES collateral pledged by the offending operator**, not only the bond for the offending action. It does not seize unrelated users' funds or merely suspected aliases. Confiscated YES moves to an illustrative security fund and is never burned. All amounts and identity proofs are **research assumptions**, not production rules; no real keys or live chain state are modified. See [the revised cooldown/slashing guide](docs/evidence-slashing-simulation.md).
+
+## Research: coordinated long-con vote withholding (offline only)
+
+```bash
+python3 -m unittest discover -s scripts -p 'test_evidence_slashing_sim.py' -v
+python3 scripts/evidence_slashing_sim.py --attack-strategy always --attack-mode withhold
+python3 scripts/evidence_slashing_sim.py --attack-strategy quorum --attack-mode withhold
+python3 scripts/evidence_slashing_sim.py --attack-strategy quorum --attack-mode withhold --honest-per-band 15 --trials 200 --epochs 100
+```
+
+In `quorum` mode, attackers behave honestly until the elected coalition is large enough to threaten finality. Withholding creates observable misses and longer collateral cooldowns, **not provable malice or YES seizure**. Use `--attacker-history established` or `--attacker-history veteran` to simulate attackers who already earned long service histories. Neither their identities nor the history-farming cost are actually verified. See [coordinated withholding research](docs/coordinated-withholding-simulation.md).
