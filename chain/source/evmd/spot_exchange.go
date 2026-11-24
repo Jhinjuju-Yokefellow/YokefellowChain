@@ -99,7 +99,8 @@ func (p *exchangePrecompile) Run(evm *vm.EVM,c *vm.Contract,readonly bool)([]byt
   if len(c.Input)>4096{return nil,fmt.Errorf("exchange calldata too large")}
   e,cfg,err:=p.app.exchangeEngine(ctx);if err!=nil{return nil,err}
   owner:=c.Caller().Hex();addr:=sdk.AccAddress(c.Caller().Bytes())
-  if c.Caller()==(common.Address{})||p.app.BankKeeper.BlockedAddr(addr){return nil,fmt.Errorf("invalid exchange caller")}
+  // Public views do not spend assets or authorize actions. Unsigned eth_call may use the zero address.
+  if m.StateMutability!="view"&&m.StateMutability!="pure"&&(c.Caller()==(common.Address{})||p.app.BankKeeper.BlockedAddr(addr)){return nil,fmt.Errorf("invalid exchange caller")}
   store:=ctx.KVStore(p.app.keys[exchangeStoreKey])
   asset:=func(d string)bool{return store.Has(append(append([]byte(nil),exchangeAssetPrefix...),[]byte(d)...))}
   checkDenom:=func(d string)error{
