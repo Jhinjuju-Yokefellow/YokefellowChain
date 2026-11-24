@@ -730,6 +730,93 @@ class SlashingModelTests(unittest.TestCase):
         self.assertFalse(t.redeposit_bond(o, b, 100))
         t.assert_economy()
 
+    def test_rolling_principal_fines_escalate_despite_interleaved_successes(self):
+        p = self.policy(penalty_source='bond', penalty_scope='miss',
+                        penalty_schedule='rolling', miss_penalty_multiplier=5,
+                        performance_reserve_yes=100, bond_repair='wallet',
+                        cooldown_mode='rolling')
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        b, spare = o.bonds
+        fines = [5, 10, 15, 20, 25, 25]
+        for i, amount in enumerate(fines):
+            epoch = 100*i
+            self.assertTrue(b.available(epoch, p.bond_yes))
+            self.assertEqual(p.duty_penalty_yes(o.record, prospective=True), amount)
+            o.record.observe('miss', epoch)
+            b.lock_until = b.liability_until = epoch + p.evidence_epochs + 1
+            t.extend_miss_cooldown(o, b)
+            t.charge_missed_duty(o, b)
+            self.assertEqual(b.principal, 100-amount)
+            self.assertEqual(spare.principal, 100)
+            self.assertFalse(b.available(epoch+99, 100))
+            self.assertFalse(t.redeposit_bond(o, b, b.lock_until-1))
+            self.assertTrue(t.redeposit_bond(o, b, b.lock_until))
+            self.assertEqual(b.principal, 100)
+            o.record.observe('success', epoch+50)
+            t.credit_reward(o)
+            t.assert_economy()
+        self.assertEqual(t.fine_fund, sum(fines))
+        self.assertEqual(t.principal_topups, sum(fines))
+        self.assertEqual(t.stats['honest_rolling_penalty_extra_yes'], sum(fines)-30)
+        self.assertEqual(t.stats['honest_rolling_penalty_escalations'], 5)
+        self.assertEqual(t.stats['honest_rolling_penalty_at_cap'], 2)
+        self.assertFalse(o.banned)
+        self.assertEqual(t.treasury_yes, 0)
+
+    def test_rolling_penalty_history_is_operator_wide_and_expires_by_work(self):
+        p = self.policy(penalty_source='bond', penalty_scope='miss',
+                        penalty_schedule='rolling', miss_penalty_multiplier=5)
+        t = m.Trial(p)
+        o = t.by_name['h-3-0']
+        first, second = o.bonds
+        o.record.observe('miss', 0)
+        t.charge_missed_duty(o, first)
+        o.record.observe('success', 10)
+        o.record.observe('miss', 20)
+        t.charge_missed_duty(o, second)
+        self.assertEqual((first.principal, second.principal), (95, 90))
+        self.assertEqual(t.fine_fund, 15)
+        self.assertEqual(p.duty_penalty_yes(o.record, prospective=True), 15)
+        for i in range(20):
+            o.record.observe('success', 100+i)
+        self.assertEqual(p.duty_penalty_yes(o.record, prospective=True), 5)
+        self.assertEqual((first.principal, second.principal), (95, 90))
+        self.assertEqual(t.fine_fund, 15)
+        t.assert_economy()
+
+    def test_rolling_penalty_uses_same_rule_for_all_and_requires_miss(self):
+        p = self.policy(penalty_source='bond', penalty_scope='miss',
+                        penalty_schedule='rolling', miss_penalty_multiplier=5)
+        t = m.Trial(p)
+        for identity in ('h-3-0', 'a-3-0-0'):
+            o = t.by_name[identity]
+            before = (list(o.record.recent), o.record.assignments)
+            self.assertEqual(p.duty_penalty_yes(o.record, prospective=True), 5)
+            self.assertEqual((o.record.recent, o.record.assignments), before)
+            with self.assertRaises(ValueError):
+                t.charge_missed_duty(o, o.bonds[0])
+            for i, outcome in enumerate(('miss','success','miss','success','miss')):
+                o.record.observe(outcome, i)
+            t.charge_missed_duty(o, o.bonds[0])
+            self.assertEqual(o.bonds[0].principal, 85)
+        self.assertEqual(t.stats['honest_principal_fines_yes'], 15)
+        self.assertEqual(t.stats['attacker_principal_fines_yes'], 15)
+        t.assert_economy()
+
+    def test_rolling_penalty_validation(self):
+        common = dict(penalty_source='bond', penalty_scope='miss',
+                      penalty_schedule='rolling', miss_penalty_multiplier=5)
+        for changes in (dict(penalty_schedule='unknown'),
+                        dict(penalty_source='reserve'),
+                        dict(penalty_scope='stall'),
+                        dict(miss_penalty_max_steps=0),
+                        dict(miss_penalty_max_steps=21),
+                        dict(miss_penalty_max_steps=1.5),
+                        dict(bond_yes=25)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.policy(**{**common, **changes}).validate()
+
     def test_bond_penalty_policy_validation(self):
         for changes in (dict(penalty_source='unknown'), dict(bond_repair='wallet'),
                         dict(penalty_source='bond', miss_penalty_multiplier=100),
