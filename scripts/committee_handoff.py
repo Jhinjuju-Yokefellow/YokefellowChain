@@ -87,12 +87,33 @@ class HonestSigner:
         self.identity = identity
         self.final_votes = {}
         self.handoffs = {}
+        self.activations = {}
+
+    def activate(self, old, new, proposal, approvals, *, chain, height, parent,
+                 mode, finalized_checkpoint):
+        if not valid_handoff(old, new, proposal, approvals, chain=chain, height=height,
+                             parent=parent, mode=mode, finalized_checkpoint=finalized_checkpoint):
+            return False
+        key = (chain, height)
+        target = (new.digest(), parent)
+        # The research signer never accepts a conflicting same-height activation.
+        if key in self.activations and self.activations[key] != target:
+            return False
+        if key in self.handoffs and self.handoffs[key] != proposal.digest():
+            return False
+        if key in self.final_votes and self.final_votes[key][:2] != target:
+            return False
+        self.activations[key] = target
+        return True
 
     def final_vote(self, chain, committee, height, parent, block):
         key = (chain, height)
         value = (committee.digest(), parent, block)
-        if key in self.handoffs or (key in self.final_votes and
-                                    self.final_votes[key] != value):
+        if key in self.activations and self.activations[key] != value[:2]:
+            return False
+        if key in self.handoffs and key not in self.activations:
+            return False
+        if key in self.final_votes and self.final_votes[key] != value:
             return False
         if self.identity not in committee.members:
             return False
@@ -103,7 +124,7 @@ class HonestSigner:
         key = (proposal.chain, proposal.height)
         if (self.identity not in old.members or proposal.previous != old.digest()
                 or proposal.mode not in ('checkpoint', 'retire')
-                or key in self.final_votes
+                or key in self.final_votes or key in self.activations
                 or (key in self.handoffs and
                     self.handoffs[key] != proposal.digest())):
             return None
