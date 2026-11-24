@@ -36,7 +36,9 @@ class Policy:
     slash_scope: str = 'operator'  # 'assignment' is a research-only control case
     # Limited performance charges are separate from malicious confiscation.
     miss_penalty_multiplier: int = 3  # 3x duty reward; 0 = historical control
-    performance_reserve_yes: int = 12  # additional pledged YES per bond
+    performance_reserve_yes: int = 12  # additional YES per bond: reserve, or unpledged wallet in bond mode
+    penalty_source: str = 'reserve'  # reserve or bond
+    bond_repair: str = 'none'  # none or wallet (explicit simulated redeposit policy)
     penalty_scope: str = 'stall'  # stall = missed duty during stalled epoch; miss = every miss
     cooldown_mode: str = 'performance'  # consecutive, rolling, or static control
     miss_history_window: int = HISTORY_LIMIT  # last completed duty observations, including current miss
@@ -100,8 +102,17 @@ class Policy:
             raise ValueError('penalty_scope must be stall or miss')
         if self.miss_penalty_multiplier and (self.miss_penalty_multiplier <= 1 or not self.reward_yes):
             raise ValueError('enabled penalty must exceed a positive duty reward')
-        if self.performance_reserve_yes < self.miss_penalty_yes():
-            raise ValueError('performance reserve per bond must cover one penalty')
+        if self.penalty_source not in ('reserve', 'bond'):
+            raise ValueError('penalty_source must be reserve or bond')
+        if self.bond_repair not in ('none', 'wallet'):
+            raise ValueError('bond_repair must be none or wallet')
+        if self.penalty_source == 'reserve':
+            if self.bond_repair != 'none':
+                raise ValueError('bond repair requires bond penalties')
+            if self.performance_reserve_yes < self.miss_penalty_yes():
+                raise ValueError('performance reserve per bond must cover one penalty')
+        elif self.miss_penalty_yes() >= self.bond_yes:
+            raise ValueError('bounded bond penalty must be less than one full bond')
         if self.cooldown_mode not in ('performance', 'rolling', 'static'):
             raise ValueError('cooldown_mode must be performance, rolling or static')
         if not 1 <= self.miss_history_window <= HISTORY_LIMIT:
@@ -236,10 +247,13 @@ def population(p):
     def add(identity, controller, provider, foundation, malicious, n, bonds):
         pledged = [Bond(f'{identity}-bond-{i}', identity, p.bond_yes)
                    for i in range(bonds)]
-        reserve = bonds * p.performance_reserve_yes
+        extra = bonds * p.performance_reserve_yes
+        reserve = extra if p.penalty_source == 'reserve' else 0
         ops.append(Operator(identity, controller, provider, foundation, malicious,
                             seed_record(n), pledged, performance_reserve=reserve,
-                            reserve_target=reserve, minimum_reserve=p.miss_penalty_yes()))
+                            reserve_target=reserve,
+                            minimum_reserve=p.miss_penalty_yes() if p.penalty_source == 'reserve' else 0,
+                            reward_wallet=extra-reserve))
     for i in range(p.foundation_nodes):
         add(f'YF-{i}', 'Yokefellow', f'yf-host-{i}', True, False, 180,
             p.foundation_bonds)
@@ -278,6 +292,10 @@ class Trial:
         self.adversarial_slash_yes = 0
         self.initial_reserve = sum(o.performance_reserve for o in self.operators)
         self.initial_attacker_reserve = sum(o.performance_reserve for o in self.operators if o.malicious)
+        self.initial_wallet = sum(o.reward_wallet for o in self.operators)
+        self.initial_attacker_wallet = sum(o.reward_wallet for o in self.operators if o.malicious)
+        self.principal_fines = 0
+        self.principal_topups = 0
         self.fine_fund = 0  # bounded missed-duty charges
         self.seized_reserves = 0  # pledged reserves seized for malicious conduct
         self.initial_reward_pool = p.seats * p.epochs * p.reward_yes
@@ -366,16 +384,21 @@ class Trial:
                 if c.kind == 'false_attestation':
                     self.known_controllers.add(op.controller)
                 c.status = 'upheld'
-        assert self.original_total == sum(b.principal for b in self.bonds.values()) + self.treasury_yes
+        assert (self.original_total + self.principal_topups ==
+                sum(b.principal for b in self.bonds.values()) + self.treasury_yes + self.principal_fines)
         assert all(b.pending >= 0 for b in self.bonds.values())
         self.assert_economy()
 
     def assert_economy(self):
         # Prefunded rewards and all pledged funds are conserved, including fines.
-        assert self.original_total == sum(b.principal for b in self.bonds.values()) + self.treasury_yes
-        assert (self.initial_reserve + self.initial_reward_pool ==
-                self.reward_pool + self.fine_fund + self.seized_reserves +
+        assert (self.original_total + self.principal_topups ==
+                sum(b.principal for b in self.bonds.values()) + self.treasury_yes + self.principal_fines)
+        assert (self.initial_reserve + self.initial_wallet + self.initial_reward_pool ==
+                self.reward_pool + self.fine_fund - self.principal_fines +
+                self.seized_reserves + self.principal_topups +
                 sum(o.performance_reserve + o.reward_wallet for o in self.operators))
+        assert 0 <= self.principal_fines <= self.fine_fund
+        assert all(0 <= b.principal <= self.p.bond_yes for b in self.bonds.values())
         assert self.reward_pool >= 0
         assert all(o.performance_reserve >= 0 and o.reward_wallet >= 0 for o in self.operators)
 
@@ -389,9 +412,21 @@ class Trial:
         self.stats['reserve_yes_earned_back'] += replenish
         self.stats['attacker_rewards_yes' if op.malicious else 'honest_rewards_yes'] += amount
 
-    def charge_missed_duty(self, op):
+    def charge_missed_duty(self, op, bond=None):
         amount = self.p.miss_penalty_yes()
         if not amount:
+            return
+        if self.p.penalty_source == 'bond':
+            if bond is None or not any(bond is b for b in op.bonds) or bond.principal < self.p.bond_yes:
+                raise ValueError('bond penalty requires the funded assigned bond')
+            bond.principal -= amount
+            self.principal_fines += amount
+            self.fine_fund += amount
+            group = 'attacker' if op.malicious else 'honest'
+            self.stats[group + '_fines_yes'] += amount
+            self.stats[group + '_principal_fines_yes'] += amount
+            self.stats[group + '_bonds_underfunded'] += 1
+            self.stats['performance_fines_count'] += 1
             return
         # Selection requires a funded reserve. One identity has only one duty per epoch.
         assert op.performance_reserve >= amount
@@ -404,6 +439,41 @@ class Trial:
         op.reward_wallet -= topup
         op.performance_reserve += topup
         self.stats['reserve_yes_repledged_from_earnings'] += topup
+
+    def redeposit_bond(self, op, bond, epoch):
+        """Explicit wallet-funded repair, after the original lock and evidence obligations.
+        No new capital is created, no confiscated YES is returned, and no other
+        bond is drained. All-or-nothing repair preserves the required X threshold.
+        """
+        if self.p.penalty_source != 'bond' or op.banned:
+            return False
+        if not any(bond is b for b in op.bonds):
+            raise ValueError('cannot repair another operator\'s bond')
+        deficit = self.p.bond_yes - bond.principal
+        if (not deficit or not bond.principal or bond.pending or
+                epoch < max(bond.lock_until, bond.liability_until) or op.reward_wallet < deficit):
+            return False
+        op.reward_wallet -= deficit
+        bond.principal += deficit
+        self.principal_topups += deficit
+        group = 'attacker' if op.malicious else 'honest'
+        self.stats[group + '_principal_redeposited_yes'] += deficit
+        self.stats[group + '_bonds_restored'] += 1
+        return True
+
+    def prepare_bonds(self, epoch):
+        if self.p.penalty_source != 'bond':
+            return
+        for op in self.operators:
+            if op.banned:
+                continue
+            if self.p.bond_repair == 'wallet':
+                for bond in op.bonds:
+                    self.redeposit_bond(op, bond, epoch)
+            group = 'attacker' if op.malicious else 'honest'
+            self.stats[group + '_bond_mode_operator_epochs'] += 1
+            if not any(b.principal >= self.p.bond_yes for b in op.bonds):
+                self.stats[group + '_principal_excluded_epochs'] += 1
 
     def reveal_fraud(self, epoch):
         """Assumed proven false independent-operator attestations, NOT inference from ELO."""
@@ -529,6 +599,7 @@ class Trial:
         self.process_claims(epoch)
         if p.enforcement:
             self.reveal_fraud(epoch)
+        self.prepare_bonds(epoch)
         selected = self.choose(epoch)
         self.stats['epochs'] += 1
         self.stats['filled'] += len(selected)
@@ -591,11 +662,11 @@ class Trial:
                 op.record.observe('miss', epoch)
                 self.extend_miss_cooldown(op, bond)
                 # The limited charge depends on missed work, not presumed intent.
-                missed.append(op)
+                missed.append((op, bond))
         stalled = votes < finality_votes
         if self.p.penalty_scope == 'miss' or stalled:
-            for op in missed:
-                self.charge_missed_duty(op)
+            for op, bond in missed:
+                self.charge_missed_duty(op, bond)
         if stalled:
             self.stats['stalls'] += 1
             if epoch >= p.attack_epoch:
@@ -632,6 +703,8 @@ class Trial:
                 'miss_penalty_yes': self.p.miss_penalty_yes(),
                 'performance_reserve_yes_per_bond': self.p.performance_reserve_yes,
                 'penalty_scope': self.p.penalty_scope,
+                'penalty_source': self.p.penalty_source,
+                'bond_repair': self.p.bond_repair,
                 'miss_cooldown_base': self.p.miss_cooldown_base,
                 'miss_cooldown_cap': self.p.miss_cooldown_cap,
                 'enforcement': self.p.enforcement,
@@ -684,10 +757,14 @@ class Trial:
                 'initial_performance_reserve': self.initial_reserve,
                 'initial_attacker_performance_reserve': self.initial_attacker_reserve,
                 'initial_reward_pool': self.initial_reward_pool,
+                'initial_unpledged_wallets': self.initial_wallet,
+                'initial_attacker_unpledged_wallets': self.initial_attacker_wallet,
+                'principal_fines': self.principal_fines,
+                'principal_redeposits': self.principal_topups,
                 'remaining_pledged': sum(b.principal for b in self.bonds.values()),
                 'seized_to_security_fund': self.treasury_yes,
                 'seized_from_adversaries': self.adversarial_slash_yes,
-                'remaining_adversarial_pledged': self.adversarial_initial-self.adversarial_slash_yes,
+                'remaining_adversarial_pledged': sum(b.principal for o in self.operators if o.malicious for b in o.bonds),
             },
         }
 
@@ -764,6 +841,18 @@ def simulate(p):
             'claims_rejected': combined['rejected_claims'],
             'completed_assignments': combined['completed_assignments'],
             'performance_fines_count': combined['performance_fines_count'],
+            'attacker_principal_fines_yes': combined['attacker_principal_fines_yes'],
+            'honest_principal_fines_yes': combined['honest_principal_fines_yes'],
+            'attacker_bonds_underfunded': combined['attacker_bonds_underfunded'],
+            'honest_bonds_underfunded': combined['honest_bonds_underfunded'],
+            'attacker_principal_redeposited_yes': combined['attacker_principal_redeposited_yes'],
+            'honest_principal_redeposited_yes': combined['honest_principal_redeposited_yes'],
+            'attacker_bonds_restored': combined['attacker_bonds_restored'],
+            'honest_bonds_restored': combined['honest_bonds_restored'],
+            'attacker_bond_mode_operator_epochs': combined['attacker_bond_mode_operator_epochs'],
+            'honest_bond_mode_operator_epochs': combined['honest_bond_mode_operator_epochs'],
+            'attacker_principal_excluded_epochs': combined['attacker_principal_excluded_epochs'],
+            'honest_principal_excluded_epochs': combined['honest_principal_excluded_epochs'],
             'reserve_yes_earned_back': combined['reserve_yes_earned_back'],
             'reserve_yes_repledged_from_earnings': combined['reserve_yes_repledged_from_earnings'],
             'simulated_yes_rewards': combined['completed_assignments']*p.reward_yes,
@@ -775,6 +864,8 @@ def simulate(p):
             'additional_performance_reserve_at_start_per_trial': initial['initial_performance_reserve'],
             'attacker_performance_reserve_at_start_per_trial': initial['initial_attacker_performance_reserve'],
             'prefunded_reward_pool_per_trial': initial['initial_reward_pool'],
+            'initial_unpledged_wallets_per_trial': initial['initial_unpledged_wallets'],
+            'initial_attacker_unpledged_wallets_per_trial': initial['initial_attacker_unpledged_wallets'],
             'mean_attacker_fines_per_trial': combined['attacker_fines_yes']/p.trials,
             'mean_honest_fines_per_trial': combined['honest_fines_yes']/p.trials,
             'mean_attacker_rewards_per_trial': combined['attacker_rewards_yes']/p.trials,
@@ -791,12 +882,12 @@ def simulate(p):
             'External cryptographic and identity-fraud proof validity are assumed, not verified by software.',
             'Missed work extends cooldown and can incur a limited performance charge; no malicious finding is implied.',
             'Rolling cooldown counts missed assigned duties, not idle epochs. It changes only new locks; it cannot prove malicious intent.',
-            'Only adjudicated proof of malicious equivocation or fraudulent attestation seizes pledged YES.',
+            'Only adjudicated malicious proof allows full confiscation. Bond mode also deducts bounded performance fines from the assigned principal.',
             'Operator-wide seizure is the default; assignment-only slashing is a research control.',
             'No collateral withdrawal/exit transactions exist in this model; real custody must enforce withdrawal liability.',
             'Selective withholding cannot trigger full malicious confiscation; limited fines can apply to misses.',
             'Fines go to a security fund and rewards come from a prefunded pool; no YES is burned or minted.',
-            'A depleted performance reserve needs a top-up or other paid work before consensus eligibility returns; external funding and other jobs are not simulated.',
+            'Bond repair uses only previously prefunded unpledged YES and earned rewards; external capital inflows and other jobs are not simulated. Reserve mode retains the original automatic reserve replenishment.',
             'Stalled-epoch fines assume eventual settlement after consensus resumes; attribution of misses and partitions is not implemented.',
             'Conflicting-quorum capacity is a mathematical exposure metric, not simulated forged blocks or invalid transactions.',
             'Attacker histories are synthetic and assume expensive reputation farming already succeeded.',
