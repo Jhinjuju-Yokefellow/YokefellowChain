@@ -23,6 +23,7 @@ class Policy:
     honest_per_band: int = 35
     adversaries_per_band: int = 3
     attacker_aliases: int = 4
+    attacker_history: str = 'band'  # band, established, veteran synthetic histories
     attacker_bonds_per_controller: int = 4
     honest_bonds: int = 2
     foundation_nodes: int = 4
@@ -81,6 +82,8 @@ class Policy:
             raise ValueError('slash_scope must be operator or assignment')
         if self.attack_mode not in ('withhold', 'equivocate'):
             raise ValueError('attack_mode must be withhold or equivocate')
+        if self.attacker_history not in ('band', 'established', 'veteran'):
+            raise ValueError('attacker_history must be band, established or veteran')
         if self.attack_strategy not in ('always', 'quorum'):
             raise ValueError('attack_strategy must be always or quorum')
         if self.attack_strategy == 'quorum' and self.attack_mode != 'withhold':
@@ -226,8 +229,10 @@ def population(p):
             for alias in range(p.attacker_aliases):
                 amount = (p.attacker_bonds_per_controller//p.attacker_aliases
                           + (alias < p.attacker_bonds_per_controller%p.attacker_aliases))
+                attacker_seed = (history if p.attacker_history == 'band' else
+                                 65 if p.attacker_history == 'established' else 180)
                 add(f'{ctrl}-{alias}', ctrl,
-                    f'host-{(j*5+alias+group)%16}', False, True, history, amount)
+                    f'host-{(j*5+alias+group)%16}', False, True, attacker_seed, amount)
     return ops
 
 
@@ -497,6 +502,7 @@ class Trial:
                 'seats': self.p.seats, 'foundation_seats': self.p.foundation_seats,
                 'brackets': dict(zip(BANDS, self.p.quotas)),
                 'attacker_aliases': self.p.attacker_aliases,
+                'attacker_history': self.p.attacker_history,
                 'attack_mode': self.p.attack_mode, 'attack_epoch': self.p.attack_epoch,
                 'attack_strategy': self.p.attack_strategy,
                 'attack_threshold': self.p.attack_threshold,
@@ -625,6 +631,7 @@ def simulate(p):
             'Operator-wide seizure is the default; assignment-only slashing is a research control.',
             'No collateral withdrawal/exit transactions exist in this model; real custody must enforce withdrawal liability.',
             'Selective withholding is non-slashable in this model even if simulated intent is hostile.',
+            'Attacker histories are synthetic and assume expensive reputation farming already succeeded.',
             'The quorum strategy assumes perfect coordination after seeing current committee membership.',
             'Withholding threshold counts seats, not real CometBFT voting power or network conditions.',
             'A real protocol must separate absence from malicious intent and allow objective appeals.',
