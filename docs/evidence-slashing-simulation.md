@@ -8,7 +8,7 @@
 - **Available X-YES assignment collateral** is the practical eligibility gate. Each eligible identity can receive at most one seat in a committee even with multiple bonds.
 - **Successful assignment:** its committed bond is held through the standard `U`-epoch evidence-liability window, then may fund another assignment. Another independent unlocked commitment may support work sooner.
 - **Missed assignment:** its committed bond is locked **longer** than the standard evidence window, slowing its availability for future assignments. Consecutive misses increase the added cooldown, capped by a configurable limit. A subsequent success resets the streak for *future* assignments; it does not immediately unlock previously delayed collateral.
-- **Missed duties, poor connections, and equipment failures never directly slash YES or separately ban an operator.** They still harm the chain, so the resulting cooldown reduces the operator's opportunities to receive new work and earn rewards. Observations also affect reputation.
+- **Missed duties can incur limited performance charges, but do not trigger full malicious confiscation or separately ban an operator.** They still harm the chain, so the resulting cooldown reduces the operator's opportunities to receive new work and earn rewards. Observations also affect reputation.
 - **Only adjudicated, proven malicious protocol violations** can seize collateral and disqualify the responsible identity. The two experimental categories are provable equivocation (double-signing) and *proven fraudulent independent-identity attestation*. Unverified suspicions, shared hosting, or missed votes are not sufficient.
 - **100% of the offending operator's pledged YES collateral is confiscated by default**, including other locked commitments and unlocked-but-still-pledged commitments—not only the action's bond. Funds in the user's unrelated wallet, unpledged YES, and collateral of other operators are outside the confiscation scope.
 - **A timely claim freezes every pledged bond belonging to the accused operator until the finding is resolved.** Rejected or superseded claims release their evidence holds; independently established linked-identity fraud can implicate other registered operators only with adequate evidence.
@@ -59,7 +59,7 @@ python3 scripts/evidence_slashing_sim.py --attack-mode withhold --cooldown-mode 
 python3 scripts/evidence_slashing_sim.py --attack-mode withhold --cooldown-mode performance
 ```
 
-Both runs use default `--identity-proof-fraction 0`. Neither can seize collateral solely for withholding votes. The `--cooldown-mode static` flag is a research control case, not the preferred Yokefellow design.
+Both runs use default `--identity-proof-fraction 0`. Neither can fully confiscate an operator's collateral solely for withholding votes. Set `--miss-penalty-multiplier 0` on both to reproduce cooldown-only economics. The `--cooldown-mode static` flag is a research control case, not the preferred Yokefellow design.
 
 Compare different cooldown strengths:
 
@@ -102,8 +102,21 @@ The JSON reports `miss_cooldowns_extended`, `additional_lock_epochs`, `post_atta
 1. Ratings use an illustrative Wilson confidence, recency and experience formula with **seeded operator histories**, not verified lifetimes or a certified ELO system. The ELO bracket approach still needs adversarial evaluation.
 2. The committee is sampled using seeded Python PRNG, not unpredictable, bias-resistant on-chain randomness. Foundation seats, committee sizes and quotas are research parameters.
 3. The visible operator-controller labels and hosting-provider groups are simulated metadata. Real-world Sybil resistance, fabricated reputation histories, and hidden coordination remain open problems.
-4. Withholding may be malicious in intent but is **not cryptographic proof of malicious protocol conduct**. No slash occurs without qualifying evidence. This deliberately favors avoiding wrongful confiscation over recovering economic damage from an undetectable attacker.
+4. Withholding may be malicious in intent but is **not cryptographic proof of malicious protocol conduct**. Full malicious confiscation requires qualifying evidence. Limited missed-duty charges are separately assessed on observable failure, not motive.
 5. Longer cooldowns could reduce available validator numbers and liveness, particularly for honest home computers. Analyze shortage and correlated outages in addition to attack rates.
 6. **Collateral custody and withdrawal are not implemented.** This simulator assumes pledged YES stays registered even when a commitment is available to be reassigned. A real chain needs enforceable exit notice/unbonding, evidence-tail liability, valid challenge holds, and protection against stake being withdrawn/redelegated before a verdict. Confiscation cannot seize already-unpledged wallet funds merely by assertion.
 7. Actual YES bond amounts, full-seizure scope, evidence windows, fraud rules, exclusions for unrelated delegators and users, appeal rights and collateral custody require a consensus specification and independent security review. Full operator confiscation is a Yokefellow research proposal, not a default Cosmos SDK behavior.
 8. All work here is offline. No live deposits, YES issuance, YES burning, transfers, validator set changes or node configuration changes are performed.
+
+## Three-reward performance charge
+
+The default `--miss-penalty-multiplier 3` charges 3 YES per missed duty at a 1 YES reward rate. There is no reward for that missed duty. By default `--penalty-scope stall` charges only operators who miss a duty in a stalled epoch; successful voters are not charged. `--penalty-scope miss` tests charging every miss. Each assignment bond has an experimental additional 12 YES performance reserve (`--performance-reserve-yes 12`), pooled within its operator. The base bond is not reduced by these limited charges. Rewards restore the reserve before becoming unpledged earnings; accumulated earnings are automatically repledged to cover reserve losses. Once the reserve cannot cover a charge, additional funding or earnings from other work are needed; external funding and other work are not modeled. Full malicious confiscation includes the pledged reserve. Rewards are prefunded, charges and seizures transfer to security-fund ledgers, and conservation is asserted.
+
+Compare otherwise identical scenarios:
+
+```bash
+python3 scripts/evidence_slashing_sim.py --attack-mode withhold --attack-strategy quorum --miss-penalty-multiplier 0
+python3 scripts/evidence_slashing_sim.py --attack-mode withhold --attack-strategy quorum --miss-penalty-multiplier 3
+```
+
+The new output separates attacker and honest fines, rewards, and attacker net earnings. `conflicting_quorum_capacity_epochs` counts committees with sufficient adversarial overlap for two conflicting strict quorum certificates (a necessary capacity condition, not an executed safety attack). `attacker_only_quorum_capacity_epochs` counts committees where adversaries alone have enough seats for a quorum. Neither metric establishes acceptance of invalid transactions. Charge attribution and eventual settlement after a stalled epoch are abstract assumptions of the simulator.
