@@ -15,6 +15,7 @@ import (
 
 const yesIssuanceGenesisKey = "yokefellow_yes"
 const yesIssuanceMemo = "yokefellow:mint-annual-v1"
+const yesRecoveryMemo = "yokefellow:recover-supply-v1"
 const yesDenom = "ayes"
 
 // Separate, versioned key in the existing persistent mint store; no new store
@@ -29,6 +30,7 @@ type yesIssuanceState struct {
  ReserveStarts []time.Time `json:"reserve_starts,omitempty"`
  ReserveReleased string `json:"reserve_released,omitempty"`
  FeeRemainder int64 `json:"fee_remainder,omitempty"`
+ Supply yespolicy.SupplyLedger `json:"supply"`
 }
 
 func (app *EVMD) readYESIssuance(ctx sdk.Context) (*yesIssuanceState,error) {
@@ -71,6 +73,7 @@ func (app *EVMD) initYESIssuance(ctx sdk.Context,genesisTime time.Time, raw json
   state.Start=genesisTime.UTC()
   state.GenesisCredit=supply.String()
   state.ReserveReleased="0"
+  state.Supply=yespolicy.NewSupplyLedger(supply)
  }
  credit,ok:=new(big.Int).SetString(state.GenesisCredit,10)
  if !ok || state.Start.After(genesisTime) {return fmt.Errorf("invalid YES genesis credit or start")}
@@ -78,6 +81,7 @@ func (app *EVMD) initYESIssuance(ctx sdk.Context,genesisTime time.Time, raw json
  if err!=nil{return err}
  if supply.Cmp(gross)>0 || state.IssuedThrough>yespolicy.DueThrough(state.Start,genesisTime) {return fmt.Errorf("genesis supply exceeds issuance ledger")}
  if err:=app.validateYESRewards(ctx,&state,genesisTime);err!=nil{return err}
+ if err:=state.Supply.Validate(gross,supply);err!=nil{return err}
  return app.saveYESIssuance(ctx,&state)
 }
 
@@ -88,7 +92,9 @@ func (app *EVMD) initYESIssuance(ctx sdk.Context,genesisTime time.Time, raw json
 // writes and issuance cursor atomic on a successful finalized transaction.
 func (app *EVMD) yesIssuancePostHandler(ctx sdk.Context,tx sdk.Tx,_ bool,success bool)(sdk.Context,error) {
  memoTx,ok:=tx.(sdk.TxWithMemo)
- if !ok || memoTx.GetMemo()!=yesIssuanceMemo || !success {return ctx,nil}
+ if !ok || !success {return ctx,nil}
+ memo:=memoTx.GetMemo()
+ if memo!=yesIssuanceMemo && memo!=yesRecoveryMemo {return ctx,nil}
  state,err:=app.readYESIssuance(ctx)
  if err!=nil{return ctx,err}
  if state==nil{return ctx,fmt.Errorf("native YES issuance is not enabled in genesis")}
@@ -106,6 +112,8 @@ func (app *EVMD) yesIssuancePostHandler(ctx sdk.Context,tx sdk.Tx,_ bool,success
  if err!=nil{return ctx,err}
  current:=app.BankKeeper.GetSupply(ctx,yesDenom).Amount.BigInt()
  if current.Cmp(gross)>0{return ctx,fmt.Errorf("YES supply exceeds issuance ledger")}
+ if err:=state.Supply.Validate(gross,nil);err!=nil{return ctx,err}
+ if memo==yesRecoveryMemo {return ctx,app.recoverYESSupply(ctx,state,current,gross)}
  plan,err:=yespolicy.Plan(state.Start,ctx.BlockTime(),state.IssuedThrough,credit)
  if err!=nil{return ctx,err}
  newGross,err:=yespolicy.GrossIssued(plan.Through,credit)
@@ -119,6 +127,7 @@ func (app *EVMD) yesIssuancePostHandler(ctx sdk.Context,tx sdk.Tx,_ bool,success
  }
  for y:=state.IssuedThrough+1;y<=plan.Through;y++ {state.ReserveStarts=append(state.ReserveStarts,ctx.BlockTime().UTC())}
  state.IssuedThrough=plan.Through
+ if err:=state.Supply.RecordIssuance(plan.Mint,newGross);err!=nil{return ctx,err}
  if err:=app.saveYESIssuance(ctx,state);err!=nil{return ctx,err}
  ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_annual_issuance",
   sdk.NewAttribute("through_year",fmt.Sprint(plan.Through)),

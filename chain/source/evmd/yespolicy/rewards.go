@@ -12,7 +12,8 @@ func FeeSplit(fees *big.Int, carry int64) (treasury, validators *big.Int, nextCa
  if fees == nil || fees.Sign() < 0 || carry < 0 || carry >= 5 {return nil,nil,0,fmt.Errorf("invalid fee split")}
  n:=new(big.Int).Add(fees,big.NewInt(carry))
  remainder:=new(big.Int)
- treasury=new(big.Int).QuoRem(n,big.NewInt(5),remainder)
+ treasury=new(big.Int)
+ treasury.QuoRem(n,big.NewInt(5),remainder)
  validators=new(big.Int).Sub(fees,treasury)
  return treasury,validators,remainder.Int64(),nil
 }

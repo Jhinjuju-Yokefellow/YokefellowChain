@@ -839,15 +839,30 @@ func (app *EVMD) Name() string { return app.BaseApp.Name() }
 
 // BeginBlocker application updates every begin block
 func (app *EVMD) BeginBlocker(ctx sdk.Context) (sdk.BeginBlock, error) {
-	if err := app.prepareYESRewards(ctx); err != nil {
+	policyCtx := ctx.WithEventManager(sdk.NewEventManager())
+	if err := app.prepareYESRewards(policyCtx); err != nil {
 		return sdk.BeginBlock{}, err
 	}
-	return app.ModuleManager.BeginBlock(ctx)
+	result, err := app.ModuleManager.BeginBlock(ctx)
+	if err != nil {
+		return result, err
+	}
+	result.Events = append(policyCtx.EventManager().ABCIEvents(), result.Events...)
+	return result, nil
 }
 
 // EndBlocker application updates every end block
 func (app *EVMD) EndBlocker(ctx sdk.Context) (sdk.EndBlock, error) {
-	return app.ModuleManager.EndBlock(ctx)
+	result, err := app.ModuleManager.EndBlock(ctx)
+	if err != nil {
+		return result, err
+	}
+	policyCtx := ctx.WithEventManager(sdk.NewEventManager())
+	if err := app.reconcileYESSupply(policyCtx); err != nil {
+		return sdk.EndBlock{}, err
+	}
+	result.Events = append(result.Events, policyCtx.EventManager().ABCIEvents()...)
+	return result, nil
 }
 
 func (app *EVMD) FinalizeBlock(req *abci.RequestFinalizeBlock) (res *abci.ResponseFinalizeBlock, err error) {
