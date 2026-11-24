@@ -31,8 +31,7 @@ class Policy:
     evidence_epochs: int = 4
     detection_delay: int = 1
     challenge_epochs: int = 2
-    slash_bps_equivocation: int = 10000
-    slash_bps_false_attestation: int = 10000
+    slash_scope: str = 'operator'  # 'assignment' is a research-only control case
     # Reliability affects *bond release timing*, never confiscation.
     cooldown_mode: str = 'performance'  # performance or static (control case)
     miss_cooldown_base: int = 2
@@ -56,7 +55,6 @@ class Policy:
                      'adversaries_per_band', 'attacker_aliases', 'attacker_bonds_per_controller',
                      'honest_bonds', 'foundation_nodes', 'foundation_bonds', 'bond_yes',
                      'evidence_epochs', 'detection_delay', 'challenge_epochs',
-                     'slash_bps_equivocation', 'slash_bps_false_attestation',
                      'miss_cooldown_base', 'miss_cooldown_cap',
                      'attack_epoch', 'identity_proof_epoch',
                      'max_provider_seats', 'max_provisional_seats',
@@ -77,9 +75,8 @@ class Policy:
             raise ValueError('reserved and bracket quotas must sum to committee seats')
         if self.adversaries_per_band and self.attacker_aliases > self.attacker_bonds_per_controller:
             raise ValueError('each adversarial alias needs one real X collateral commitment')
-        for name in ('slash_bps_equivocation', 'slash_bps_false_attestation'):
-            if getattr(self, name) > 10000:
-                raise ValueError('slash basis points cannot exceed 10000')
+        if self.slash_scope not in ('operator', 'assignment'):
+            raise ValueError('slash_scope must be operator or assignment')
         if self.attack_mode not in ('withhold', 'equivocate'):
             raise ValueError('attack_mode must be withhold or equivocate')
         if self.cooldown_mode not in ('performance', 'static'):
@@ -198,6 +195,7 @@ class Claim:
     resolves: int
     valid: bool = True  # simulated external cryptographic/attestation proof
     status: str = 'awaiting_detection'
+    frozen_bonds: tuple = ()  # exactly the bond names frozen when claim was filed
 
 
 def population(p):
@@ -257,37 +255,62 @@ class Trial:
         return c
 
     def process_claims(self, epoch):
+        """Confiscate all pledged collateral of the proven offending operator.
+
+        Filing an eligible claim freezes every pledged bond of that operator.
+        Rejected claims unfreeze all bonds; duplicate upheld claims cannot slash
+        again. 'Assignment' scope exists only for comparative research.
+        """
         for c in self.claims:
             b = self.bonds[c.bond]
             op = self.by_name[c.operator]
             if c.status == 'awaiting_detection' and epoch >= c.detected:
-                # Misconduct evidence submitted after an assignment's liability
-                # deadline cannot seize already-released collateral in this model.
-                # Registration fraud can be challenged while its bond exists.
+                # Delayed signed misconduct evidence must be filed before U ends.
+                # An assumed proven false registration can be claimed while its
+                # operator remains pledged. Neither case uses performance cooldown
+                # as an excuse to retroactively extend the evidence deadline.
+                if op.banned:
+                    c.status = 'superseded'
+                    self.stats['superseded_claims'] += 1
+                    continue
                 if (c.kind != 'false_attestation' and epoch >= b.liability_until) or b.principal == 0:
                     c.status = 'expired'
                     self.stats['expired_claims'] += 1
                     continue
-                b.pending += 1
+                targets = op.bonds if self.p.slash_scope == 'operator' else [b]
+                c.frozen_bonds = tuple(target.name for target in targets
+                                       if target.principal > 0)
+                for name in c.frozen_bonds:
+                    self.bonds[name].pending += 1
                 c.status = 'challenged'
                 self.stats['claims_submitted'] += 1
             if c.status == 'challenged' and epoch >= c.resolves:
-                b.pending -= 1
+                for name in c.frozen_bonds:
+                    self.bonds[name].pending -= 1
+                if op.banned:
+                    c.status = 'superseded'
+                    self.stats['superseded_claims'] += 1
+                    continue
                 if not c.valid:
                     c.status = 'rejected'
                     self.stats['rejected_claims'] += 1
                     continue
-                # Only adjudicated malicious protocol violations can transfer YES.
-                basis = {'equivocation': self.p.slash_bps_equivocation,
-                         'false_attestation': self.p.slash_bps_false_attestation}[c.kind]
-                seized = (b.principal*basis + 9999)//10000  # ceil, capped
-                seized = min(seized, b.principal)
-                b.principal -= seized
+                # No partial-slash setting: full 100% seizure of the relevant
+                # pledge(s) after *proven malicious* misconduct. Other operators
+                # and merely suspected aliases are NOT presumed complicit.
+                seized = 0
+                for name in c.frozen_bonds:
+                    target = self.bonds[name]
+                    if target.principal:
+                        seized += target.principal
+                        target.principal = 0
+                        self.stats['bonds_fully_seized'] += 1
                 self.treasury_yes += seized
                 if op.malicious:
                     self.adversarial_slash_yes += seized
                 self.stats['yes_seized'] += seized
-                self.stats['upheld_'+c.kind] += 1
+                self.stats['upheld_' + c.kind] += 1
+                self.stats['operators_disqualified'] += 1
                 op.banned = True
                 op.record.proven_faults += 1
                 if c.kind == 'false_attestation':
@@ -311,8 +334,9 @@ class Trial:
             # One registered operator per controller remains legitimate. Other
             # identities falsely asserted independence in this experiment.
             for alias in members[1:]:
-                for bond in alias.bonds:
-                    self.claim('false_attestation', alias, bond, epoch)
+                # One proven fraudulent registration applies to all collateral
+                # pledged by that offender; don't manufacture duplicate claims.
+                self.claim('false_attestation', alias, alias.bonds[0], epoch)
 
     def choose(self, epoch):
         p = self.p
@@ -448,6 +472,7 @@ class Trial:
                 'evidence_epochs': self.p.evidence_epochs,
                 'detection_delay': self.p.detection_delay,
                 'challenge_epochs': self.p.challenge_epochs,
+                'slash_scope': self.p.slash_scope,
                 'cooldown_mode': self.p.cooldown_mode,
                 'miss_cooldown_base': self.p.miss_cooldown_base,
                 'miss_cooldown_cap': self.p.miss_cooldown_cap,
@@ -464,6 +489,9 @@ class Trial:
                 'worst_adversarial_seats': self.selected_max_attackers,
                 'attack_seat_assignments': self.stats['attacker_seats_after_activation'],
                 'claims_submitted': self.stats['claims_submitted'],
+                'claims_superseded': self.stats['superseded_claims'],
+                'bonds_fully_seized': self.stats['bonds_fully_seized'],
+                'operators_disqualified': self.stats['operators_disqualified'],
                 'expired_claims': self.stats['expired_claims'],
                 'rejected_claims': self.stats['rejected_claims'],
                 'upheld_equivocations': self.stats['upheld_equivocation'],
@@ -526,6 +554,9 @@ def simulate(p):
             'additional_lock_epochs': combined['additional_lock_epochs'],
             'upheld_false_attestations': combined['upheld_false_attestation'],
             'claims_submitted': combined['claims_submitted'],
+            'claims_superseded': combined['superseded_claims'],
+            'bonds_fully_seized': combined['bonds_fully_seized'],
+            'operators_disqualified': combined['operators_disqualified'],
             'claims_expired': combined['expired_claims'],
             'claims_rejected': combined['rejected_claims'],
             'completed_assignments': combined['completed_assignments'],
@@ -543,7 +574,9 @@ def simulate(p):
             'This is an offline Monte Carlo research model, NOT CometBFT validator policy.',
             'External cryptographic and identity-fraud proof validity are assumed, not verified by software.',
             'Missed work extends collateral cooldown but never slashes YES or independently suspends a validator.',
-            'Only verified equivocation or proven false attestation can seize collateral in this model.',
+            'Only adjudicated proof of malicious equivocation or fraudulent attestation seizes pledged YES.',
+            'Operator-wide seizure is the default; assignment-only slashing is a research control.',
+            'No collateral withdrawal/exit transactions exist in this model; real custody must enforce withdrawal liability.',
             'A real protocol must separate absence from malicious intent and allow objective appeals.',
             'Controller links and physical provider labels are not discoverable from ELO or IP alone.',
             'Identity-proof fraction is an oracle assumption, not a Sybil-defense accomplishment.',
