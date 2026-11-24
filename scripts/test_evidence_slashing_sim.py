@@ -411,8 +411,25 @@ class SlashingModelTests(unittest.TestCase):
         self.assertIn('stalls_during_triggered_attacks', a['metrics'])
         self.assertEqual(a['capital_yes']['cumulative_seized_across_trials'], 0)
 
+    def test_veteran_long_con_infiltration_retains_fixed_bond_budget(self):
+        original = m.Trial(self.policy(attacker_history='band', attacker_aliases=4))
+        veterans = m.Trial(self.policy(attacker_history='veteran', attacker_aliases=4))
+        self.assertEqual(original.adversarial_initial, veterans.adversarial_initial)
+        self.assertEqual(original.adversarial_initial, 4*2*4*100)
+        attacker_records = [o for o in veterans.operators if o.malicious]
+        self.assertGreater(len(attacker_records), 0)
+        self.assertTrue(all(o.record.band(0) == 'veteran' for o in attacker_records))
+        self.assertTrue(any(o.record.band(0) != 'veteran'
+                            for o in original.operators if o.malicious))
+
+    def test_established_long_con_accounts_have_established_evidence(self):
+        t = m.Trial(self.policy(attacker_history='established'))
+        self.assertTrue(all(o.record.band(0) == 'established'
+                            for o in t.operators if o.malicious))
+
     def test_invalid_opportunistic_attack_parameters_rejected(self):
         for kwargs in (
+            dict(attacker_history='imaginary'),
             dict(attack_strategy='invalid'),
             dict(attack_strategy='quorum', attack_mode='equivocate'),
             dict(attack_strategy='quorum', attack_threshold=13),
