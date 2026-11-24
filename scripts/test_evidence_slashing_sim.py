@@ -48,12 +48,14 @@ class SlashingModelTests(unittest.TestCase):
         self.assertEqual(b.principal, p.bond_yes)
         t.process_claims(1)
         self.assertEqual(claim.status, 'challenged')
-        self.assertEqual(b.pending, 1)
+        self.assertTrue(all(x.pending == 1 for x in o.bonds))
         self.assertFalse(b.available(2, p.bond_yes))
+        self.assertIsNone(o.available_bond(2, p.bond_yes))
         t.process_claims(3)
         self.assertEqual(claim.status, 'upheld')
-        self.assertEqual(b.principal, 0)
-        self.assertEqual(t.treasury_yes, p.bond_yes)
+        self.assertTrue(all(x.principal == 0 for x in o.bonds))
+        self.assertTrue(all(x.pending == 0 for x in o.bonds))
+        self.assertEqual(t.treasury_yes, p.bond_yes * len(o.bonds))
         self.assertEqual(initial, sum(b.principal for b in t.bonds.values())+t.treasury_yes)
         self.assertTrue(o.banned)
 
@@ -67,11 +69,68 @@ class SlashingModelTests(unittest.TestCase):
         claim = t.claim('equivocation', o, b, 0, valid=False)
         t.process_claims(1)
         self.assertEqual(claim.status, 'challenged')
+        self.assertTrue(all(x.pending == 1 for x in o.bonds))
+        self.assertIsNone(o.available_bond(2, p.bond_yes))
         t.process_claims(3)
         self.assertEqual(claim.status, 'rejected')
-        self.assertEqual(b.principal, p.bond_yes)
+        self.assertTrue(all(x.pending == 0 for x in o.bonds))
+        self.assertTrue(all(x.principal == p.bond_yes for x in o.bonds))
+        self.assertIs(o.available_bond(3, p.bond_yes), o.bonds[1])
         self.assertFalse(o.banned)
         self.assertEqual(t.treasury_yes, 0)
+
+    def test_operator_scope_seizes_unassigned_and_unlocked_bonds_too(self):
+        p = self.policy(attacker_aliases=1, attacker_bonds_per_controller=4)
+        t = m.Trial(p)
+        o = t.by_name['a-3-0-0']
+        self.assertEqual(len(o.bonds), 4)
+        assigned = o.bonds[0]
+        assigned.liability_until = 5
+        assigned.lock_until = 5
+        other = t.by_name['a-3-1-0']
+        c = t.claim('equivocation', o, assigned, 0)
+        t.process_claims(1)
+        self.assertEqual(len(c.frozen_bonds), 4)
+        self.assertIsNone(o.available_bond(2, p.bond_yes))
+        t.process_claims(3)
+        self.assertEqual(t.treasury_yes, 4 * p.bond_yes)
+        self.assertTrue(all(b.principal == 0 for b in o.bonds))
+        self.assertTrue(other.available_bond(3, p.bond_yes))
+        self.assertTrue(all(b.principal == p.bond_yes for b in other.bonds))
+
+    def test_assignment_scope_is_research_comparison_only(self):
+        p = self.policy(slash_scope='assignment', attacker_aliases=1)
+        t = m.Trial(p)
+        o = t.by_name['a-3-0-0']
+        b = o.bonds[0]
+        b.liability_until = 5
+        b.lock_until = 5
+        c = t.claim('equivocation', o, b, 0)
+        t.process_claims(1)
+        self.assertEqual(c.frozen_bonds, (b.name,))
+        t.process_claims(3)
+        self.assertEqual(t.treasury_yes, p.bond_yes)
+        self.assertEqual(sum(b.principal for b in o.bonds),
+                         p.bond_yes * (len(o.bonds) - 1))
+        self.assertTrue(o.banned)
+
+    def test_simultaneous_proven_claims_cannot_seize_twice(self):
+        p = self.policy(attacker_aliases=1)
+        t = m.Trial(p)
+        o = t.by_name['a-3-0-0']
+        o.bonds[0].liability_until = 5
+        o.bonds[1].liability_until = 5
+        first = t.claim('equivocation', o, o.bonds[0], 0)
+        second = t.claim('equivocation', o, o.bonds[1], 0)
+        t.process_claims(1)
+        self.assertTrue(all(b.pending == 2 for b in o.bonds))
+        t.process_claims(3)
+        self.assertEqual(first.status, 'upheld')
+        self.assertEqual(second.status, 'superseded')
+        self.assertEqual(t.stats['operators_disqualified'], 1)
+        self.assertEqual(t.stats['upheld_equivocation'], 1)
+        self.assertEqual(t.treasury_yes, 4 * p.bond_yes)
+        self.assertTrue(all(b.pending == 0 for b in o.bonds))
 
     def test_evidence_detected_after_liability_deadline_cannot_seize(self):
         p = self.policy(evidence_epochs=1, detection_delay=3)
@@ -282,7 +341,7 @@ class SlashingModelTests(unittest.TestCase):
 
     def test_refuses_invalid_config(self):
         for attrs in (dict(attacker_aliases=5), dict(identity_proof_fraction=1.1),
-                      dict(slash_bps_equivocation=10001), dict(quotas=(0, 0, 0, 0)),
+                      dict(slash_scope='invalid'), dict(quotas=(0, 0, 0, 0)),
                       dict(miss_cooldown_base=20, miss_cooldown_cap=16),
                       dict(cooldown_mode='unsupported')):
             with self.subTest(attrs=attrs), self.assertRaises(ValueError):
