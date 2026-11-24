@@ -89,6 +89,7 @@ func (app *EVMD) newExchangePrecompile()*exchangePrecompile{
   BalanceHandlerFactory:cmn.NewBalanceHandlerFactory(app.BankKeeper),
  },ABI:api,app:app}
 }
+func (p *exchangePrecompile) Name() string { return "yokefellow_exchange" }
 func (p *exchangePrecompile) RequiredGas(input []byte)uint64{return 5000+uint64(len(input))*16}
 func (p *exchangePrecompile) Run(evm *vm.EVM,c *vm.Contract,readonly bool)([]byte,error){
  return p.RunNativeAction(evm,c,func(ctx sdk.Context)([]byte,error){
