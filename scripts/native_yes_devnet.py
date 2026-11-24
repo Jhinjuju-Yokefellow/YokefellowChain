@@ -209,7 +209,9 @@ def native_yes_metadata():
     }
 
 
-def customize(genesis: dict) -> dict:
+FAST_GOVERNANCE = {"voting_period": "300s", "expedited_voting_period": "60s", "max_deposit_period": "300s"}
+
+def customize(genesis: dict, fast_governance=False) -> dict:
     g = copy.deepcopy(genesis)
     if g.get("chain_id") != CHAIN_ID:
         raise ValueError(f"Wrong chain ID in generated genesis: {g.get('chain_id')}")
@@ -229,6 +231,10 @@ def customize(genesis: dict) -> dict:
             for field in ("min_deposit", "expedited_min_deposit"):
                 for coin in gov.get(field, []):
                     coin["denom"] = DENOM
+    if fast_governance:
+        # Explicit disposable development profile. Quorum, threshold, stake,
+        # deposit amounts and all monetary policy fields remain unchanged.
+        state["gov"]["params"].update(FAST_GOVERNANCE)
     state["bank"]["denom_metadata"] = [native_yes_metadata()]
     pairs = state["erc20"]
     pairs["native_precompiles"] = [NATIVE_ERC20]
@@ -437,6 +443,7 @@ def verify(out: Path, check_toml=True) -> dict:
         "native_denom": DENOM, "genesis_sha256": hashlib.sha256(bytes_list[0]).hexdigest(),
         "validators": len(txs), "test_supply_fellow": str(NODES * TEST_ACCOUNT_FELLOWS),
         "inflation_enabled": False, "base_fee_burn_enabled": False,
+        "governance_periods": {k: s["gov"]["params"].get(k) for k in FAST_GOVERNANCE},
     }
 
 
@@ -451,7 +458,7 @@ def test_usd_metadata():
     }
 
 
-def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_exchange=False):
+def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_exchange=False, fast_governance=False):
     if not binary.is_file():
         raise ValueError(f"Build the isolated evmd binary first: {binary}")
     if out.exists():
@@ -463,7 +470,7 @@ def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_ex
     originals = [json.loads(p.read_text()) for p in genesis_paths(out)]
     if any(g != originals[0] for g in originals):
         raise ValueError("Generated genesis files differ before customization")
-    updated = customize(originals[0])
+    updated = customize(originals[0], fast_governance=fast_governance)
     if enable_test_issuance:
         # Only a disposable funded genesis account, never a production wallet.
         treasury = updated["app_state"]["bank"]["balances"][0]["address"]
@@ -503,6 +510,7 @@ def main():
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
     p.add_argument("--enable-test-issuance", action="store_true", help="Enable issuance with a disposable funded genesis account")
     p.add_argument("--enable-test-exchange", action="store_true", help="Enable native exchange with unbacked development tUSD")
+    p.add_argument("--fast-governance", action="store_true", help="Disposable devnet only: 5-minute standard and 1-minute expedited votes")
     p = cmd.add_parser("verify")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
     p = cmd.add_parser("configure-mempool", help="Fix existing verified native YES validator configurations")
@@ -514,7 +522,7 @@ def main():
         if args.command == "fork":
             fork(args.upstream.resolve(), args.target.resolve(), resume=args.resume)
         elif args.command == "genesis":
-            generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance, args.enable_test_exchange)
+            generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance, args.enable_test_exchange, args.fast_governance)
         elif args.command == "configure-mempool":
             configure_mempool(args.output.resolve())
             print(json.dumps(verify(args.output.resolve(), check_toml=False), indent=2))

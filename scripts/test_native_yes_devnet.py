@@ -65,6 +65,22 @@ class NativeYESDevnetTests(unittest.TestCase):
         self.assertTrue(result["passed"])
         self.assertEqual(result["test_supply_fellow"], str(4000 * 10**18))
 
+    def test_fast_governance_is_explicit_and_preserves_other_params(self):
+        original = sample()
+        p = original["app_state"]["gov"]["params"]
+        p.update(voting_period="172800s", expedited_voting_period="86400s",
+                 max_deposit_period="172800s", quorum="0.334", threshold="0.5",
+                 expedited_threshold="0.667", burn_vote_veto=True)
+        standard = app.customize(original)
+        fast = app.customize(original, fast_governance=True)
+        before = standard["app_state"]["gov"]["params"]
+        after = fast["app_state"]["gov"]["params"]
+        self.assertEqual(before["voting_period"], "172800s")
+        self.assertEqual(after, {**before, **app.FAST_GOVERNANCE})
+        self.assertEqual(original["app_state"]["gov"]["params"]["expedited_voting_period"], "86400s")
+        self.write(fast)
+        self.assertEqual(app.verify(self.out, check_toml=False)["governance_periods"], app.FAST_GOVERNANCE)
+
     def test_disagreed_genesis_rejected(self):
         g = app.customize(sample())
         self.write(g)
