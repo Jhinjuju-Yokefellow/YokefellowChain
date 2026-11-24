@@ -193,6 +193,44 @@ class ResilienceTests(unittest.TestCase):
             self.assertGreaterEqual(metrics[group+'_performance_lock_exclusion_rate'], 0)
             self.assertLessEqual(metrics[group+'_performance_lock_exclusion_rate'], 1)
 
+    def test_bond_penalty_on_missed_duty_even_when_committee_succeeds(self):
+        from unittest.mock import patch
+        p = self.policy(seats=4, foundation_seats=4, quotas=(0,0,0,0),
+                        foundation_nodes=4, foundation_bonds=1,
+                        honest_per_band=0, adversaries_per_band=0,
+                        honest_uptime=.5, retry_rounds=0, check_replacement=0,
+                        penalty_source='bond', miss_penalty_multiplier=5,
+                        penalty_scope='miss')
+        t = m.Trial(p)
+        with patch.object(t.rng, 'random', side_effect=[.9, .1, .1, .1]):
+            selected = t.tick(0)
+        self.assertEqual(len(selected), 4)
+        self.assertEqual(t.stats['unresolved_stalls'], 0)
+        self.assertEqual(t.stats['completed_assignments'], 3)
+        self.assertEqual(t.stats['performance_fines_count'], 1)
+        self.assertEqual(t.fine_fund, 5)
+        self.assertEqual(sorted(b.principal for _, b in selected), [95,100,100,100])
+        t.assert_economy()
+
+    def test_successful_duty_in_failed_committee_preserves_bond(self):
+        p = self.policy(seats=4, foundation_seats=4, quotas=(0,0,0,0),
+                        foundation_nodes=1, foundation_bonds=1,
+                        honest_per_band=0, adversaries_per_band=0,
+                        honest_uptime=1, retry_rounds=0, check_replacement=0,
+                        penalty_source='bond', miss_penalty_multiplier=5,
+                        penalty_scope='miss')
+        t = m.Trial(p)
+        selected = t.tick(0)
+        self.assertEqual(len(selected), 1)
+        o, b = selected[0]
+        self.assertEqual(t.stats['unresolved_stalls'], 1)
+        self.assertEqual(t.stats['completed_assignments'], 1)
+        self.assertEqual(b.principal, 100)
+        self.assertEqual(b.lock_until, b.liability_until)
+        self.assertEqual(o.reward_wallet, 13)
+        self.assertEqual(t.fine_fund, 0)
+        t.assert_economy()
+
     def test_invalid_research_configuration(self):
         for kw in ({'retry_rounds': -1}, {'band_policy':'invented'},
                    {'attacker_motivation':'invented'}, {'check_replacement':2},
