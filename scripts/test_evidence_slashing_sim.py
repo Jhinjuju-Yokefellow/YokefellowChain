@@ -339,6 +339,88 @@ class SlashingModelTests(unittest.TestCase):
         report = m.simulate(p)
         self.assertGreater(report['metrics']['undersized_epoch_rate'], 0)
 
+    def test_quorum_strategy_waits_for_blocking_coalition_without_slashing(self):
+        p = self.policy(attack_strategy='quorum', attack_threshold=12,
+                        attack_mode='withhold', attack_epoch=0,
+                        honest_uptime=1, epochs=12, trials=2)
+        report = m.simulate(p)
+        metrics = report['metrics']
+        self.assertEqual(metrics['triggered_attack_epochs'], 0)
+        self.assertEqual(metrics['deliberate_withhold_assignments'], 0)
+        self.assertGreater(metrics['attacker_honest_participation'], 0)
+        self.assertGreater(metrics['waiting_epochs'], 0)
+        self.assertEqual(metrics['post_attack_stall_rate'], 0)
+        self.assertEqual(report['capital_yes']['cumulative_seized_across_trials'], 0)
+
+    def test_quorum_strategy_strikes_only_with_enough_elected_seats(self):
+        p = self.policy(seats=12, foundation_seats=0, quotas=(3, 3, 3, 3),
+                        honest_per_band=0, adversaries_per_band=4,
+                        attacker_aliases=1, max_provider_seats=12,
+                        max_provisional_seats=12, max_low_confidence_seats=12,
+                        attack_strategy='quorum', attack_mode='withhold',
+                        attack_epoch=0, honest_uptime=1, epochs=1, trials=1)
+        t = m.Trial(p)
+        selected = t.tick(0)
+        self.assertEqual(len(selected), 12)
+        self.assertEqual(t.stats['blocking_opportunity_epochs'], 1)
+        self.assertEqual(t.stats['triggered_attack_epochs'], 1)
+        self.assertEqual(t.stats['deliberate_withhold_assignments'], 12)
+        self.assertEqual(t.stats['stalls_during_triggered_attacks'], 1)
+        self.assertEqual(t.treasury_yes, 0)
+        self.assertEqual(t.claims, [])
+        self.assertTrue(all(o.record.consecutive_misses == 1 for o, _ in selected))
+
+    def test_long_con_participates_normally_until_coordinated_strike(self):
+        p = self.policy(seats=12, foundation_seats=0, quotas=(3, 3, 3, 3),
+                        honest_per_band=0, adversaries_per_band=4,
+                        attacker_aliases=1, max_provider_seats=12,
+                        max_provisional_seats=12, max_low_confidence_seats=12,
+                        attack_strategy='quorum', attack_epoch=1,
+                        honest_uptime=1, epochs=2, trials=1)
+        t = m.Trial(p)
+        first = t.tick(0)
+        self.assertEqual(t.stats['triggered_attack_epochs'], 0)
+        self.assertEqual(t.stats['attacker_honest_participation'], len(first))
+        self.assertEqual(t.stats['completed_assignments'], len(first))
+        self.assertEqual(t.stats['deliberate_withhold_assignments'], 0)
+        second = t.tick(1)
+        self.assertEqual(len(second), 12)
+        self.assertEqual(t.stats['triggered_attack_epochs'], 1)
+        self.assertEqual(t.stats['deliberate_withhold_assignments'], 12)
+        self.assertEqual(t.treasury_yes, 0)
+
+    def test_quorum_threshold_defaults_to_minimum_required_to_block_finality(self):
+        p = self.policy(seats=12, foundation_seats=0, quotas=(3, 3, 3, 3),
+                        honest_per_band=0, adversaries_per_band=4,
+                        attacker_aliases=1, max_provider_seats=12,
+                        max_provisional_seats=12, max_low_confidence_seats=12,
+                        attack_strategy='quorum', attack_threshold=0,
+                        attack_epoch=0, honest_uptime=1, epochs=1, trials=1)
+        t = m.Trial(p)
+        t.tick(0)
+        self.assertEqual(2*p.seats//3 + 1, 9)
+        self.assertEqual(t.stats['triggered_attack_epochs'], 1)
+        self.assertEqual(t.stats['stalls_after_activation'], 1)
+
+    def test_quorum_strategy_reports_are_deterministic(self):
+        p = self.policy(attack_strategy='quorum', attack_mode='withhold',
+                        attack_epoch=2, epochs=12, trials=2)
+        a = m.simulate(p)
+        self.assertEqual(a, m.simulate(p))
+        self.assertIn('blocking_opportunity_epochs', a['metrics'])
+        self.assertIn('stalls_during_triggered_attacks', a['metrics'])
+        self.assertEqual(a['capital_yes']['cumulative_seized_across_trials'], 0)
+
+    def test_invalid_opportunistic_attack_parameters_rejected(self):
+        for kwargs in (
+            dict(attack_strategy='invalid'),
+            dict(attack_strategy='quorum', attack_mode='equivocate'),
+            dict(attack_strategy='quorum', attack_threshold=13),
+            dict(attack_threshold=-1),
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                self.policy(**kwargs).validate()
+
     def test_refuses_invalid_config(self):
         for attrs in (dict(attacker_aliases=5), dict(identity_proof_fraction=1.1),
                       dict(slash_scope='invalid'), dict(quotas=(0, 0, 0, 0)),
