@@ -35,7 +35,9 @@ class Policy:
     challenge_epochs: int = 2
     slash_scope: str = 'operator'  # 'assignment' is a research-only control case
     # Limited performance charges are separate from malicious confiscation.
-    miss_penalty_multiplier: int = 3  # 3x duty reward; 0 = historical control
+    miss_penalty_multiplier: int = 3  # base multiplier; 0 = historical control
+    penalty_schedule: str = 'fixed'  # fixed or rolling
+    miss_penalty_max_steps: int = 5  # rolling penalty capped at this many base charges
     performance_reserve_yes: int = 12  # additional YES per bond: reserve, or unpledged wallet in bond mode
     penalty_source: str = 'reserve'  # reserve or bond
     bond_repair: str = 'none'  # none or wallet (explicit simulated redeposit policy)
@@ -66,7 +68,7 @@ class Policy:
                      'honest_bonds', 'foundation_nodes', 'foundation_bonds', 'bond_yes',
                      'evidence_epochs', 'detection_delay', 'challenge_epochs',
                      'miss_cooldown_base', 'miss_cooldown_cap', 'miss_history_window',
-                     'miss_penalty_multiplier', 'performance_reserve_yes',
+                     'miss_penalty_multiplier', 'miss_penalty_max_steps', 'performance_reserve_yes',
                      'attack_epoch', 'attack_threshold', 'identity_proof_epoch',
                      'max_provider_seats', 'max_provisional_seats',
                      'max_low_confidence_seats', 'reward_yes', 'epochs', 'trials', 'seed'):
@@ -106,12 +108,18 @@ class Policy:
             raise ValueError('penalty_source must be reserve or bond')
         if self.bond_repair not in ('none', 'wallet'):
             raise ValueError('bond_repair must be none or wallet')
+        if self.penalty_schedule not in ('fixed', 'rolling'):
+            raise ValueError('penalty_schedule must be fixed or rolling')
+        if not 1 <= self.miss_penalty_max_steps <= HISTORY_LIMIT:
+            raise ValueError('miss_penalty_max_steps must be between 1 and history limit')
+        if self.penalty_schedule == 'rolling' and (self.penalty_source != 'bond' or self.penalty_scope != 'miss'):
+            raise ValueError('rolling penalty requires bond funding and every-miss accountability')
         if self.penalty_source == 'reserve':
             if self.bond_repair != 'none':
                 raise ValueError('bond repair requires bond penalties')
             if self.performance_reserve_yes < self.miss_penalty_yes():
                 raise ValueError('performance reserve per bond must cover one penalty')
-        elif self.miss_penalty_yes() >= self.bond_yes:
+        elif self.max_miss_penalty_yes() >= self.bond_yes:
             raise ValueError('bounded bond penalty must be less than one full bond')
         if self.cooldown_mode not in ('performance', 'rolling', 'static'):
             raise ValueError('cooldown_mode must be performance, rolling or static')
@@ -128,6 +136,24 @@ class Policy:
 
     def miss_penalty_yes(self):
         return self.reward_yes * self.miss_penalty_multiplier
+
+    def max_miss_penalty_yes(self):
+        return self.miss_penalty_yes() * (self.miss_penalty_max_steps if self.penalty_schedule == 'rolling' else 1)
+
+    def duty_penalty_yes(self, record, *, prospective=False):
+        """For a recorded miss, or a hypothetical next miss without mutating history."""
+        if self.penalty_schedule == 'fixed':
+            return self.miss_penalty_yes()
+        if prospective:
+            outcomes = record.recent + [0]
+            streak = record.consecutive_misses + 1
+        else:
+            if not record.recent or record.recent[-1] != 0 or record.consecutive_misses < 1:
+                raise ValueError('rolling penalty requires recorded missed duty')
+            outcomes = record.recent
+            streak = record.consecutive_misses
+        misses = max(streak, outcomes[-self.miss_history_window:].count(0))
+        return self.miss_penalty_yes() * min(misses, self.miss_penalty_max_steps)
 
 
 @dataclass
@@ -413,7 +439,7 @@ class Trial:
         self.stats['attacker_rewards_yes' if op.malicious else 'honest_rewards_yes'] += amount
 
     def charge_missed_duty(self, op, bond=None):
-        amount = self.p.miss_penalty_yes()
+        amount = self.p.duty_penalty_yes(op.record)
         if not amount:
             return
         if self.p.penalty_source == 'bond':
@@ -425,6 +451,11 @@ class Trial:
             group = 'attacker' if op.malicious else 'honest'
             self.stats[group + '_fines_yes'] += amount
             self.stats[group + '_principal_fines_yes'] += amount
+            if self.p.penalty_schedule == 'rolling':
+                extra = amount - self.p.miss_penalty_yes()
+                self.stats[group + '_rolling_penalty_extra_yes'] += extra
+                self.stats[group + '_rolling_penalty_escalations'] += int(extra > 0)
+                self.stats[group + '_rolling_penalty_at_cap'] += int(amount == self.p.max_miss_penalty_yes())
             self.stats[group + '_bonds_underfunded'] += 1
             self.stats['performance_fines_count'] += 1
             return
@@ -701,6 +732,9 @@ class Trial:
                 'miss_history_window': self.p.miss_history_window,
                 'miss_penalty_multiplier': self.p.miss_penalty_multiplier,
                 'miss_penalty_yes': self.p.miss_penalty_yes(),
+                'penalty_schedule': self.p.penalty_schedule,
+                'miss_penalty_max_steps': self.p.miss_penalty_max_steps,
+                'max_miss_penalty_yes': self.p.max_miss_penalty_yes(),
                 'performance_reserve_yes_per_bond': self.p.performance_reserve_yes,
                 'penalty_scope': self.p.penalty_scope,
                 'penalty_source': self.p.penalty_source,
@@ -842,6 +876,9 @@ def simulate(p):
             'completed_assignments': combined['completed_assignments'],
             'performance_fines_count': combined['performance_fines_count'],
             'attacker_principal_fines_yes': combined['attacker_principal_fines_yes'],
+            **{group + '_' + key: combined[group + '_' + key]
+               for group in ('attacker', 'honest')
+               for key in ('rolling_penalty_extra_yes', 'rolling_penalty_escalations', 'rolling_penalty_at_cap')},
             'honest_principal_fines_yes': combined['honest_principal_fines_yes'],
             'attacker_bonds_underfunded': combined['attacker_bonds_underfunded'],
             'honest_bonds_underfunded': combined['honest_bonds_underfunded'],
@@ -881,7 +918,7 @@ def simulate(p):
             'This is an offline Monte Carlo research model, NOT CometBFT validator policy.',
             'External cryptographic and identity-fraud proof validity are assumed, not verified by software.',
             'Missed work extends cooldown and can incur a limited performance charge; no malicious finding is implied.',
-            'Rolling cooldown counts missed assigned duties, not idle epochs. It changes only new locks; it cannot prove malicious intent.',
+            'Rolling cooldown and rolling principal penalties count missed assigned duties, not idle epochs. Neither proves malicious intent. A funded repair preserves the operator history.',
             'Only adjudicated malicious proof allows full confiscation. Bond mode also deducts bounded performance fines from the assigned principal.',
             'Operator-wide seizure is the default; assignment-only slashing is a research control.',
             'No collateral withdrawal/exit transactions exist in this model; real custody must enforce withdrawal liability.',
