@@ -48,11 +48,11 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`scripts/test_reputation_committee_sim.py`](scripts/test_reputation_committee_sim.py) — tests for confidence, rating changes, stake reuse, committee caps, and attacker behavior
 - [`docs/reputation-committee-simulation.md`](docs/reputation-committee-simulation.md) — experiment assumptions, CLI comparisons and limitations
 - [`scripts/evidence_slashing_sim.py`](scripts/evidence_slashing_sim.py) — research v3 revised: performance-dependent bond cooldowns govern eligibility; only adjudicated malicious proof permits YES seizure
-- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 59 regression tests covering slashing, collateral cooldown, selective coordinated withholding and synthetic veteran attacker histories
+- [`scripts/test_evidence_slashing_sim.py`](scripts/test_evidence_slashing_sim.py) — 61 regression tests covering slashing, collateral cooldown, selective coordinated withholding and synthetic veteran attacker histories
 - [`docs/evidence-slashing-simulation.md`](docs/evidence-slashing-simulation.md) — reproducible comparisons and limitations of simulated identity proof
 - [`docs/coordinated-withholding-simulation.md`](docs/coordinated-withholding-simulation.md) — conditional quorum disruption, long-con veterans, attacker Sybil density, collateral cooldown and no-provable-malice tests
 - [`scripts/committee_resilience_sim.py`](scripts/committee_resilience_sim.py) — committee sizes and diversity, retry and replacement diagnostics, conflicting certificate probes and attacker economics
-- [`scripts/test_committee_resilience_sim.py`](scripts/test_committee_resilience_sim.py) — 20 additional regression tests
+- [`scripts/test_committee_resilience_sim.py`](scripts/test_committee_resilience_sim.py) — 22 additional regression tests
 - [`docs/committee-resilience-simulation.md`](docs/committee-resilience-simulation.md) — controlled comparison commands and safety assumptions
 - [`scripts/committee_handoff.py`](scripts/committee_handoff.py) — explicit checkpoint and conservative retirement certificates
 - [`scripts/test_committee_handoff.py`](scripts/test_committee_handoff.py) — 16 handoff and correlated-failure regression tests
@@ -60,6 +60,7 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`docs/rolling-cooldown-research.md`](docs/rolling-cooldown-research.md) — rolling missed-duty history, bounded cooldowns, and matched attacker/outage comparisons
 - [`docs/principal-penalty-research.md`](docs/principal-penalty-research.md) — fivefold missed-duty penalties from assignment principal, funded redeposits, and depletion tests
 - [`docs/escalating-principal-penalties.md`](docs/escalating-principal-penalties.md) — bounded rolling financial escalation, funded restoration, and matched outage/concentration experiments
+- [`docs/reserve-recovery-and-capital-research.md`](docs/reserve-recovery-and-capital-research.md) — fixed attacker capital and precommitted independent reserve recovery probes
 
 ## First local action
 
