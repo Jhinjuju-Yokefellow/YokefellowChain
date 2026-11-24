@@ -63,6 +63,19 @@ The upstream pin is a reproducibility reference, **not** a security endorsement 
 - [`docs/reserve-recovery-and-capital-research.md`](docs/reserve-recovery-and-capital-research.md) — fixed attacker capital and precommitted independent reserve recovery probes
 - [`docs/population-scale-research.md`](docs/population-scale-research.md) — exact network sizes, fixed/percentage attacker capital, bracket eligibility and reserve diagnostics
 
+## Current development milestone: native chain economics
+
+Custom committee simulations are preserved as offline research, not the consensus implementation. Continue with the existing Cosmos EVM / CometBFT chain. Measure actual transaction fees, voting power, fee distribution and workload before choosing validator rewards or changing fee parameters. No transaction fee or issuance policy has been approved by these simulations.
+
+With the existing native YES devnet running, use:
+
+```bash
+python3 -m unittest discover -s scripts -p 'test_chain_economics.py' -v
+python3 scripts/chain_economics.py --node 4 --blocks 20
+```
+
+This read-only audit checks the known local genesis and supply, live chain IDs, active voting power, available module parameters and recent EVM receipts. It does not sign transactions or change fees. Use an active node index 0–4 if node4 is unavailable. The separate, explicit `--transactions 10 --execute` option sends ten sequential 1-ayes Cosmos bank transfers from the existing disposable node0 account to node4, with the already tested 200000-ayes fee and 200000 gas limit. It waits for each finalized receipt and verifies supply. This is not a throughput benchmark or an EVM contract workload. Do not reuse signing keys outside the sandbox.
+
 ## First local action
 
 Run `scripts/check-prerequisites.ps1` from PowerShell. Then from WSL or Linux run `bash scripts/bootstrap-upstream.sh`. This **downloads only** the pinned Cosmos EVM sources; it does not run a chain or modify any existing Yokefellow database.
