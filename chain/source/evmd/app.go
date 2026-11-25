@@ -132,7 +132,7 @@ func init() {
 	sdk.DefaultPowerReduction = utils.AttoPowerReduction
 
 	defaultNodeHome = evmconfig.MustGetDefaultNodeHome()
-	evmtypes.AvailableStaticPrecompiles = append(evmtypes.AvailableStaticPrecompiles, exchangeAddress.Hex())
+	evmtypes.AvailableStaticPrecompiles = append(evmtypes.AvailableStaticPrecompiles, exchangeAddress.Hex(), randomnessVerifierAddress.Hex())
 }
 
 const appName = "evmd"
@@ -496,6 +496,7 @@ func NewExampleApp(
 	)
 
 	app.EVMKeeper.RegisterStaticPrecompile(exchangeAddress, app.newExchangePrecompile())
+	app.EVMKeeper.RegisterStaticPrecompile(randomnessVerifierAddress, app.newRandomnessVerifierPrecompile())
 
 	// enable virtual fee collection
 	app.EVMKeeper.EnableVirtualFeeCollection()

@@ -1,0 +1,31 @@
+[
+  {
+    "type": "function",
+    "name": "verifyBeacon",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "round",
+        "type": "uint64"
+      },
+      {
+        "name": "publicKey",
+        "type": "bytes"
+      },
+      {
+        "name": "signature",
+        "type": "bytes"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "valid",
+        "type": "bool"
+      },
+      {
+        "name": "randomness",
+        "type": "bytes32"
+      }
+    ]
+  }
+]

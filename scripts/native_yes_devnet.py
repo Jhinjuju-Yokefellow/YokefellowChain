@@ -15,6 +15,7 @@ EVM_ID = 84532026
 DENOM = "fellow"
 TOKEN = "YES"
 EXCHANGE = "0x0000000000000000000000000000000000000900"
+RANDOMNESS_VERIFIER = "0x0000000000000000000000000000000000000902"
 TEST_USD_DENOM = "tusd"
 TEST_USD_ATOMS = 10_000 * 10**6
 NODES = 4
@@ -112,6 +113,9 @@ def fork(upstream: Path, target: Path, resume: bool = False):
             "evmd/exchange/engine.go",
             "evmd/exchange/engine_test.go",
             "evmd/spot_exchange.go",
+            "evmd/randomness_verifier.go",
+            "evmd/randomness/beacon.go",
+            "evmd/randomness/beacon_test.go",
         )
         prepared = []
         for rel in sources + additions:
