@@ -14,7 +14,9 @@ import (
 
 const MaxMatches = 64
 const MaxOpenOrders = 1000
-const FeeBPS = 200
+const LegacyTakerFeeBPS = 200
+const MakerFeeBPS = 20
+const TakerFeeBPS = 35
 
 // Store is backed by a Cosmos KV store. First returns the smallest key
 // at or above start and strictly below end, and closes its iterator before
@@ -37,6 +39,7 @@ type Order struct {
  Remaining *big.Int // base atoms for Atomic markets, legacy lots otherwise
  Owner string
  Buy bool
+ MakerGross *big.Int // cumulative received principal for exact maker fee rounding
 }
 type Balance struct { Available, Locked *big.Int }
 type Fill struct {
@@ -44,7 +47,7 @@ type Fill struct {
  Lots *big.Int
  Maker, Taker string
  Buy bool
- Quote, Fee *big.Int
+ Quote, Fee, MakerFee *big.Int
 }
 type Request struct {
  Market, Price uint64
@@ -59,7 +62,8 @@ type Result struct {
  Paid, Received, Fee *big.Int
  Fills []Fill
 }
-type Engine struct { S Store; Treasury string }
+type Engine struct { S Store; Treasury string; UniformFees bool }
+func (e Engine) FeeRates()(uint16,uint16){if e.UniformFees{return MakerFeeBPS,TakerFeeBPS};return 0,LegacyTakerFeeBPS}
 func zero() *big.Int { return new(big.Int) }
 func valid(n *big.Int) bool { return n!=nil && n.Sign()>=0 && n.BitLen()<=256 }
 func positive(n *big.Int) bool { return valid(n)&&n.Sign()>0 }
@@ -67,7 +71,7 @@ func clone(n *big.Int) *big.Int {return new(big.Int).Set(n)}
 func add(a,b *big.Int)*big.Int{return new(big.Int).Add(a,b)}
 func sub(a,b *big.Int)*big.Int{return new(big.Int).Sub(a,b)}
 func mul(n *big.Int,v uint64)*big.Int{return new(big.Int).Mul(n,new(big.Int).SetUint64(v))}
-func fee(n *big.Int)*big.Int{return new(big.Int).Quo(add(mul(n,FeeBPS),big.NewInt(9999)),big.NewInt(10000))}
+func fee(n *big.Int,bps uint16)*big.Int{return new(big.Int).Quo(add(mul(n,uint64(bps)),big.NewInt(9999)),big.NewInt(10000))}
 func key(prefix byte, vals ...uint64) []byte {
  b:=make([]byte,1+8*len(vals));b[0]=prefix
  for i,v:=range vals {binary.BigEndian.PutUint64(b[1+8*i:],v)}
@@ -241,6 +245,7 @@ func (e Engine) Submit(owner string,r Request)(Result,error){
  if !validNotional(m,r.Price,r.Lots)||!positive(baseFor(m,r.Lots)){return out,errors.New("invalid order size or minimum notional")}
  payDenom:=m.Base;receiveDenom:=m.Quote
  if r.Buy{payDenom=m.Quote;receiveDenom=m.Base}
+ makerBPS,takerBPS:=e.FeeRates()
  grossPaid:=zero()
  for out.Filled.Cmp(r.Lots)<0&&len(out.Fills)<MaxMatches{
   maker,found:=e.Best(r.Market,!r.Buy)
@@ -251,7 +256,7 @@ func (e Engine) Submit(owner string,r Request)(Result,error){
   cost:=func(n *big.Int)*big.Int{
    base,quote:=fillPayment(m,maker,n)
    p:=base;if r.Buy{p=quote}
-   return add(p,sub(fee(add(grossPaid,p)),out.Fee))
+   return add(p,sub(fee(add(grossPaid,p),takerBPS),out.Fee))
   }
   affordable:=func(n *big.Int)bool{
    c:=cost(n);return c.Cmp(available)<=0&&add(out.Paid,c).Cmp(r.MaxSpend)<=0
@@ -273,17 +278,23 @@ func (e Engine) Submit(owner string,r Request)(Result,error){
    break
   }
   p,receive:=base,quote;if r.Buy{p,receive=quote,base}
-  nextGross:=add(grossPaid,p);newFee:=fee(nextGross);deltaFee:=sub(newFee,out.Fee)
+  nextGross:=add(grossPaid,p);newFee:=fee(nextGross,takerBPS);deltaFee:=sub(newFee,out.Fee)
   debit:=add(p,deltaFee)
   if err:=e.change(owner,payDenom,new(big.Int).Neg(debit),zero());err!=nil{return out,err}
-  if err:=e.change(maker.Owner,payDenom,p,zero());err!=nil{return out,err}
+  // Maker fee is deducted from the received asset; existing collateral is unchanged.
+  if maker.MakerGross==nil{maker.MakerGross=zero()}
+  nextMakerGross:=add(maker.MakerGross,p)
+  makerFee:=sub(fee(nextMakerGross,makerBPS),fee(maker.MakerGross,makerBPS))
+  maker.MakerGross=nextMakerGross
+  if err:=e.change(maker.Owner,payDenom,sub(p,makerFee),zero());err!=nil{return out,err}
   if err:=e.change(maker.Owner,receiveDenom,zero(),new(big.Int).Neg(receive));err!=nil{return out,err}
   if err:=e.change(owner,receiveDenom,receive,zero());err!=nil{return out,err}
-  if deltaFee.Sign()>0{if err:=e.change(e.Treasury,payDenom,deltaFee,zero());err!=nil{return out,err}}
+  totalFee:=add(deltaFee,makerFee)
+  if totalFee.Sign()>0{if err:=e.change(e.Treasury,payDenom,totalFee,zero());err!=nil{return out,err}}
   maker.Remaining=sub(maker.Remaining,lots)
   if maker.Remaining.Sign()==0{e.remove(maker)}else{write(e.S,key('o',maker.ID),maker)}
   out.Filled=add(out.Filled,lots);out.Paid=add(out.Paid,debit);out.Received=add(out.Received,receive);out.Fee=newFee;grossPaid=nextGross
-  out.Fills=append(out.Fills,Fill{MakerID:maker.ID,Maker:maker.Owner,Taker:owner,Buy:r.Buy,Price:maker.Price,Lots:lots,Quote:quote,Fee:deltaFee})
+  out.Fills=append(out.Fills,Fill{MakerID:maker.ID,Maker:maker.Owner,Taker:owner,Buy:r.Buy,Price:maker.Price,Lots:lots,Quote:quote,Fee:deltaFee,MakerFee:makerFee})
  }
  remaining:=sub(r.Lots,out.Filled)
  if r.Limit&&remaining.Sign()>0{

@@ -733,5 +733,58 @@
         "type": "bool"
       }
     ]
+  },
+  {
+    "type": "function",
+    "name": "marketFees",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "makerBps",
+        "type": "uint16"
+      },
+      {
+        "name": "takerBps",
+        "type": "uint16"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "MakerFeeCharged",
+    "anonymous": false,
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "makerId",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "maker",
+        "type": "address",
+        "indexed": false
+      },
+      {
+        "name": "takerBuy",
+        "type": "bool",
+        "indexed": false
+      },
+      {
+        "name": "fee",
+        "type": "uint256",
+        "indexed": false
+      }
+    ]
   }
 ]

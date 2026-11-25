@@ -115,3 +115,33 @@ func TestAtomicBidRoundingAndNoFreeFill(t *testing.T){
  // A tiny order can use an atomic quantity but cannot bypass the quote minimum.
  if _,err:=e.Submit("b",Request{Market:1,Price:333333,Lots:n(1),MaxSpend:n(2)});err==nil{t.Fatal("sub-quote-atom order accepted")}
 }
+
+// Fresh-genesis fee policy. Old fixtures deliberately retain old behavior.
+func TestUniformFeesAndMakerRounding(t *testing.T){
+ e:=fixture(t);e.UniformFees=true
+ ask:=submit(t,e,"a",false,true,100,100,10000)
+ r:=submit(t,e,"b",true,false,100,30,4000)
+ eq(t,r.Paid,3011);eq(t,r.Fee,11);eq(t,r.Fills[0].MakerFee,6)
+ r=submit(t,e,"c",true,false,100,70,8000)
+ eq(t,r.Paid,7025);eq(t,r.Fee,25);eq(t,r.Fills[0].MakerFee,14)
+ if _,ok:=e.Order(ask.OrderID);ok{t.Fatal("filled order remains")}
+ eq(t,e.Balance("a","usd").Available,109980)
+ eq(t,e.Balance("fee","usd").Available,56)
+ bid:=submit(t,e,"a",true,true,100,100,10000)
+ r=submit(t,e,"b",false,false,100,100,10100)
+ eq(t,r.Paid,10035);eq(t,r.Received,10000);eq(t,r.Fee,35)
+ eq(t,r.Fills[0].MakerFee,20);eq(t,e.Balance("fee","yes").Available,55)
+ if _,ok:=e.Order(bid.OrderID);ok{t.Fatal("filled bid remains")}
+ for _,denom:=range []string{"yes","usd"}{
+  total:=zero();for _,a:=range []string{"a","b","c","d","fee"}{b:=e.Balance(a,denom);total.Add(total,add(b.Available,b.Locked))}
+  eq(t,total,400000)
+ }
+}
+func TestUniformMakerFeeCumulativeAcrossTinyFills(t *testing.T){
+ e:=fixture(t);e.UniformFees=true
+ submit(t,e,"a",false,true,1,100,10000)
+ for i:=0;i<10;i++{submit(t,e,"b",true,false,1,10,11)}
+ // 0.2% on 100 gross rounds to a single atom, not ten.
+ eq(t,e.Balance("a","usd").Available,100099)
+ eq(t,e.Balance("fee","usd").Available,11)
+}
