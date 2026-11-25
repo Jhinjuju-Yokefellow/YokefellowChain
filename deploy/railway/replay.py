@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Non-voting replay node: exact fast-devnet genesis, three approved releases."""
+"""Replay node: exact fast-devnet genesis and approved historical releases."""
 import argparse
 import base64
 import hashlib
@@ -25,6 +25,8 @@ CHAIN="yokefellow-dev-1"
 UPGRADE="yokefellow-spot-public-queries-v1"
 HEIGHT=96
 TUSD_UPGRADE="yokefellow-test-usd-interface-v1"
+ATOMIC_UPGRADE="yokefellow-spot-atomic-yes-v1"
+ATOMIC_HEIGHT=3620
 def call(*args):
     return subprocess.check_output([str(x) for x in args],text=True).strip()
 def rpc(port,path):
@@ -38,6 +40,8 @@ def marker(home):
         return 1
     if m.get("name")==TUSD_UPGRADE and str(m.get("height","")).isdigit() and int(m["height"])>HEIGHT:
         return 2
+    if m.get("name")==ATOMIC_UPGRADE and str(m.get("height"))==str(ATOMIC_HEIGHT):
+        return 3
     raise ValueError("Unknown upgrade marker: "+str(m))
 def main():
     p=argparse.ArgumentParser(description=__doc__)
@@ -45,6 +49,7 @@ def main():
     p.add_argument("--old",type=Path,required=True)
     p.add_argument("--new",type=Path,required=True)
     p.add_argument("--tusd",type=Path)
+    p.add_argument("--atomic-yes",type=Path)
     p.add_argument("--genesis",type=Path)
     p.add_argument("--peer",action="append",default=[])
     p.add_argument("--p2p-port",type=int,default=26656)
@@ -58,8 +63,9 @@ def main():
         raise ValueError("Invalid ports")
     if not a.old.is_file() or not a.new.is_file(): raise ValueError("Both historical release binaries required")
     if a.tusd and not a.tusd.is_file(): raise ValueError("tUSD upgrade executable missing")
-    binaries=[a.old,a.new,a.tusd]
-    releases=["genesis","upgrade-v1","upgrade-tusd"]
+    if a.atomic_yes and not a.atomic_yes.is_file(): raise ValueError("Atomic YES upgrade executable missing")
+    binaries=[a.old,a.new,a.tusd.resolve() if a.tusd else None,a.atomic_yes.resolve() if a.atomic_yes else None]
+    releases=["genesis","upgrade-v1","upgrade-tusd","upgrade-atomic-yes"]
     if os.getenv("RAILWAY_ENVIRONMENT_ID") and os.getenv("RAILWAY_VOLUME_MOUNT_PATH")!="/data":
         raise ValueError("Railway persistent /data volume required")
     raw=a.genesis.read_bytes() if a.genesis else base64.b64decode(os.environ["YF_GENESIS_BASE64"],validate=True)
