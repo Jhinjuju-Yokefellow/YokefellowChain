@@ -476,5 +476,262 @@
         "indexed": false
       }
     ]
+  },
+  {
+    "type": "function",
+    "name": "submitAtomic",
+    "stateMutability": "nonpayable",
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64"
+      },
+      {
+        "name": "buy",
+        "type": "bool"
+      },
+      {
+        "name": "limit",
+        "type": "bool"
+      },
+      {
+        "name": "price",
+        "type": "uint64"
+      },
+      {
+        "name": "lots",
+        "type": "uint256"
+      },
+      {
+        "name": "maxSpend",
+        "type": "uint256"
+      },
+      {
+        "name": "minFill",
+        "type": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "orderId",
+        "type": "uint64"
+      },
+      {
+        "name": "filled",
+        "type": "uint256"
+      },
+      {
+        "name": "posted",
+        "type": "uint256"
+      },
+      {
+        "name": "paid",
+        "type": "uint256"
+      },
+      {
+        "name": "received",
+        "type": "uint256"
+      },
+      {
+        "name": "fee",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "bookAtomic",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64"
+      },
+      {
+        "name": "buy",
+        "type": "bool"
+      },
+      {
+        "name": "afterPrice",
+        "type": "uint64"
+      },
+      {
+        "name": "afterID",
+        "type": "uint64"
+      },
+      {
+        "name": "limit",
+        "type": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "ids",
+        "type": "uint64[]"
+      },
+      {
+        "name": "prices",
+        "type": "uint64[]"
+      },
+      {
+        "name": "lots",
+        "type": "uint256[]"
+      },
+      {
+        "name": "owners",
+        "type": "address[]"
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "orderAtomic",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "exists",
+        "type": "bool"
+      },
+      {
+        "name": "market",
+        "type": "uint64"
+      },
+      {
+        "name": "owner",
+        "type": "address"
+      },
+      {
+        "name": "buy",
+        "type": "bool"
+      },
+      {
+        "name": "price",
+        "type": "uint64"
+      },
+      {
+        "name": "lots",
+        "type": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "TradeAtomic",
+    "anonymous": false,
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "makerId",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "maker",
+        "type": "address",
+        "indexed": false
+      },
+      {
+        "name": "taker",
+        "type": "address",
+        "indexed": false
+      },
+      {
+        "name": "buy",
+        "type": "bool",
+        "indexed": false
+      },
+      {
+        "name": "price",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "lots",
+        "type": "uint256",
+        "indexed": false
+      },
+      {
+        "name": "quote",
+        "type": "uint256",
+        "indexed": false
+      },
+      {
+        "name": "fee",
+        "type": "uint256",
+        "indexed": false
+      }
+    ]
+  },
+  {
+    "type": "event",
+    "name": "OrderPostedAtomic",
+    "anonymous": false,
+    "inputs": [
+      {
+        "name": "market",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "orderId",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": false
+      },
+      {
+        "name": "buy",
+        "type": "bool",
+        "indexed": false
+      },
+      {
+        "name": "price",
+        "type": "uint64",
+        "indexed": false
+      },
+      {
+        "name": "lots",
+        "type": "uint256",
+        "indexed": false
+      }
+    ]
+  },
+  {
+    "type": "function",
+    "name": "marketPrecision",
+    "stateMutability": "view",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "quantityUnit",
+        "type": "uint256"
+      },
+      {
+        "name": "priceBaseUnits",
+        "type": "uint256"
+      },
+      {
+        "name": "atomic",
+        "type": "bool"
+      }
+    ]
   }
 ]

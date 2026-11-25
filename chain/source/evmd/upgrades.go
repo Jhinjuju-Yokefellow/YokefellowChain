@@ -28,6 +28,7 @@ const YokefellowSpotPublicQueriesUpgrade = "yokefellow-spot-public-queries-v1"
 // Disposable bank tUSD, not an ERC20 mint or a USDC bridge. The existing
 // bank denomination remains the single source of balances and supply.
 const YokefellowTestUSDInterfaceUpgrade = "yokefellow-test-usd-interface-v1"
+const YokefellowAtomicYESUpgrade = "yokefellow-spot-atomic-yes-v1"
 var yokefellowTestUSDAddress = common.HexToAddress("0x0000000000000000000000000000000000000901")
 
 func (app EVMD) RegisterUpgradeHandlers() {
@@ -119,6 +120,28 @@ func (app EVMD) RegisterUpgradeHandlers() {
 				return nil, err
 			}
 			sdkCtx.Logger().Info("Existing bank tUSD ERC20 interface activated", "address", yokefellowTestUSDAddress.Hex(), "height", plan.Height)
+			return toVM, nil
+		},
+	)
+
+	app.UpgradeKeeper.SetUpgradeHandler(
+		YokefellowAtomicYESUpgrade,
+		func(ctx context.Context, plan upgradetypes.Plan, fromVM module.VersionMap) (module.VersionMap, error) {
+			sdkCtx := sdk.UnwrapSDKContext(ctx)
+			if plan.Name != YokefellowAtomicYESUpgrade || plan.Height != sdkCtx.HeaderInfo().Height {
+				return nil, fmt.Errorf("unexpected atomic YES upgrade plan")
+			}
+			store := sdkCtx.KVStore(app.keys[exchangeStoreKey])
+			if !store.Has(exchangeConfigKey) || !store.Has(exchangePublicQueriesKey) || store.Has(exchangeAtomicYESKey) {
+				return nil, fmt.Errorf("unexpected native exchange release state")
+			}
+			toVM, err := app.ModuleManager.RunMigrations(ctx, app.Configurator(), fromVM)
+			if err != nil { return nil, err }
+			engine, _, err := app.exchangeEngine(sdkCtx)
+			if err != nil { return nil, err }
+			if err := engine.EnableAtomicYES(); err != nil { return nil, err }
+			store.Set(exchangeAtomicYESKey, []byte{1})
+			sdkCtx.Logger().Info("Native YES atomic order quantities activated", "height", plan.Height)
 			return toVM, nil
 		},
 	)

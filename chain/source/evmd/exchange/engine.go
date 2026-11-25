@@ -29,28 +29,33 @@ type Store interface {
 type Market struct {
  ID uint64
  Base, Quote string
- Lot, Tick, MinNotional *big.Int // atomic base units/lot, quote units/(lot*tick), quote units
+ Lot, Tick, MinNotional *big.Int // price base units, quote atoms per tick, minimum quote atoms
+ Atomic bool // quantities are base atoms instead of legacy whole lots
 }
 type Order struct {
- ID, Market, Price, Remaining uint64 // price in ticks, quantity in lots
+ ID, Market, Price uint64
+ Remaining *big.Int // base atoms for Atomic markets, legacy lots otherwise
  Owner string
  Buy bool
 }
 type Balance struct { Available, Locked *big.Int }
 type Fill struct {
- MakerID, Price, Lots uint64
+ MakerID, Price uint64
+ Lots *big.Int
  Maker, Taker string
  Buy bool
  Quote, Fee *big.Int
 }
 type Request struct {
- Market, Price, Lots uint64
+ Market, Price uint64
+ Lots *big.Int
  Buy, Limit bool
  MaxSpend *big.Int // total payment in atomic units, including taker fee
- MinFill uint64 // market orders may partially execute, but not below this bound
+ MinFill *big.Int // nil means zero
 }
 type Result struct {
- OrderID, Filled, Posted uint64
+ OrderID uint64
+ Filled, Posted *big.Int
  Paid, Received, Fee *big.Int
  Fills []Fill
 }
@@ -89,6 +94,47 @@ func write(s Store,k []byte,v any) {
  s.Set(k,raw)
 }
 func (e Engine) Market(id uint64)(Market,bool){return read[Market](e.S,key('m',id))}
+// EnableAtomicYES converts existing YES quantities in place. Prices, order IDs,
+ // priority keys, custody balances and account counts remain unchanged.
+func (e Engine) EnableAtomicYES() error {
+ scale:=new(big.Int).Exp(big.NewInt(10),big.NewInt(18),nil)
+ markets:=map[uint64]Market{}
+ for start:=[]byte{'m'};; {
+  k,v:=e.S.First(start,[]byte{'n'});if v==nil{break}
+  var m Market;if err:=json.Unmarshal(v,&m);err!=nil{return err}
+  if m.Base=="fellow" && !m.Atomic {
+   if m.Lot.Cmp(scale)!=0{return errors.New("unexpected YES price denomination")}
+   markets[m.ID]=m
+  }
+  start=append(append([]byte(nil),k...),0)
+ }
+ // First validate each affected order before changing state.
+ for start:=[]byte{'o'};; {
+  k,v:=e.S.First(start,[]byte{'p'});if v==nil{break}
+  var o Order;if err:=json.Unmarshal(v,&o);err!=nil{return err}
+  if m,ok:=markets[o.Market];ok{
+   if !positive(o.Remaining)||!positive(new(big.Int).Mul(o.Remaining,m.Lot)){return errors.New("invalid YES order quantity during migration")}
+  }
+  start=append(append([]byte(nil),k...),0)
+ }
+ for start:=[]byte{'o'};; {
+  k,v:=e.S.First(start,[]byte{'p'});if v==nil{break}
+  var o Order;if err:=json.Unmarshal(v,&o);err!=nil{return err}
+  if m,ok:=markets[o.Market];ok{
+   o.Remaining=new(big.Int).Mul(o.Remaining,m.Lot)
+   write(e.S,k,o)
+  }
+  start=append(append([]byte(nil),k...),0)
+ }
+ // Deterministic market key order, not Go map iteration.
+ for start:=[]byte{'m'};; {
+  k,v:=e.S.First(start,[]byte{'n'});if v==nil{break}
+  var m Market;if err:=json.Unmarshal(v,&m);err!=nil{return err}
+  if _,ok:=markets[m.ID];ok{m.Atomic=true;write(e.S,k,m)}
+  start=append(append([]byte(nil),k...),0)
+ }
+ return nil
+}
 func (e Engine) CreateMarket(m Market) error {
  if m.ID==0||m.Base==""||m.Quote==""||m.Base==m.Quote||!positive(m.Lot)||!positive(m.Tick)||!positive(m.MinNotional){return errors.New("invalid market")}
  if _,ok:=e.Market(m.ID);ok{return errors.New("market already exists")}
@@ -151,9 +197,32 @@ func (e Engine) remove(o Order){
  n:=e.count(o.Owner);if n==0{panic("corrupt order count")}
  if n==1{e.S.Delete(stringKey('c',o.Owner,""))}else{write(e.S,stringKey('c',o.Owner,""),n-1)}
 }
-func payment(m Market,buy bool,price,lots uint64)(string,*big.Int) {
- if buy{return m.Quote,mul(mul(m.Tick,price),lots)}
- return m.Base,mul(m.Lot,lots)
+func minBig(a,b *big.Int)*big.Int{if a.Cmp(b)<0{return clone(a)};return clone(b)}
+func quoteFor(m Market,price uint64,qty *big.Int)*big.Int{
+ value:=new(big.Int).Mul(mul(m.Tick,price),qty)
+ if !m.Atomic{return value}
+ // A bank quote coin cannot settle below one atomic quote unit. Round
+ // the remaining order's liability up; incremental fills use its difference.
+ return new(big.Int).Quo(add(value,sub(m.Lot,big.NewInt(1))),m.Lot)
+}
+func baseFor(m Market,qty *big.Int)*big.Int{
+ if m.Atomic{return clone(qty)}
+ return new(big.Int).Mul(m.Lot,qty)
+}
+func payment(m Market,buy bool,price uint64,qty *big.Int)(string,*big.Int) {
+ if buy{return m.Quote,quoteFor(m,price,qty)}
+ return m.Base,baseFor(m,qty)
+}
+func fillPayment(m Market,maker Order,qty *big.Int)(base,quote *big.Int){
+ base=baseFor(m,qty)
+ quote=sub(quoteFor(m,maker.Price,maker.Remaining),quoteFor(m,maker.Price,sub(maker.Remaining,qty)))
+ return
+}
+func validNotional(m Market,price uint64,qty *big.Int)bool{
+ raw:=new(big.Int).Mul(mul(m.Tick,price),qty)
+ minimum:=clone(m.MinNotional)
+ if m.Atomic{minimum.Mul(minimum,m.Lot)}
+ return raw.Cmp(minimum)>=0 && positive(quoteFor(m,price,qty))
 }
 func (e Engine) Cancel(owner string,id uint64)error{
  o,ok:=e.Order(id);if !ok||o.Owner!=owner{return errors.New("order not owned by caller")}
@@ -164,37 +233,46 @@ func (e Engine) Cancel(owner string,id uint64)error{
 }
 func crosses(buy bool,limit,price uint64)bool{if buy{return price<=limit};return price>=limit}
 func (e Engine) Submit(owner string,r Request)(Result,error){
- out:=Result{Paid:zero(),Received:zero(),Fee:zero()}
+ out:=Result{Filled:zero(),Posted:zero(),Paid:zero(),Received:zero(),Fee:zero()}
  m,ok:=e.Market(r.Market)
- if !ok||owner==""||e.Treasury==""||r.Price==0||r.Lots==0||r.MinFill>r.Lots||!positive(r.MaxSpend){return out,errors.New("invalid order")}
- if r.Limit&&r.MinFill!=0{return out,errors.New("min fill only applies to immediate orders")}
- notional:=mul(mul(m.Tick,r.Price),r.Lots)
- if !positive(notional)||notional.Cmp(m.MinNotional)<0||!positive(mul(m.Lot,r.Lots)){return out,errors.New("invalid order size or minimum notional")}
- payDenom,_:=payment(m,r.Buy,r.Price,1)
- receiveDenom:=m.Base;if !r.Buy{receiveDenom=m.Quote}
+ if r.MinFill==nil{r.MinFill=zero()}
+ if !ok||owner==""||e.Treasury==""||r.Price==0||!positive(r.Lots)||!valid(r.MinFill)||r.MinFill.Cmp(r.Lots)>0||!positive(r.MaxSpend){return out,errors.New("invalid order")}
+ if r.Limit&&r.MinFill.Sign()!=0{return out,errors.New("min fill only applies to immediate orders")}
+ if !validNotional(m,r.Price,r.Lots)||!positive(baseFor(m,r.Lots)){return out,errors.New("invalid order size or minimum notional")}
+ payDenom:=m.Base;receiveDenom:=m.Quote
+ if r.Buy{payDenom=m.Quote;receiveDenom=m.Base}
  grossPaid:=zero()
- for out.Filled<r.Lots&&len(out.Fills)<MaxMatches{
+ for out.Filled.Cmp(r.Lots)<0&&len(out.Fills)<MaxMatches{
   maker,found:=e.Best(r.Market,!r.Buy)
   if !found||!crosses(r.Buy,r.Price,maker.Price){break}
   if maker.Owner==owner{return out,errors.New("self trade prevented; cancel resting order first")}
-  lots:=min(r.Lots-out.Filled,maker.Remaining)
+  lots:=minBig(sub(r.Lots,out.Filled),maker.Remaining)
   available:=e.Balance(owner,payDenom).Available
-  // Cumulative fee rounding avoids charging more merely because liquidity is split.
-  cost:=func(n uint64)*big.Int{
-   _,p:=payment(m,r.Buy,maker.Price,n)
+  cost:=func(n *big.Int)*big.Int{
+   base,quote:=fillPayment(m,maker,n)
+   p:=base;if r.Buy{p=quote}
    return add(p,sub(fee(add(grossPaid,p)),out.Fee))
   }
-  affordable:=func(n uint64)bool{
+  affordable:=func(n *big.Int)bool{
    c:=cost(n);return c.Cmp(available)<=0&&add(out.Paid,c).Cmp(r.MaxSpend)<=0
   }
   if !affordable(lots){
    if r.Limit{return out,errors.New("insufficient limit-order funding")}
-   lo,hi:=uint64(0),lots
-   for lo<hi{mid:=lo+(hi-lo)/2+(hi-lo)%2;if affordable(mid){lo=mid}else{hi=mid-1}}
-   lots=lo;if lots==0{break}
+   lo,hi:=zero(),clone(lots)
+   for lo.Cmp(hi)<0{
+    mid:=new(big.Int).Rsh(add(add(lo,hi),big.NewInt(1)),1)
+    if affordable(mid){lo=mid}else{hi=sub(mid,big.NewInt(1))}
+   }
+   lots=lo;if lots.Sign()==0{break}
   }
-  _,p:=payment(m,r.Buy,maker.Price,lots)
-  _,receive:=payment(m,!r.Buy,maker.Price,lots)
+  base,quote:=fillPayment(m,maker,lots)
+  // No free fills. The quote delta may be zero for a sub-quote-atom
+  // partial fill; increase quantity or wait for a larger incoming order.
+  if !positive(base)||!positive(quote){
+   if r.Limit||out.Filled.Sign()==0{return out,errors.New("fill below atomic quote settlement precision")}
+   break
+  }
+  p,receive:=base,quote;if r.Buy{p,receive=quote,base}
   nextGross:=add(grossPaid,p);newFee:=fee(nextGross);deltaFee:=sub(newFee,out.Fee)
   debit:=add(p,deltaFee)
   if err:=e.change(owner,payDenom,new(big.Int).Neg(debit),zero());err!=nil{return out,err}
@@ -202,14 +280,13 @@ func (e Engine) Submit(owner string,r Request)(Result,error){
   if err:=e.change(maker.Owner,receiveDenom,zero(),new(big.Int).Neg(receive));err!=nil{return out,err}
   if err:=e.change(owner,receiveDenom,receive,zero());err!=nil{return out,err}
   if deltaFee.Sign()>0{if err:=e.change(e.Treasury,payDenom,deltaFee,zero());err!=nil{return out,err}}
-  maker.Remaining-=lots
-  if maker.Remaining==0{e.remove(maker)}else{write(e.S,key('o',maker.ID),maker)}
-  out.Filled+=lots;out.Paid=add(out.Paid,debit);out.Received=add(out.Received,receive);out.Fee=newFee;grossPaid=nextGross
-  out.Fills=append(out.Fills,Fill{MakerID:maker.ID,Maker:maker.Owner,Taker:owner,Buy:r.Buy,Price:maker.Price,Lots:lots,Quote:mul(mul(m.Tick,maker.Price),lots),Fee:deltaFee})
+  maker.Remaining=sub(maker.Remaining,lots)
+  if maker.Remaining.Sign()==0{e.remove(maker)}else{write(e.S,key('o',maker.ID),maker)}
+  out.Filled=add(out.Filled,lots);out.Paid=add(out.Paid,debit);out.Received=add(out.Received,receive);out.Fee=newFee;grossPaid=nextGross
+  out.Fills=append(out.Fills,Fill{MakerID:maker.ID,Maker:maker.Owner,Taker:owner,Buy:r.Buy,Price:maker.Price,Lots:lots,Quote:quote,Fee:deltaFee})
  }
- remaining:=r.Lots-out.Filled
- if r.Limit&&remaining>0{
-  // Never leave a crossed book when the work cap was reached.
+ remaining:=sub(r.Lots,out.Filled)
+ if r.Limit&&remaining.Sign()>0{
   if best,ok:=e.Best(r.Market,!r.Buy);ok&&crosses(r.Buy,r.Price,best.Price){return out,errors.New("matching work limit; submit a smaller order")}
   if e.count(owner)>=MaxOpenOrders{return out,errors.New("open order limit")}
   denom,reserve:=payment(m,r.Buy,r.Price,remaining)
@@ -221,6 +298,6 @@ func (e Engine) Submit(owner string,r Request)(Result,error){
   write(e.S,stringKey('c',owner,""),e.count(owner)+1)
   out.OrderID=seq;out.Posted=remaining
  }
- if out.Filled<r.MinFill||(!r.Limit&&out.Filled==0){return out,errors.New("insufficient executable liquidity")}
+ if out.Filled.Cmp(r.MinFill)<0||(!r.Limit&&out.Filled.Sign()==0){return out,errors.New("insufficient executable liquidity")}
  return out,nil
 }

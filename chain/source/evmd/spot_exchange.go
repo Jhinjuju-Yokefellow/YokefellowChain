@@ -25,6 +25,7 @@ var exchangeAddress = common.HexToAddress("0x00000000000000000000000000000000000
 var exchangeConfigKey = []byte("config")
 // Non-genesis state enables this only via the approved release upgrade.
 var exchangePublicQueriesKey = []byte("public_queries_v1")
+var exchangeAtomicYESKey = []byte("atomic_yes_v1")
 var exchangeAssetPrefix = []byte("asset/")
 
 // The engine owns a dedicated consensus KV store. No offchain service can
@@ -71,6 +72,7 @@ func (app *EVMD) initExchange(ctx sdk.Context,raw json.RawMessage)error{
  store.Set(exchangeConfigKey,cfg)
  // New chains created from this release already include the corrected behavior.
  store.Set(exchangePublicQueriesKey,[]byte{1})
+ store.Set(exchangeAtomicYESKey,[]byte{1})
  return nil
 }
 func (app *EVMD) exportExchange(ctx sdk.Context,g GenesisState,modules []string)error{
@@ -120,13 +122,19 @@ func (p *exchangePrecompile) Run(evm *vm.EVM,c *vm.Contract,readonly bool)([]byt
    if owner!=cfg.Authority{return nil,fmt.Errorf("market admission restricted")}
    base,quote:=a[1].(string),a[2].(string)
    if err:=checkDenom(base);err!=nil{return nil,err};if err:=checkDenom(quote);err!=nil{return nil,err}
-   if err:=e.CreateMarket(exchange.Market{ID:a[0].(uint64),Base:base,Quote:quote,Lot:a[3].(*big.Int),Tick:a[4].(*big.Int),MinNotional:a[5].(*big.Int)});err!=nil{return nil,err}
+   atomic:=store.Has(exchangeAtomicYESKey)&&base=="fellow"
+   if atomic&&a[3].(*big.Int).Cmp(new(big.Int).Exp(big.NewInt(10),big.NewInt(18),nil))!=0{return nil,fmt.Errorf("YES price must be quoted per YES")}
+   if err:=e.CreateMarket(exchange.Market{ID:a[0].(uint64),Base:base,Quote:quote,Lot:a[3].(*big.Int),Tick:a[4].(*big.Int),MinNotional:a[5].(*big.Int),Atomic:atomic});err!=nil{return nil,err}
    for _,d:=range []string{base,quote}{store.Set(append(append([]byte(nil),exchangeAssetPrefix...),[]byte(d)...),[]byte{1})}
    if err:=p.emit(ctx,evm.StateDB,"MarketCreated",a[0],base,quote);err!=nil{return nil,err}
    return m.Outputs.Pack(true)
   case "market":
    v,ok:=e.Market(a[0].(uint64));if !ok{return nil,fmt.Errorf("unknown market")}
    return m.Outputs.Pack(v.Base,v.Quote,v.Lot,v.Tick,v.MinNotional)
+  case "marketPrecision":
+   v,ok:=e.Market(a[0].(uint64));if !ok{return nil,fmt.Errorf("unknown market")}
+   unit:=v.Lot;if v.Atomic{unit=big.NewInt(1)}
+   return m.Outputs.Pack(unit,v.Lot,v.Atomic)
   case "walletBalance":
    d:=a[1].(string);if !asset(d){return nil,fmt.Errorf("unregistered asset")}
    return m.Outputs.Pack(p.app.BankKeeper.GetBalance(ctx,sdk.AccAddress(a[0].(common.Address).Bytes()),d).Amount.BigInt())
@@ -146,12 +154,16 @@ func (p *exchangePrecompile) Run(evm *vm.EVM,c *vm.Contract,readonly bool)([]byt
    }
    if err:=p.emit(ctx,evm.StateDB,"CustodyChanged",c.Caller(),d,n,m.Name=="deposit");err!=nil{return nil,err}
    return m.Outputs.Pack(true)
-  case "submit":
-   req:=exchange.Request{Market:a[0].(uint64),Buy:a[1].(bool),Limit:a[2].(bool),Price:a[3].(uint64),Lots:a[4].(uint64),MaxSpend:a[5].(*big.Int),MinFill:a[6].(uint64)}
+  case "submit","submitAtomic":
+   atomic:=m.Name=="submitAtomic"
+   var qty,minFill *big.Int
+   if atomic{qty=a[4].(*big.Int);minFill=a[6].(*big.Int)}else{qty=new(big.Int).SetUint64(a[4].(uint64));minFill=new(big.Int).SetUint64(a[6].(uint64))}
+   req:=exchange.Request{Market:a[0].(uint64),Buy:a[1].(bool),Limit:a[2].(bool),Price:a[3].(uint64),Lots:qty,MaxSpend:a[5].(*big.Int),MinFill:minFill}
    // Authorize wallet funding only up to the signed maximum payment.
    // Available exchange funds are consumed first. Temporarily credit the
    // spendable shortfall, settle, then move only the amount actually used.
    market,ok:=e.Market(req.Market);if !ok{return nil,fmt.Errorf("unknown market")}
+   if market.Atomic!=atomic{return nil,fmt.Errorf("wrong order quantity API for market precision")}
    denom:=market.Base;if req.Buy{denom=market.Quote}
    available:=e.Balance(owner,denom).Available
    topup:=new(big.Int).Sub(req.MaxSpend,available)
@@ -171,22 +183,35 @@ func (p *exchangePrecompile) Run(evm *vm.EVM,c *vm.Contract,readonly bool)([]byt
      if err:=p.emit(ctx,evm.StateDB,"CustodyChanged",c.Caller(),denom,funded,true);err!=nil{return nil,err}
     }
    }
-   for _,f:=range r.Fills{if err:=p.emit(ctx,evm.StateDB,"Trade",req.Market,f.MakerID,common.HexToAddress(f.Maker),c.Caller(),f.Buy,f.Price,f.Lots,f.Quote,f.Fee);err!=nil{return nil,err}}
-   if r.OrderID!=0{if err:=p.emit(ctx,evm.StateDB,"OrderPosted",req.Market,r.OrderID,c.Caller(),req.Buy,req.Price,r.Posted);err!=nil{return nil,err}}
-   return m.Outputs.Pack(r.OrderID,r.Filled,r.Posted,r.Paid,r.Received,r.Fee)
+   for _,f:=range r.Fills{
+    name:="Trade";var amount interface{}=f.Lots.Uint64();if atomic{name="TradeAtomic";amount=f.Lots}
+    if err:=p.emit(ctx,evm.StateDB,name,req.Market,f.MakerID,common.HexToAddress(f.Maker),c.Caller(),f.Buy,f.Price,amount,f.Quote,f.Fee);err!=nil{return nil,err}
+   }
+   if r.OrderID!=0{
+    name:="OrderPosted";var amount interface{}=r.Posted.Uint64();if atomic{name="OrderPostedAtomic";amount=r.Posted}
+    if err:=p.emit(ctx,evm.StateDB,name,req.Market,r.OrderID,c.Caller(),req.Buy,req.Price,amount);err!=nil{return nil,err}
+   }
+   if atomic{return m.Outputs.Pack(r.OrderID,r.Filled,r.Posted,r.Paid,r.Received,r.Fee)}
+   return m.Outputs.Pack(r.OrderID,r.Filled.Uint64(),r.Posted.Uint64(),r.Paid,r.Received,r.Fee)
   case "cancel":
    id:=a[0].(uint64);o,ok:=e.Order(id);if !ok{return nil,fmt.Errorf("unknown order")}
    if err:=e.Cancel(owner,id);err!=nil{return nil,err}
    if err:=p.emit(ctx,evm.StateDB,"OrderCancelled",o.Market,id,c.Caller());err!=nil{return nil,err}
    return m.Outputs.Pack(true)
-  case "book":
+  case "book","bookAtomic":
+   v,ok:=e.Market(a[0].(uint64));if !ok||v.Atomic!=(m.Name=="bookAtomic"){return nil,fmt.Errorf("wrong book quantity API for market precision")}
    orders:=e.Book(a[0].(uint64),a[1].(bool),a[2].(uint64),a[3].(uint64),a[4].(uint64))
-   ids,prices,lots:=[]uint64{},[]uint64{},[]uint64{};owners:=[]common.Address{}
-   for _,o:=range orders{ids=append(ids,o.ID);prices=append(prices,o.Price);lots=append(lots,o.Remaining);owners=append(owners,common.HexToAddress(o.Owner))}
+   ids,prices,lots:=[]uint64{},[]uint64{},[]uint64{};amounts:=[]*big.Int{};owners:=[]common.Address{}
+   for _,o:=range orders{ids=append(ids,o.ID);prices=append(prices,o.Price);lots=append(lots,o.Remaining.Uint64());amounts=append(amounts,o.Remaining);owners=append(owners,common.HexToAddress(o.Owner))}
+   if v.Atomic{return m.Outputs.Pack(ids,prices,amounts,owners)}
    return m.Outputs.Pack(ids,prices,lots,owners)
-  case "order":
-   o,ok:=e.Order(a[0].(uint64));if !ok{return m.Outputs.Pack(false,uint64(0),common.Address{},false,uint64(0),uint64(0))}
-   return m.Outputs.Pack(true,o.Market,common.HexToAddress(o.Owner),o.Buy,o.Price,o.Remaining)
+  case "order","orderAtomic":
+   atomic:=m.Name=="orderAtomic"
+   o,ok:=e.Order(a[0].(uint64))
+   if !ok{if atomic{return m.Outputs.Pack(false,uint64(0),common.Address{},false,uint64(0),big.NewInt(0))};return m.Outputs.Pack(false,uint64(0),common.Address{},false,uint64(0),uint64(0))}
+   v,ok:=e.Market(o.Market);if !ok||v.Atomic!=atomic{return nil,fmt.Errorf("wrong order quantity API for market precision")}
+   if atomic{return m.Outputs.Pack(true,o.Market,common.HexToAddress(o.Owner),o.Buy,o.Price,o.Remaining)}
+   return m.Outputs.Pack(true,o.Market,common.HexToAddress(o.Owner),o.Buy,o.Price,o.Remaining.Uint64())
   }
   return nil,fmt.Errorf("unknown exchange method")
  })
@@ -196,4 +221,4 @@ func (p *exchangePrecompile) emit(ctx sdk.Context,db vm.StateDB,name string,args
  db.AddLog(&ethtypes.Log{Address:p.Address(),Topics:[]common.Hash{event.ID},Data:data,BlockNumber:uint64(ctx.BlockHeight())});return nil
 }
 
-const exchangeABI = `[{"type":"function","name":"createMarket","stateMutability":"nonpayable","inputs":[{"name":"id","type":"uint64"},{"name":"base","type":"string"},{"name":"quote","type":"string"},{"name":"lot","type":"uint256"},{"name":"tick","type":"uint256"},{"name":"minNotional","type":"uint256"}],"outputs":[{"name":"ok","type":"bool"}]},{"type":"function","name":"market","stateMutability":"view","inputs":[{"name":"id","type":"uint64"}],"outputs":[{"name":"base","type":"string"},{"name":"quote","type":"string"},{"name":"lot","type":"uint256"},{"name":"tick","type":"uint256"},{"name":"minNotional","type":"uint256"}]},{"type":"function","name":"walletBalance","stateMutability":"view","inputs":[{"name":"owner","type":"address"},{"name":"denom","type":"string"}],"outputs":[{"name":"amount","type":"uint256"}]},{"type":"function","name":"balance","stateMutability":"view","inputs":[{"name":"owner","type":"address"},{"name":"denom","type":"string"}],"outputs":[{"name":"available","type":"uint256"},{"name":"locked","type":"uint256"}]},{"type":"function","name":"deposit","stateMutability":"nonpayable","inputs":[{"name":"denom","type":"string"},{"name":"amount","type":"uint256"}],"outputs":[{"name":"ok","type":"bool"}]},{"type":"function","name":"withdraw","stateMutability":"nonpayable","inputs":[{"name":"denom","type":"string"},{"name":"amount","type":"uint256"}],"outputs":[{"name":"ok","type":"bool"}]},{"type":"function","name":"submit","stateMutability":"nonpayable","inputs":[{"name":"market","type":"uint64"},{"name":"buy","type":"bool"},{"name":"limit","type":"bool"},{"name":"price","type":"uint64"},{"name":"lots","type":"uint64"},{"name":"maxSpend","type":"uint256"},{"name":"minFill","type":"uint64"}],"outputs":[{"name":"orderId","type":"uint64"},{"name":"filled","type":"uint64"},{"name":"posted","type":"uint64"},{"name":"paid","type":"uint256"},{"name":"received","type":"uint256"},{"name":"fee","type":"uint256"}]},{"type":"function","name":"cancel","stateMutability":"nonpayable","inputs":[{"name":"id","type":"uint64"}],"outputs":[{"name":"ok","type":"bool"}]},{"type":"function","name":"book","stateMutability":"view","inputs":[{"name":"market","type":"uint64"},{"name":"buy","type":"bool"},{"name":"afterPrice","type":"uint64"},{"name":"afterID","type":"uint64"},{"name":"limit","type":"uint64"}],"outputs":[{"name":"ids","type":"uint64[]"},{"name":"prices","type":"uint64[]"},{"name":"lots","type":"uint64[]"},{"name":"owners","type":"address[]"}]},{"type":"function","name":"order","stateMutability":"view","inputs":[{"name":"id","type":"uint64"}],"outputs":[{"name":"exists","type":"bool"},{"name":"market","type":"uint64"},{"name":"owner","type":"address"},{"name":"buy","type":"bool"},{"name":"price","type":"uint64"},{"name":"lots","type":"uint64"}]},{"type":"event","name":"MarketCreated","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"base","type":"string","indexed":false},{"name":"quote","type":"string","indexed":false}]},{"type":"event","name":"CustodyChanged","anonymous":false,"inputs":[{"name":"owner","type":"address","indexed":false},{"name":"denom","type":"string","indexed":false},{"name":"amount","type":"uint256","indexed":false},{"name":"deposit","type":"bool","indexed":false}]},{"type":"event","name":"Trade","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"makerId","type":"uint64","indexed":false},{"name":"maker","type":"address","indexed":false},{"name":"taker","type":"address","indexed":false},{"name":"buy","type":"bool","indexed":false},{"name":"price","type":"uint64","indexed":false},{"name":"lots","type":"uint64","indexed":false},{"name":"quote","type":"uint256","indexed":false},{"name":"fee","type":"uint256","indexed":false}]},{"type":"event","name":"OrderPosted","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"orderId","type":"uint64","indexed":false},{"name":"owner","type":"address","indexed":false},{"name":"buy","type":"bool","indexed":false},{"name":"price","type":"uint64","indexed":false},{"name":"lots","type":"uint64","indexed":false}]},{"type":"event","name":"OrderCancelled","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"orderId","type":"uint64","indexed":false},{"name":"owner","type":"address","indexed":false}]}]`
+const exchangeABI = `[{"type":"function","name":"createMarket","stateMutability":"nonpayable","inputs":[{"name":"id","type":"uint64"},{"name":"base","type":"string"},{"name":"quote","type":"string"},{"name":"lot","type":"uint256"},{"name":"tick","type":"uint256"},{"name":"minNotional","type":"uint256"}],"outputs":[{"name":"ok","type":"bool"}]},{"type":"function","name":"market","stateMutability":"view","inputs":[{"name":"id","type":"uint64"}],"outputs":[{"name":"base","type":"string"},{"name":"quote","type":"string"},{"name":"lot","type":"uint256"},{"name":"tick","type":"uint256"},{"name":"minNotional","type":"uint256"}]},{"type":"function","name":"walletBalance","stateMutability":"view","inputs":[{"name":"owner","type":"address"},{"name":"denom","type":"string"}],"outputs":[{"name":"amount","type":"uint256"}]},{"type":"function","name":"balance","stateMutability":"view","inputs":[{"name":"owner","type":"address"},{"name":"denom","type":"string"}],"outputs":[{"name":"available","type":"uint256"},{"name":"locked","type":"uint256"}]},{"type":"function","name":"deposit","stateMutability":"nonpayable","inputs":[{"name":"denom","type":"string"},{"name":"amount","type":"uint256"}],"outputs":[{"name":"ok","type":"bool"}]},{"type":"function","name":"withdraw","stateMutability":"nonpayable","inputs":[{"name":"denom","type":"string"},{"name":"amount","type":"uint256"}],"outputs":[{"name":"ok","type":"bool"}]},{"type":"function","name":"submit","stateMutability":"nonpayable","inputs":[{"name":"market","type":"uint64"},{"name":"buy","type":"bool"},{"name":"limit","type":"bool"},{"name":"price","type":"uint64"},{"name":"lots","type":"uint64"},{"name":"maxSpend","type":"uint256"},{"name":"minFill","type":"uint64"}],"outputs":[{"name":"orderId","type":"uint64"},{"name":"filled","type":"uint64"},{"name":"posted","type":"uint64"},{"name":"paid","type":"uint256"},{"name":"received","type":"uint256"},{"name":"fee","type":"uint256"}]},{"type":"function","name":"cancel","stateMutability":"nonpayable","inputs":[{"name":"id","type":"uint64"}],"outputs":[{"name":"ok","type":"bool"}]},{"type":"function","name":"book","stateMutability":"view","inputs":[{"name":"market","type":"uint64"},{"name":"buy","type":"bool"},{"name":"afterPrice","type":"uint64"},{"name":"afterID","type":"uint64"},{"name":"limit","type":"uint64"}],"outputs":[{"name":"ids","type":"uint64[]"},{"name":"prices","type":"uint64[]"},{"name":"lots","type":"uint64[]"},{"name":"owners","type":"address[]"}]},{"type":"function","name":"order","stateMutability":"view","inputs":[{"name":"id","type":"uint64"}],"outputs":[{"name":"exists","type":"bool"},{"name":"market","type":"uint64"},{"name":"owner","type":"address"},{"name":"buy","type":"bool"},{"name":"price","type":"uint64"},{"name":"lots","type":"uint64"}]},{"type":"event","name":"MarketCreated","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"base","type":"string","indexed":false},{"name":"quote","type":"string","indexed":false}]},{"type":"event","name":"CustodyChanged","anonymous":false,"inputs":[{"name":"owner","type":"address","indexed":false},{"name":"denom","type":"string","indexed":false},{"name":"amount","type":"uint256","indexed":false},{"name":"deposit","type":"bool","indexed":false}]},{"type":"event","name":"Trade","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"makerId","type":"uint64","indexed":false},{"name":"maker","type":"address","indexed":false},{"name":"taker","type":"address","indexed":false},{"name":"buy","type":"bool","indexed":false},{"name":"price","type":"uint64","indexed":false},{"name":"lots","type":"uint64","indexed":false},{"name":"quote","type":"uint256","indexed":false},{"name":"fee","type":"uint256","indexed":false}]},{"type":"event","name":"OrderPosted","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"orderId","type":"uint64","indexed":false},{"name":"owner","type":"address","indexed":false},{"name":"buy","type":"bool","indexed":false},{"name":"price","type":"uint64","indexed":false},{"name":"lots","type":"uint64","indexed":false}]},{"type":"event","name":"OrderCancelled","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"orderId","type":"uint64","indexed":false},{"name":"owner","type":"address","indexed":false}]},{"type":"function","name":"submitAtomic","stateMutability":"nonpayable","inputs":[{"name":"market","type":"uint64"},{"name":"buy","type":"bool"},{"name":"limit","type":"bool"},{"name":"price","type":"uint64"},{"name":"lots","type":"uint256"},{"name":"maxSpend","type":"uint256"},{"name":"minFill","type":"uint256"}],"outputs":[{"name":"orderId","type":"uint64"},{"name":"filled","type":"uint256"},{"name":"posted","type":"uint256"},{"name":"paid","type":"uint256"},{"name":"received","type":"uint256"},{"name":"fee","type":"uint256"}]},{"type":"function","name":"bookAtomic","stateMutability":"view","inputs":[{"name":"market","type":"uint64"},{"name":"buy","type":"bool"},{"name":"afterPrice","type":"uint64"},{"name":"afterID","type":"uint64"},{"name":"limit","type":"uint64"}],"outputs":[{"name":"ids","type":"uint64[]"},{"name":"prices","type":"uint64[]"},{"name":"lots","type":"uint256[]"},{"name":"owners","type":"address[]"}]},{"type":"function","name":"orderAtomic","stateMutability":"view","inputs":[{"name":"id","type":"uint64"}],"outputs":[{"name":"exists","type":"bool"},{"name":"market","type":"uint64"},{"name":"owner","type":"address"},{"name":"buy","type":"bool"},{"name":"price","type":"uint64"},{"name":"lots","type":"uint256"}]},{"type":"event","name":"TradeAtomic","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"makerId","type":"uint64","indexed":false},{"name":"maker","type":"address","indexed":false},{"name":"taker","type":"address","indexed":false},{"name":"buy","type":"bool","indexed":false},{"name":"price","type":"uint64","indexed":false},{"name":"lots","type":"uint256","indexed":false},{"name":"quote","type":"uint256","indexed":false},{"name":"fee","type":"uint256","indexed":false}]},{"type":"event","name":"OrderPostedAtomic","anonymous":false,"inputs":[{"name":"market","type":"uint64","indexed":false},{"name":"orderId","type":"uint64","indexed":false},{"name":"owner","type":"address","indexed":false},{"name":"buy","type":"bool","indexed":false},{"name":"price","type":"uint64","indexed":false},{"name":"lots","type":"uint256","indexed":false}]},{"type":"function","name":"marketPrecision","stateMutability":"view","inputs":[{"name":"id","type":"uint64"}],"outputs":[{"name":"quantityUnit","type":"uint256"},{"name":"priceBaseUnits","type":"uint256"},{"name":"atomic","type":"bool"}]}]`
