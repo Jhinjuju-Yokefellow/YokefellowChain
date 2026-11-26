@@ -28,6 +28,6 @@ A valid aggregate signature proves threshold authorization under the group key; 
 
 ## Verification boundary
 
-Added published quicknet round 42 known-answer test to the existing chain verifier. This is an independent interoperability vector, not the selected production key. Group import tests exercise structural policy only, not cryptography. No DKG ceremony has run, no daemon or chain has started, no new genesis is activated, and no monetary policy changed. Actual four-node DKG, one-node outage, resharing, proof verification and EVM callback tests remain required.
+The previously unverified quicknet round 42 fixture has been replaced by the upstream drand-client walkthrough round 38 RFC9380 known-answer fixture, pinned to commit a9c24d4c58e6bb90e198ed25c17fdaece65387ae. The replacement test has not yet run. This is an independent interoperability vector, not the selected production key. Group import tests exercise structural policy only, not cryptography. No DKG ceremony has run, no daemon or chain has started, no new genesis is activated, and no monetary policy changed. Actual four-node DKG, one-node outage, resharing, proof verification and EVM callback tests remain required.
 
 Sources: https://docs.drand.love/operator/drand-cli/ ; https://docs.drand.love/docs/specification/ ; https://github.com/drand/drand/releases/tag/v2.1.8 .
