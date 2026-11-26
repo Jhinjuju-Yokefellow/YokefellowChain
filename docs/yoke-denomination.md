@@ -1,0 +1,5 @@
+# Native YES denomination
+
+Founder decision: YES remains the 18-decimal native currency; one indivisible unit is a Yoke (plural Yokes), bank denom `yoke`. Fellows describes people, not monetary units. This changes the fresh source/genesis and client interfaces, not the supply ceiling, yearly issuance, gas price magnitude, exchange fees or rewards policy.
+
+Historical `fellow`/`ayes` state and historical Railway replay scripts are not migrated. The existing Railway Dockerfile composes historical binaries from the current source overlay, so it must NOT be built from the fresh Yoke revision to replay the old network. Keep the prior historical deployment pinned to its exact tested release; a new genesis-aware deployment configuration must be reviewed before publishing a fresh chain. Existing signed transactions and node homes must not be reused. The fresh local chain IDs still need final selection before live deployment. New source paths are `.sandbox/yokefellow-yokes` and `.sandbox/native-yes-yokes`. No validator key or node state has been changed.

@@ -9,7 +9,7 @@
 | Cosmos chain ID | yokefellow-dev-1 |
 | EVM chain ID | 84532026 (provisional) |
 | Bech32 prefix | yoke |
-| Native denom | fellow |
+| Native denom | yoke |
 | YES exponent | 18 |
 | Genesis validators | 4 |
 | Local genesis funds | 1,000 **test** YES per validator, 4,000 **test** YES total |
@@ -102,7 +102,7 @@ i=0
 ./.sandbox/yokefellow-evm/build/evmd start \
   --home "$PWD/.sandbox/native-yes-genesis/node$i/evmd" \
   --chain-id yokefellow-dev-1 \
-  --minimum-gas-prices 0.000006fellow
+  --minimum-gas-prices 0.000006yoke
 ~~~
 
 Then check common-height block agreement with the existing read-only verifier:
@@ -113,8 +113,12 @@ python3 scripts/verify-localnet.py --chain-id yokefellow-dev-1 \
   http://127.0.0.1:36659 http://127.0.0.1:36660
 ~~~
 
-**Required live acceptance:** four new validators reach consensus, eth_chainId is **0x509db3a** (84532026), native YES transfers and gas debit correctly, Cosmos bank transfers/bonding use fellow, restarts preserve blocks, and the original local-4221 four-node verification still passes.
+**Required live acceptance:** four new validators reach consensus, eth_chainId is **0x509db3a** (84532026), native YES transfers and gas debit correctly, Cosmos bank transfers/bonding use yoke, restarts preserve blocks, and the original local-4221 four-node verification still passes.
 
 The original runtime acceptance checks have now been observed on the four-node local devnet. Python unit tests alone are never a substitute for live checks. The next isolated milestone is a fifth-node join and controlled validator rotation; see [validator onboarding and rotation](validator-rotation.md). Do **not** attempt production YES issuance, a real USDC bridge or existing contract migration based on local tests.
 
 Never commit or reuse generated keys, expose test signing endpoints publicly, or mistake this local validator group for a secure permissionless network.
+
+## Fresh Yoke denomination boundary
+
+New source forks default to `.sandbox/yokefellow-yokes` and new genesis outputs to `.sandbox/native-yes-yokes`. All previous genesis paths, historical binary artifacts and validator keys must remain separate. The existing local chain IDs are still provisional; do not reuse old signed transactions or connect this candidate to an existing ledger. Historical recovery instructions above apply only to their original source revision. Do not use `--resume` on a pre-rename source tree. Compile and validate the candidate first. No public issuance or validator policy change.

@@ -28,7 +28,7 @@ make build
 
 Only after successful compilation, create a separate disposable genesis with `--enable-test-exchange`. It uses the existing devnet ports and identity; never start it concurrently on those ports or point existing clients at it without updating their chain fingerprint. Production upgrades, export/reimport of active exchange state, custody adapter for external ERC-20s, full EVM integration tests and execution benchmarks remain required. Active state export deliberately fails rather than silently lose funds or orders.
 
-The public ABI is in `chain/abi/spot-exchange.json`. Example development market: base `fellow`, quote `tusd`, lot 1000000000000000000 (one YES), tick 1 (0.000001 tUSD per YES), minimum notional 100000 (0.10 tUSD). Values are development defaults, not final production policy.
+The public ABI is in `chain/abi/spot-exchange.json`. Example development market: base `yoke`, quote `tusd`, lot 1000000000000000000 (one YES), tick 1 (0.000001 tUSD per YES), minimum notional 100000 (0.10 tUSD). Values are development defaults, not final production policy.
 
 ## Full-precision YES release
 
