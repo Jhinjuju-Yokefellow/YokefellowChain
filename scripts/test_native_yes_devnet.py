@@ -22,12 +22,12 @@ def sample():
                      "minter": {"inflation": "0.13", "annual_provisions": "10.0"}},
             "gov": {"params": {"min_deposit": [{"denom": "stake", "amount": "1"}], "expedited_min_deposit": [{"denom": "stake", "amount": "2"}]}},
             "bank": {"denom_metadata": [], "balances": [
-                {"address": f"yoke1test{i}", "coins": [{"denom": "fellow", "amount": str(app.TEST_ACCOUNT_FELLOWS)}]}
+                {"address": f"yoke1test{i}", "coins": [{"denom": "yoke", "amount": str(app.TEST_ACCOUNT_YOKES)}]}
                 for i in range(app.NODES)],
-                "supply": [{"denom": "fellow", "amount": str(app.NODES * app.TEST_ACCOUNT_FELLOWS)}]},
+                "supply": [{"denom": "yoke", "amount": str(app.NODES * app.TEST_ACCOUNT_YOKES)}]},
             "erc20": {"native_precompiles": [], "token_pairs": []},
             "feemarket": {"params": {"no_base_fee": False}},
-            "genutil": {"gen_txs": [{"body": {"messages": [{"@type": "/cosmos.staking.v1beta1.MsgCreateValidator", "value": {"denom": "fellow", "amount": "100000000"}}]}} for _ in range(app.NODES)]},
+            "genutil": {"gen_txs": [{"body": {"messages": [{"@type": "/cosmos.staking.v1beta1.MsgCreateValidator", "value": {"denom": "yoke", "amount": "100000000"}}]}} for _ in range(app.NODES)]},
         },
     }
 
@@ -43,7 +43,7 @@ class NativeYESDevnetTests(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(genesis, sort_keys=True))
             (path.parent / "app.toml").write_text(
-                'minimum-gas-prices = "0.000006fellow"\n[evm]\nevm-chain-id = 84532026\n'
+                'minimum-gas-prices = "0.000006yoke"\n[evm]\nevm-chain-id = 84532026\n'
             )
             other_peers = ",".join(
                 f"testpeer{j}@127.0.0.1:{app.LEGACY_P2P_PORT_START + j}"
@@ -63,7 +63,7 @@ class NativeYESDevnetTests(unittest.TestCase):
         self.write(configured)
         result = app.verify(self.out, check_toml=False)
         self.assertTrue(result["passed"])
-        self.assertEqual(result["test_supply_fellow"], str(4000 * 10**18))
+        self.assertEqual(result["test_supply_yoke"], str(4000 * 10**18))
 
     def test_fast_governance_is_explicit_and_preserves_other_params(self):
         original = sample()

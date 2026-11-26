@@ -106,7 +106,7 @@ func (e Engine) EnableAtomicYES() error {
  for start:=[]byte{'m'};; {
   k,v:=e.S.First(start,[]byte{'n'});if v==nil{break}
   var m Market;if err:=json.Unmarshal(v,&m);err!=nil{return err}
-  if m.Base=="fellow" && !m.Atomic {
+  if m.Base=="yoke" && !m.Atomic {
    if m.Lot.Cmp(scale)!=0{return errors.New("unexpected YES price denomination")}
    markets[m.ID]=m
   }

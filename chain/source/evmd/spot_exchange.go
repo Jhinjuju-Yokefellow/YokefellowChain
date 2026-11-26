@@ -124,7 +124,7 @@ func (p *exchangePrecompile) Run(evm *vm.EVM,c *vm.Contract,readonly bool)([]byt
    if owner!=cfg.Authority{return nil,fmt.Errorf("market admission restricted")}
    base,quote:=a[1].(string),a[2].(string)
    if err:=checkDenom(base);err!=nil{return nil,err};if err:=checkDenom(quote);err!=nil{return nil,err}
-   atomic:=store.Has(exchangeAtomicYESKey)&&base=="fellow"
+   atomic:=store.Has(exchangeAtomicYESKey)&&base=="yoke"
    if atomic&&a[3].(*big.Int).Cmp(new(big.Int).Exp(big.NewInt(10),big.NewInt(18),nil))!=0{return nil,fmt.Errorf("YES price must be quoted per YES")}
    if err:=e.CreateMarket(exchange.Market{ID:a[0].(uint64),Base:base,Quote:quote,Lot:a[3].(*big.Int),Tick:a[4].(*big.Int),MinNotional:a[5].(*big.Int),Atomic:atomic});err!=nil{return nil,err}
    for _,d:=range []string{base,quote}{store.Set(append(append([]byte(nil),exchangeAssetPrefix...),[]byte(d)...),[]byte{1})}

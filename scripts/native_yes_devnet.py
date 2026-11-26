@@ -12,7 +12,7 @@ import tomllib
 PIN = "b700a9e3c674efde774304da7528bc75c6652582"
 CHAIN_ID = "yokefellow-dev-1"
 EVM_ID = 84532026
-DENOM = "fellow"
+DENOM = "yoke"
 TOKEN = "YES"
 EXCHANGE = "0x0000000000000000000000000000000000000900"
 RANDOMNESS_VERIFIER = "0x0000000000000000000000000000000000000902"
@@ -21,7 +21,7 @@ TEST_USD_ATOMS = 10_000 * 10**6
 NODES = 4
 NATIVE_ERC20 = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 # Strictly disposable 1,000 YES per locally-generated validator account. No public issuance.
-TEST_ACCOUNT_FELLOWS = 1000 * 10**18
+TEST_ACCOUNT_YOKES = 1000 * 10**18
 RPC_PORT_START = 36657
 P2P_PORT_START = 37656
 LEGACY_P2P_PORT_START = 36656
@@ -145,8 +145,8 @@ def fork(upstream: Path, target: Path, resume: bool = False):
     patch(root, '\t"github.com/cosmos/evm/x/vm/types"\n', '')
     patch(root,
                  'config.InitAppConfig(types.DefaultEVMExtendedDenom, types.DefaultEVMChainID)',
-                 'config.InitAppConfig("fellow", 84532026)')
-    patch(testnet, 'const TEST_DENOM = "atest"', 'const TEST_DENOM = "fellow"')
+                 'config.InitAppConfig("yoke", 84532026)')
+    patch(testnet, 'const TEST_DENOM = "atest"', 'const TEST_DENOM = "yoke"')
     patch(testnet, 'evm.EVMChainID = evmtypes.DefaultEVMChainID',
                  'evm.EVMChainID = 84532026')
     patch(testnet, 'fmt.Sprintf("0.000006%s", sdk.DefaultBondDenom)',
@@ -168,7 +168,7 @@ def fork(upstream: Path, target: Path, resume: bool = False):
     patch(testnet,
                  '\t\tif i == 0 {\n\t\t\tbals, accs := addExtraAccounts(kb, algo)\n\t\t\tgenBalances = append(genBalances, bals...)\n\t\t\tgenAccounts = append(genAccounts, accs...)\n\t\t}\n',
                  '')
-    # Validator messages are signed in fellow; fix staking *before* collecting gentxs.
+    # Validator messages are signed in yoke; fix staking *before* collecting gentxs.
     patch(testnet,
                  'appGenState := mbm.DefaultGenesis(clientCtx.Codec)\n',
                  'appGenState := mbm.DefaultGenesis(clientCtx.Codec)\n'
@@ -403,8 +403,8 @@ def verify(out: Path, check_toml=True) -> dict:
                 if coin["denom"] != DENOM:
                     raise ValueError("Governance deposits do not use native YES")
     balances = s["bank"]["balances"]
-    expected_coins = [{"denom": DENOM, "amount": str(TEST_ACCOUNT_FELLOWS)}]
-    expected_supply = [{"denom": DENOM, "amount": str(NODES * TEST_ACCOUNT_FELLOWS)}]
+    expected_coins = [{"denom": DENOM, "amount": str(TEST_ACCOUNT_YOKES)}]
+    expected_supply = [{"denom": DENOM, "amount": str(NODES * TEST_ACCOUNT_YOKES)}]
     if exchange:
         expected_coins.append({"denom": TEST_USD_DENOM, "amount": str(TEST_USD_ATOMS)})
         expected_supply.append({"denom": TEST_USD_DENOM, "amount": str(NODES * TEST_USD_ATOMS)})
@@ -429,7 +429,7 @@ def verify(out: Path, check_toml=True) -> dict:
             if int(app.get("evm", {}).get("evm-chain-id", -1)) != EVM_ID:
                 raise ValueError(f"Node {i} does not configure EVM chain ID {EVM_ID}")
             if DENOM not in app.get("minimum-gas-prices", ""):
-                raise ValueError(f"Node {i} gas pricing is not in fellow")
+                raise ValueError(f"Node {i} gas pricing is not in yoke")
             comet = tomllib.loads((out / f"node{i}/evmd/config/config.toml").read_text())
             if comet.get("mempool", {}).get("type") != "app":
                 raise ValueError(f"Node {i} requires CometBFT mempool.type = app")
@@ -445,7 +445,7 @@ def verify(out: Path, check_toml=True) -> dict:
     return {
         "passed": True, "cosmos_chain_id": CHAIN_ID, "evm_chain_id": EVM_ID,
         "native_denom": DENOM, "genesis_sha256": hashlib.sha256(bytes_list[0]).hexdigest(),
-        "validators": len(txs), "test_supply_fellow": str(NODES * TEST_ACCOUNT_FELLOWS),
+        "validators": len(txs), "test_supply_yoke": str(NODES * TEST_ACCOUNT_YOKES),
         "inflation_enabled": False, "base_fee_burn_enabled": False,
         "governance_periods": {k: s["gov"]["params"].get(k) for k in FAST_GOVERNANCE},
     }
@@ -470,7 +470,7 @@ def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_ex
     out.parent.mkdir(parents=True, exist_ok=True)
     run(str(binary), "testnet", "init-files", "--validator-count", str(NODES),
         "--output-dir", str(out), "--chain-id", CHAIN_ID,
-        "--minimum-gas-prices", "0.000006fellow", "--keyring-backend", "test", "--single-host")
+        "--minimum-gas-prices", "0.000006yoke", "--keyring-backend", "test", "--single-host")
     originals = [json.loads(p.read_text()) for p in genesis_paths(out)]
     if any(g != originals[0] for g in originals):
         raise ValueError("Generated genesis files differ before customization")
@@ -507,20 +507,20 @@ def main():
     cmd = parser.add_subparsers(dest="command", required=True)
     p = cmd.add_parser("fork")
     p.add_argument("--upstream", type=Path, default=Path.home() / "cosmos-evm")
-    p.add_argument("--target", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-evm")
+    p.add_argument("--target", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-yokes")
     p.add_argument("--resume", action="store_true", help="Resume only an existing, pinned, isolated partial worktree")
     p = cmd.add_parser("genesis")
-    p.add_argument("--binary", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-evm/build/evmd")
-    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    p.add_argument("--binary", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-yokes/build/evmd")
+    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-yokes")
     p.add_argument("--enable-test-issuance", action="store_true", help="Enable issuance with a disposable funded genesis account")
     p.add_argument("--enable-test-exchange", action="store_true", help="Enable native exchange with unbacked development tUSD")
     p.add_argument("--fast-governance", action="store_true", help="Disposable devnet only: 5-minute standard and 1-minute expedited votes")
     p = cmd.add_parser("verify")
-    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-yokes")
     p = cmd.add_parser("configure-mempool", help="Fix existing verified native YES validator configurations")
-    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-yokes")
     p = cmd.add_parser("configure-ports", help="Safely fix isolated four-node P2P/RPC port conflicts")
-    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-genesis")
+    p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-yokes")
     args = parser.parse_args()
     try:
         if args.command == "fork":

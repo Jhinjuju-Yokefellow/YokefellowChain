@@ -208,14 +208,14 @@ def install(a):
         raise ValueError("Existing node found; refusing overwrite or consensus-key reuse.")
     require_hash(a.genesis,a.genesis_sha)
     g=read_json(a.genesis)
-    if g["chain_id"]!=a.chain_id or g["app_state"]["staking"]["params"]["bond_denom"]!="fellow":
+    if g["chain_id"]!=a.chain_id or g["app_state"]["staking"]["params"]["bond_denom"]!="yoke":
         raise ValueError("Genesis chain or bond denom mismatch.")
-    if g["app_state"]["evm"]["params"]["evm_denom"]!="fellow":
+    if g["app_state"]["evm"]["params"]["evm_denom"]!="yoke":
         raise ValueError("Genesis EVM denom mismatch.")
     if a.evm_chain_id!=84532026 or a.chain_id!="yokefellow-dev-1":
         raise ValueError("Current binary is development-only; production identity not established.")
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?fellow",a.min_gas_prices):
-        raise ValueError("Set the reviewed minimum gas price in fellow.")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?yoke",a.min_gas_prices):
+        raise ValueError("Set the reviewed minimum gas price in yoke.")
     from decimal import Decimal
     if a.role=="validator" and Decimal(a.min_gas_prices[:-6])<=0:
         raise ValueError("Zero gas price prohibited for validators.")
@@ -366,8 +366,8 @@ def validator_file(a):
     key=read_json(HOME/"config/priv_validator_key.json")["pub_key"]
     if key["type"]!="tendermint/PubKeyEd25519" or len(base64.b64decode(key["value"],validate=True))!=32:
         raise ValueError("Unexpected consensus public key.")
-    if not re.fullmatch(r"[1-9][0-9]*fellow",a.amount):
-        raise ValueError("Specify the self-bond in integer fellow.")
+    if not re.fullmatch(r"[1-9][0-9]*yoke",a.amount):
+        raise ValueError("Specify the self-bond in integer yoke.")
     from decimal import Decimal
     rate,maximum,change=map(Decimal,(a.commission_rate,a.commission_max,a.commission_change))
     if not 0<=rate<=maximum<=1 or not 0<=change<=maximum:

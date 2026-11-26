@@ -68,10 +68,10 @@ func (app *EVMD) prepareYESRewards(ctx sdk.Context) error {
  if err:=app.saveYESIssuance(ctx,s);err!=nil{return err}
  if fees.Sign()>0 || release.Sign()>0 {
   ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_native_rewards",
-   sdk.NewAttribute("fees_fellow",fees.String()),
-   sdk.NewAttribute("treasury_fellow",cut.String()),
-   sdk.NewAttribute("validator_fee_fellow",new(big.Int).Sub(fees,cut).String()),
-   sdk.NewAttribute("reserve_release_fellow",release.String())))
+   sdk.NewAttribute("fees_yoke",fees.String()),
+   sdk.NewAttribute("treasury_yoke",cut.String()),
+   sdk.NewAttribute("validator_fee_yoke",new(big.Int).Sub(fees,cut).String()),
+   sdk.NewAttribute("reserve_release_yoke",release.String())))
  }
  return nil
 }

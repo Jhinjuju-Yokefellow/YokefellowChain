@@ -25,9 +25,9 @@ DEFAULT_BASE = ROOT / ".sandbox/native-yes-genesis-v2"
 DEFAULT_BINARY = ROOT / ".sandbox/yokefellow-evm/build/evmd"
 NEW_INDEX = 4
 RPC = tuple(f"http://127.0.0.1:{native.RPC_PORT_START + i}" for i in range(NEW_INDEX + 1))
-SUPPLY_FELLOWS = 4000 * 10**18
+SUPPLY_YOKES = 4000 * 10**18
 EXPECTED_GENESIS_SHA256 = "522eefb8d2d5c17b8e1311d9965232693f817dae0602a1a8f4aa939c908b4065"
-MAXIMUM_INITIAL_BOND_FELLOWS = 100 * 10**18  # Up to the actual 100-YES original genesis bond; never exceed it.
+MAXIMUM_INITIAL_BOND_YOKES = 100 * 10**18  # Up to the actual 100-YES original genesis bond; never exceed it.
 PORTS = {
     ("api", "address"): (2320, 2321),
     ("grpc", "address"): (19093, 19094),
@@ -59,12 +59,12 @@ def baseline(base: Path) -> tuple[str, dict]:
     genesis_sha = result["genesis_sha256"]
     if genesis_sha != EXPECTED_GENESIS_SHA256:
         raise ValueError("Genesis hash differs from the live-verified yokefellow-dev-1 chain; refusing to continue")
-    if int(result["test_supply_fellow"]) != SUPPLY_FELLOWS:
+    if int(result["test_supply_yoke"]) != SUPPLY_YOKES:
         raise ValueError("Unrecognized four-validator test YES supply")
     return genesis_sha, current_genesis
 
 
-def test_bond_fellow(genesis: dict) -> int:
+def test_bond_yoke(genesis: dict) -> int:
     bonds = []
     for tx in genesis["app_state"]["genutil"]["gen_txs"]:
         for msg in tx.get("body", {}).get("messages", []):
@@ -76,8 +76,8 @@ def test_bond_fellow(genesis: dict) -> int:
     if len(bonds) != NEW_INDEX or len(set(bonds)) != 1:
         raise ValueError("Genesis validators have unexpected or differing initial self-bonds")
     amount = bonds[0]
-    if not 0 < amount <= MAXIMUM_INITIAL_BOND_FELLOWS:
-        raise ValueError(f"Genesis bond {amount} fellow is outside the approved 1..{MAXIMUM_INITIAL_BOND_FELLOWS} test bounds")
+    if not 0 < amount <= MAXIMUM_INITIAL_BOND_YOKES:
+        raise ValueError(f"Genesis bond {amount} yoke is outside the approved 1..{MAXIMUM_INITIAL_BOND_YOKES} test bounds")
     return amount
 
 
@@ -190,7 +190,7 @@ def prepare(base: Path, binary: Path, check_live: bool = True) -> dict:
     base = base.resolve()
     if not str(base).endswith("/.sandbox/native-yes-genesis-v2"):
         raise ValueError("Only the isolated native-yes-genesis-v2 sandbox is authorized")
-    if not 0 < test_bond_fellow(genesis) <= MAXIMUM_INITIAL_BOND_FELLOWS:
+    if not 0 < test_bond_yoke(genesis) <= MAXIMUM_INITIAL_BOND_YOKES:
         raise ValueError("Unapproved validator bond size")
 
     source_home = base / "node3/evmd"
@@ -247,7 +247,7 @@ def prepare(base: Path, binary: Path, check_live: bool = True) -> dict:
     return {"prepared": True, "node_home": str(candidate_path(base)),
             "genesis_sha256": sha, "cosmos_chain_id": native.CHAIN_ID,
             "rpc": RPC[4], "p2p_port": native.P2P_PORT_START + NEW_INDEX,
-            "bond_fellow": str(test_bond_fellow(genesis)),
+            "bond_yoke": str(test_bond_yoke(genesis)),
             "note": "Node4 is a full node, not yet an active validator; no existing validator modified."}
 
 
@@ -276,7 +276,7 @@ def validator_file(base: Path, binary: Path) -> dict:
     manifest = {
         "pubkey": {"@type": "/cosmos.crypto.ed25519.PubKey",
                    "key": consensus_pubkey["value"]},
-        "amount": f"{test_bond_fellow(genesis)}fellow",
+        "amount": f"{test_bond_yoke(genesis)}yoke",
         "moniker": "yokefellow-node4",
         "website": "",
         "security": "",
@@ -296,7 +296,7 @@ def validator_file(base: Path, binary: Path) -> dict:
             json.dump(manifest, output, indent=2)
             output.write("\n")
     return {"prepared": True, "account": address, "validator_file": str(path),
-            "self_bond_fellow": str(test_bond_fellow(genesis)),
+            "self_bond_yoke": str(test_bond_yoke(genesis)),
             "note": "Validator registration NOT broadcast. Fund account and inspect manifest before signing."}
 
 
@@ -325,9 +325,9 @@ def validator_status(base: Path, binary: Path, operator: str) -> dict:
         raise ValueError("New validator does not have voting power in the active CometBFT set")
     supply = call_json(str(binary), "query", "bank", "total", "--node",
                        f"tcp://127.0.0.1:{native.RPC_PORT_START}", "--output", "json")
-    fellow = [int(coin["amount"]) for coin in supply.get("supply", [])
+    yoke = [int(coin["amount"]) for coin in supply.get("supply", [])
             if coin["denom"] == native.DENOM]
-    if fellow != [SUPPLY_FELLOWS]:
+    if yoke != [SUPPLY_YOKES]:
         raise ValueError("Native YES total supply differs from the original 4,000 test YES")
     return {
         "passed": True, "chain_id": native.CHAIN_ID,
@@ -337,7 +337,7 @@ def validator_status(base: Path, binary: Path, operator: str) -> dict:
         "consensus_voting_power": int(matches[0]["voting_power"]),
         "active_consensus_validators": len(consensus),
         "largest_validator_share": max(power) / sum(power) if power else None,
-        "test_supply_fellow": str(fellow[0]),
+        "test_supply_yoke": str(yoke[0]),
         "notice": "No rotation performed; do not stop a bonded validator solely because this report passes.",
     }
 
@@ -370,7 +370,7 @@ def rotation_plan(base: Path, binary: Path, incoming: str, retiring: str) -> dic
         "retiring": retiring,
         "active_before": len(active),
         "expected_active_after": len(remaining),
-        "retiring_bonded_fellow": original[0]["tokens"],
+        "retiring_bonded_yoke": original[0]["tokens"],
         "retiring_share": retiring_bond / total_bond,
         "largest_current_power_fraction": report["largest_validator_share"],
         "warning": (

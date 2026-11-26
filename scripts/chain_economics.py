@@ -17,7 +17,7 @@ UNIT = 10**18
 ROOT = Path(__file__).resolve().parents[1]
 COSMOS_ID = 'yokefellow-dev-1'
 EVM_ID = 84532026
-DENOM = 'fellow'
+DENOM = 'yoke'
 SUPPLY = 4000*UNIT
 GAS = 200000
 FEE = 200000
@@ -122,16 +122,16 @@ def audit(args):
             total_gas+=gas
             tx_count+=1
             failed+=int(receipt.get('status')=='0x0')
-            observed.append(dict(hash=tx['hash'],gas_used=gas,fee_fellow=str(fee),
+            observed.append(dict(hash=tx['hash'],gas_used=gas,fee_yoke=str(fee),
                                  fee_yes=yes(fee),status=receipt.get('status')))
     elapsed=timestamps[-1]-timestamps[0] if len(timestamps)>1 else 0
     report=dict(chain=COSMOS_ID,evm_chain_id=EVM_ID,node=args.node,
-                supply_fellow=str(before),supply_yes=yes(before),
+                supply_yoke=str(before),supply_yes=yes(before),
                 live_voting_power=power_summary(validators['validators']),
-                module_params=fees,quoted_gas_price_fellow=str(gas_price),
+                module_params=fees,quoted_gas_price_yoke=str(gas_price),
                 illustrative_fee_yes={str(g):yes(g*gas_price) for g in (21000,100000,300000,1000000)},
                 observed_evm=dict(blocks=len(timestamps),transactions=tx_count,failed=failed,
-                                  total_gas=total_gas,total_fees_fellow=str(total_fees),
+                                  total_gas=total_gas,total_fees_yoke=str(total_fees),
                                   total_fees_yes=yes(total_fees),sample_elapsed_seconds=elapsed,
                                   mean_block_interval_seconds=elapsed/(len(timestamps)-1) if len(timestamps)>1 else None,
                                   receipts=observed),
@@ -151,9 +151,9 @@ def audit(args):
         results=[]
         for i in range(args.transactions):
             start=time.monotonic()
-            broadcast=rotation.call_json(str(binary),'tx','bank','send','node0',recipient,'1fellow',
+            broadcast=rotation.call_json(str(binary),'tx','bank','send','node0',recipient,'1yoke',
                     '--home',str(home),'--keyring-backend','test','--chain-id',COSMOS_ID,
-                    '--node',endpoint,'--gas',str(GAS),'--fees',str(FEE)+'fellow','--yes','--output','json')
+                    '--node',endpoint,'--gas',str(GAS),'--fees',str(FEE)+'yoke','--yes','--output','json')
             if int(broadcast.get('code',0)):
                 raise ValueError(f'broadcast rejected: {broadcast}')
             txhash=broadcast['txhash']
@@ -171,11 +171,11 @@ def audit(args):
             if int(confirmed.get('code',0)):
                 raise ValueError(f'finalized transaction failed: {txhash}')
             results.append(dict(hash=txhash,height=int(confirmed['height']),
-                                gas_used=int(confirmed['gas_used']),fee_fellow=str(FEE),
+                                gas_used=int(confirmed['gas_used']),fee_yoke=str(FEE),
                                 confirmation_seconds=round(time.monotonic()-start,3)))
         after=supply(binary,endpoint)
-        report['bank_workload']=dict(transactions=len(results),total_sent_fellow=str(len(results)),
-                                    total_fee_fellow=str(len(results)*FEE),total_fee_yes=yes(len(results)*FEE),
+        report['bank_workload']=dict(transactions=len(results),total_sent_yoke=str(len(results)),
+                                    total_fee_yoke=str(len(results)*FEE),total_fee_yes=yes(len(results)*FEE),
                                     mean_confirmation_seconds=statistics.mean(r['confirmation_seconds'] for r in results),
                                     supply_unchanged=after==before,receipts=results,
                                     limits='Sequential Cosmos bank transfers, not EVM contract load or maximum TPS.')

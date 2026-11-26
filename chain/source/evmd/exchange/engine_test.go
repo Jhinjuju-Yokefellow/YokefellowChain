@@ -72,8 +72,8 @@ func TestSelfTrade(t *testing.T){
 func TestAtomicYESMigrationAndFractionalFill(t *testing.T){
  e:=Engine{S:memory{},Treasury:"fee"}
  unit:=new(big.Int).Exp(n(10),n(18),nil)
- must(t,e.CreateMarket(Market{ID:1,Base:"fellow",Quote:"tusd",Lot:unit,Tick:n(1),MinNotional:n(1)}))
- must(t,e.Credit("a","fellow",new(big.Int).Mul(unit,n(100))))
+ must(t,e.CreateMarket(Market{ID:1,Base:"yoke",Quote:"tusd",Lot:unit,Tick:n(1),MinNotional:n(1)}))
+ must(t,e.Credit("a","yoke",new(big.Int).Mul(unit,n(100))))
  must(t,e.Credit("b","tusd",n(100000000)))
  must(t,e.Credit("c","tusd",n(100000000)))
  ask,err:=e.Submit("a",Request{Market:1,Price:1000000,Lots:n(100),Limit:true,MaxSpend:new(big.Int).Mul(unit,n(100))});must(t,err)
@@ -83,7 +83,7 @@ func TestAtomicYESMigrationAndFractionalFill(t *testing.T){
  old,_:=e.Order(ask.OrderID);if old.Remaining.Cmp(new(big.Int).Mul(unit,n(100)))!=0{t.Fatal("quantity changed")}
  oldBid,_:=e.Order(bid.OrderID);if oldBid.Remaining.Cmp(new(big.Int).Mul(unit,n(2)))!=0{t.Fatal("bid quantity changed")}
  eq(t,e.Balance("c","tusd").Locked,1000000)
- if e.Balance("a","fellow").Locked.Cmp(old.Remaining)!=0{t.Fatal("custody changed")}
+ if e.Balance("a","yoke").Locked.Cmp(old.Remaining)!=0{t.Fatal("custody changed")}
  // Nonintegral YES and the eighteenth decimal are both retained.
  quantity:=add(new(big.Int).Quo(unit,n(2)),n(1))
  r,err:=e.Submit("b",Request{Market:1,Price:1000000,Lots:quantity,Buy:true,MaxSpend:n(600000),MinFill:quantity});must(t,err)
@@ -91,8 +91,8 @@ func TestAtomicYESMigrationAndFractionalFill(t *testing.T){
  eq(t,r.Paid,510000)
  must(t,e.Cancel("a",ask.OrderID))
  must(t,e.Cancel("c",bid.OrderID))
- eq(t,e.Balance("a","fellow").Locked,0);eq(t,e.Balance("c","tusd").Locked,0)
- total:=add(e.Balance("a","fellow").Available,e.Balance("b","fellow").Available)
+ eq(t,e.Balance("a","yoke").Locked,0);eq(t,e.Balance("c","tusd").Locked,0)
+ total:=add(e.Balance("a","yoke").Available,e.Balance("b","yoke").Available)
  if total.Cmp(new(big.Int).Mul(unit,n(100)))!=0{t.Fatal("YES conservation")}
  quote:=zero();for _,a:=range []string{"a","b","c","fee"}{b:=e.Balance(a,"tusd");quote.Add(quote,add(b.Available,b.Locked))}
  eq(t,quote,200000000)
@@ -100,9 +100,9 @@ func TestAtomicYESMigrationAndFractionalFill(t *testing.T){
 func TestAtomicBidRoundingAndNoFreeFill(t *testing.T){
  e:=Engine{S:memory{},Treasury:"fee"}
  unit:=new(big.Int).Exp(n(10),n(18),nil)
- must(t,e.CreateMarket(Market{ID:1,Base:"fellow",Quote:"tusd",Lot:unit,Tick:n(1),MinNotional:n(1),Atomic:true}))
+ must(t,e.CreateMarket(Market{ID:1,Base:"yoke",Quote:"tusd",Lot:unit,Tick:n(1),MinNotional:n(1),Atomic:true}))
  must(t,e.Credit("a","tusd",n(1000000)))
- must(t,e.Credit("b","fellow",new(big.Int).Mul(unit,n(2))))
+ must(t,e.Credit("b","yoke",new(big.Int).Mul(unit,n(2))))
  qty:=add(unit,n(1))
  bid,err:=e.Submit("a",Request{Market:1,Price:333333,Lots:qty,Buy:true,Limit:true,MaxSpend:n(333334)});must(t,err)
  eq(t,e.Balance("a","tusd").Locked,333334)

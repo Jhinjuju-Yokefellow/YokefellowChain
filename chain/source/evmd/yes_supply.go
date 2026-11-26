@@ -23,8 +23,8 @@ func (app *EVMD) reconcileYESSupply(ctx sdk.Context) error {
  if loss.Sign()==0{return nil}
  if err:=app.saveYESIssuance(ctx,s);err!=nil{return err}
  ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_supply_reduction",
-  sdk.NewAttribute("reduced_fellow",loss.String()),
-  sdk.NewAttribute("native_supply_fellow",actual.String())))
+  sdk.NewAttribute("reduced_yoke",loss.String()),
+  sdk.NewAttribute("native_supply_yoke",actual.String())))
  return nil
 }
 
@@ -39,7 +39,7 @@ func(app *EVMD) recoverYESSupply(ctx sdk.Context,s *yesIssuanceState,actual,gros
  if err:=app.DistrKeeper.FundCommunityPool(ctx,coins,app.AccountKeeper.GetModuleAddress(minttypes.ModuleName));err!=nil{return err}
  if err:=app.saveYESIssuance(ctx,s);err!=nil{return err}
  ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_supply_recovery",
-  sdk.NewAttribute("restored_fellow",amount.String()),
+  sdk.NewAttribute("restored_yoke",amount.String()),
   sdk.NewAttribute("destination","community_pool")))
  return nil
 }
