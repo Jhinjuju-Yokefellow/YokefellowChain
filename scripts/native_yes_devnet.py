@@ -490,7 +490,9 @@ def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_ex
         state["bank"]["denom_metadata"].append(test_usd_metadata())
         for balance in state["bank"]["balances"]:
             balance["coins"].append({"denom": TEST_USD_DENOM, "amount": str(TEST_USD_ATOMS)})
+            balance["coins"].sort(key=lambda coin: coin["denom"])
         state["bank"]["supply"].append({"denom": TEST_USD_DENOM, "amount": str(NODES * TEST_USD_ATOMS)})
+        state["bank"]["supply"].sort(key=lambda coin: coin["denom"])
         print(f"Disposable exchange authority: {authority}")
     if enable_test_randomness:
         params = updated['app_state']['evm']['params']
