@@ -408,6 +408,8 @@ def verify(out: Path, check_toml=True) -> dict:
     if exchange:
         expected_coins.append({"denom": TEST_USD_DENOM, "amount": str(TEST_USD_ATOMS)})
         expected_supply.append({"denom": TEST_USD_DENOM, "amount": str(NODES * TEST_USD_ATOMS)})
+        expected_coins.sort(key=lambda coin: coin["denom"])
+        expected_supply.sort(key=lambda coin: coin["denom"])
         if EXCHANGE not in s["evm"]["params"]["active_static_precompiles"]:
             raise ValueError("Exchange precompile not enabled")
         if exchange != {"Config": {"authority": balances[0]["address"], "treasury": balances[0]["address"]}}:
