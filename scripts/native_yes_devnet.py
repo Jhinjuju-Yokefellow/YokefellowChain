@@ -447,6 +447,7 @@ def verify(out: Path, check_toml=True) -> dict:
         "native_denom": DENOM, "genesis_sha256": hashlib.sha256(bytes_list[0]).hexdigest(),
         "validators": len(txs), "test_supply_yoke": str(NODES * TEST_ACCOUNT_YOKES),
         "inflation_enabled": False, "base_fee_burn_enabled": False,
+        "randomness_verifier_enabled": RANDOMNESS_VERIFIER in s["evm"]["params"].get("active_static_precompiles", []),
         "governance_periods": {k: s["gov"]["params"].get(k) for k in FAST_GOVERNANCE},
     }
 
@@ -462,7 +463,7 @@ def test_usd_metadata():
     }
 
 
-def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_exchange=False, fast_governance=False):
+def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_exchange=False, fast_governance=False, enable_test_randomness=False):
     if not binary.is_file():
         raise ValueError(f"Build the isolated evmd binary first: {binary}")
     if out.exists():
@@ -491,11 +492,16 @@ def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_ex
             balance["coins"].append({"denom": TEST_USD_DENOM, "amount": str(TEST_USD_ATOMS)})
         state["bank"]["supply"].append({"denom": TEST_USD_DENOM, "amount": str(NODES * TEST_USD_ATOMS)})
         print(f"Disposable exchange authority: {authority}")
+    if enable_test_randomness:
+        params = updated['app_state']['evm']['params']
+        params['active_static_precompiles'] = sorted(set(params['active_static_precompiles'] + [RANDOMNESS_VERIFIER]))
     for p in genesis_paths(out):
         p.write_text(json.dumps(updated, sort_keys=True, indent=2) + "\n")
     configure_mempool(out)
     configure_ports(out)
     result = verify(out)
+    if enable_test_randomness and not result["randomness_verifier_enabled"]:
+        raise ValueError("Randomness verifier not enabled")
     for i in range(NODES):
         run(str(binary), "genesis", "validate-genesis", "--home", str(out / f"node{i}/evmd"))
     (out / "native-yes-verification.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -515,6 +521,7 @@ def main():
     p.add_argument("--enable-test-issuance", action="store_true", help="Enable issuance with a disposable funded genesis account")
     p.add_argument("--enable-test-exchange", action="store_true", help="Enable native exchange with unbacked development tUSD")
     p.add_argument("--fast-governance", action="store_true", help="Disposable devnet only: 5-minute standard and 1-minute expedited votes")
+    p.add_argument("--enable-test-randomness", action="store_true", help="Enable native BLS verifier on disposable genesis")
     p = cmd.add_parser("verify")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-yokes")
     p = cmd.add_parser("configure-mempool", help="Fix existing verified native YES validator configurations")
@@ -526,7 +533,7 @@ def main():
         if args.command == "fork":
             fork(args.upstream.resolve(), args.target.resolve(), resume=args.resume)
         elif args.command == "genesis":
-            generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance, args.enable_test_exchange, args.fast_governance)
+            generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance, args.enable_test_exchange, args.fast_governance, args.enable_test_randomness)
         elif args.command == "configure-mempool":
             configure_mempool(args.output.resolve())
             print(json.dumps(verify(args.output.resolve(), check_toml=False), indent=2))
