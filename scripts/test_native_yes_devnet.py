@@ -81,6 +81,15 @@ class NativeYESDevnetTests(unittest.TestCase):
         self.write(fast)
         self.assertEqual(app.verify(self.out, check_toml=False)["governance_periods"], app.FAST_GOVERNANCE)
 
+    def test_randomness_activation_report(self):
+        g = app.customize(sample())
+        self.write(g)
+        self.assertFalse(app.verify(self.out, check_toml=False)["randomness_verifier_enabled"])
+        g["app_state"]["evm"]["params"]["active_static_precompiles"] = [app.RANDOMNESS_VERIFIER]
+        for path in app.genesis_paths(self.out):
+            path.write_text(json.dumps(g, sort_keys=True))
+        self.assertTrue(app.verify(self.out, check_toml=False)["randomness_verifier_enabled"])
+
     def test_disagreed_genesis_rejected(self):
         g = app.customize(sample())
         self.write(g)
