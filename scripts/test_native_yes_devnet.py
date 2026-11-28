@@ -69,6 +69,18 @@ class NativeYESDevnetTests(unittest.TestCase):
         self.assertTrue(result["passed"])
         self.assertEqual(result["test_supply_yoke"], str(4000 * 10**18))
 
+    def test_canonical_yes_image_metadata(self):
+        g = app.customize(sample())
+        metadata = g["app_state"]["bank"]["denom_metadata"][0]
+        self.assertEqual(metadata["uri"], app.YES_IMAGE_URI)
+        self.assertEqual(metadata["name"], "Yokefellow Empowerment System (local test)")
+        self.write(g)
+        self.assertTrue(app.verify(self.out, check_toml=False)["passed"])
+        metadata["uri"] = ""
+        self.write(g)
+        with self.assertRaisesRegex(ValueError, "metadata"):
+            app.verify(self.out, check_toml=False)
+
     def test_block_gas_limit_preserves_other_consensus_parameters(self):
         original = sample()
         configured = app.customize(original)

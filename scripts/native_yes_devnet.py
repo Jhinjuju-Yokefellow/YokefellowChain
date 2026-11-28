@@ -14,6 +14,7 @@ CHAIN_ID = "yokefellow-dev-1"
 EVM_ID = 84532026
 DENOM = "yoke"
 TOKEN = "YES"
+YES_IMAGE_URI = "https://res.cloudinary.com/dr2hz2tmw/image/upload/v1795839067/Brushed_Silver_YF_Emblem_Coin_y7sgtz.png"
 EXCHANGE = "0x0000000000000000000000000000000000000900"
 RANDOMNESS_VERIFIER = "0x0000000000000000000000000000000000000902"
 TEST_USD_DENOM = "tusd"
@@ -210,7 +211,8 @@ def native_yes_metadata():
         "display": TOKEN,
         "name": "Yokefellow Empowerment System (local test)",
         "symbol": TOKEN,
-        "uri": "",
+        "uri": YES_IMAGE_URI,
+        # Optional integrity hash: do not assert one until hosted bytes are verified.
         "uri_hash": "",
     }
 

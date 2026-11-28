@@ -142,3 +142,9 @@ Regression checks: run the existing `test_native_yes_devnet.py` tests and `go te
 - Newly provisioned nodes use the same local timing profile. The genesis verifier reports gas and byte limits and checks the four validator configurations. Existing historical genesis is never rewritten by repair commands.
 - No artificial block height cap is introduced. At nominal five-second cadence, 30 million gas represents 6 million gas/second of theoretical capacity; benchmark real NFT, Pool, Market and Action Path workloads before tuning production limits.
 - Use the existing isolated fresh-genesis workflow, then verify live consensus parameters (CometBFT `/consensus_params`), EVM latest block gas limit, observed block timestamps, empty-block reward events and loaded block execution. No governance proposal is needed for these fresh-genesis settings.
+
+## Native YES coin artwork
+
+Canonical YES coin image: https://res.cloudinary.com/dr2hz2tmw/image/upload/v1795839067/Brushed_Silver_YF_Emblem_Coin_y7sgtz.png
+
+Fresh devnet bank denomination metadata references the versioned HTTPS image directly. The optional URI hash remains unset until the actual hosted bytes can be retrieved and verified. External wallets and explorers may need independent asset registration. Existing chain state is not rewritten. The native denomination, decimal exponent and issuance rules are unchanged.
