@@ -134,3 +134,11 @@ New source forks default to `.sandbox/yokefellow-yokes` and new genesis outputs 
 - Use the existing `--enable-test-issuance` option for the next disposable issuance-enabled genesis. Without it the native reward policy is not active. The genesis treasury is a disposable local funded account only.
 
 Regression checks: run the existing `test_native_yes_devnet.py` tests and `go test ./evmd/yespolicy` from the rebuilt isolated upstream fork. After annual issuance on the fresh devnet, verify successive empty blocks with `block_results` and the `yokefellow_native_rewards` event: positive `reserve_release_yoke`, zero `fees_yoke` and zero `treasury_yoke` when no prior fees are collected. Query validator outstanding rewards, withdraw earned rewards through the Cosmos distribution module, and verify spendable bank balance increases while bonded stake is unchanged. A separate fee-bearing transaction should demonstrate the 80/20 split. These live checks are required in addition to the arithmetic and genesis unit tests.
+
+## Approved block profile for the next fresh devnet
+
+- Five-second CometBFT commit timeout, with empty blocks enabled and no extra empty-block interval. Actual commit intervals include consensus and execution latency; five seconds is not a hard latency guarantee.
+- Consensus maximum gas: 30,000,000 per block. The generator sets this in the shared genesis and verifies it before starting. Maximum block bytes, evidence limits, staking/slashing, governance, gas prices and contract-size limits remain unchanged.
+- Newly provisioned nodes use the same local timing profile. The genesis verifier reports gas and byte limits and checks the four validator configurations. Existing historical genesis is never rewritten by repair commands.
+- No artificial block height cap is introduced. At nominal five-second cadence, 30 million gas represents 6 million gas/second of theoretical capacity; benchmark real NFT, Pool, Market and Action Path workloads before tuning production limits.
+- Use the existing isolated fresh-genesis workflow, then verify live consensus parameters (CometBFT `/consensus_params`), EVM latest block gas limit, observed block timestamps, empty-block reward events and loaded block execution. No governance proposal is needed for these fresh-genesis settings.

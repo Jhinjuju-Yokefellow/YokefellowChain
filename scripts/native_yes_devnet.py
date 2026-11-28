@@ -19,6 +19,8 @@ RANDOMNESS_VERIFIER = "0x0000000000000000000000000000000000000902"
 TEST_USD_DENOM = "tusd"
 TEST_USD_ATOMS = 10_000 * 10**6
 NODES = 4
+BLOCK_COMMIT_TIMEOUT = "5s"
+BLOCK_MAX_GAS = 30_000_000
 NATIVE_ERC20 = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
 # Strictly disposable 1,000 YES per locally-generated validator account. No public issuance.
 TEST_ACCOUNT_YOKES = 1000 * 10**18
@@ -215,10 +217,25 @@ def native_yes_metadata():
 
 FAST_GOVERNANCE = {"voting_period": "300s", "expedited_voting_period": "60s", "max_deposit_period": "300s"}
 
+def consensus_block_params(genesis: dict) -> dict:
+    """Support SDK AppGenesis and legacy CometBFT genesis encodings."""
+    modern = genesis.get("consensus")
+    if modern is not None:
+        params = modern.get("params")
+    else:
+        params = genesis.get("consensus_params")
+    if not isinstance(params, dict) or not isinstance(params.get("block"), dict):
+        raise ValueError("Missing genesis consensus block parameters")
+    return params["block"]
+
+
 def customize(genesis: dict, fast_governance=False) -> dict:
     g = copy.deepcopy(genesis)
     if g.get("chain_id") != CHAIN_ID:
         raise ValueError(f"Wrong chain ID in generated genesis: {g.get('chain_id')}")
+    # Consensus gas limit applies to all transactions, not just EVM calls.
+    block = consensus_block_params(g)
+    block["max_gas"] = str(BLOCK_MAX_GAS)
     state = g["app_state"]
     state["staking"]["params"]["bond_denom"] = DENOM
     state["evm"]["params"]["evm_denom"] = DENOM
@@ -269,7 +286,7 @@ def configure_test_rewards(genesis: dict, treasury: str):
 
 def configure_mempool(out: Path):
     """Repair only the isolated validator CometBFT mempool configurations."""
-    verify(out, check_toml=False)
+    verify(out, check_toml=False, require_block_profile=False)
     planned = []
     for i in range(NODES):
         path = out / f"node{i}/evmd/config/config.toml"
@@ -309,7 +326,7 @@ def configure_ports(out: Path):
     Accepts either the original overlapping 36656-36659 ports or the corrected
     37656-37659 ports. Checks all four configurations before changing any.
     """
-    verify(out, check_toml=False)
+    verify(out, check_toml=False, require_block_profile=False)
     planned = []
     for i in range(NODES):
         path = out / f"node{i}/evmd/config/config.toml"
@@ -387,7 +404,7 @@ def genesis_paths(out: Path):
     return [out / f"node{i}" / "evmd" / "config" / "genesis.json" for i in range(NODES)]
 
 
-def verify(out: Path, check_toml=True) -> dict:
+def verify(out: Path, check_toml=True, require_block_profile=True) -> dict:
     paths = genesis_paths(out)
     bytes_list = [p.read_bytes() for p in paths]
     if len(set(bytes_list)) != 1:
@@ -396,6 +413,9 @@ def verify(out: Path, check_toml=True) -> dict:
     s = g["app_state"]
     if g["chain_id"] != CHAIN_ID:
         raise ValueError("Unexpected Cosmos chain ID")
+    block = consensus_block_params(g) if require_block_profile else None
+    if require_block_profile and str(block.get("max_gas")) != str(BLOCK_MAX_GAS):
+        raise ValueError("Genesis must set 30 million gas per block")
     for mod, path in (("staking", "bond_denom"), ("evm", "evm_denom"), ("mint", "mint_denom")):
         if s[mod]["params"][path] != DENOM:
             raise ValueError(f"{mod} is not denominated in native YES")
@@ -459,6 +479,12 @@ def verify(out: Path, check_toml=True) -> dict:
             comet = tomllib.loads((out / f"node{i}/evmd/config/config.toml").read_text())
             if comet.get("mempool", {}).get("type") != "app":
                 raise ValueError(f"Node {i} requires CometBFT mempool.type = app")
+            if require_block_profile:
+                consensus = comet.get("consensus", {})
+                if consensus.get("timeout_commit") != BLOCK_COMMIT_TIMEOUT:
+                    raise ValueError(f"Node {i} requires a five-second commit timeout")
+                if consensus.get("create_empty_blocks") is not True or consensus.get("create_empty_blocks_interval") != "0s":
+                    raise ValueError(f"Node {i} must produce empty blocks without extra delay")
             if not comet.get("rpc", {}).get("laddr", "").endswith(f":{RPC_PORT_START + i}"):
                 raise ValueError(f"Node {i} has unexpected CometBFT RPC port")
             if not comet.get("p2p", {}).get("laddr", "").endswith(f":{P2P_PORT_START + i}"):
@@ -472,6 +498,10 @@ def verify(out: Path, check_toml=True) -> dict:
         "passed": True, "cosmos_chain_id": CHAIN_ID, "evm_chain_id": EVM_ID,
         "native_denom": DENOM, "genesis_sha256": hashlib.sha256(bytes_list[0]).hexdigest(),
         "validators": len(txs), "test_supply_yoke": str(NODES * TEST_ACCOUNT_YOKES),
+        "block_max_gas": int(block["max_gas"]) if block is not None else None,
+        "block_max_bytes": str(block.get("max_bytes")) if block is not None else None,
+        "commit_timeout": BLOCK_COMMIT_TIMEOUT if check_toml and require_block_profile else None,
+        "empty_blocks": True if check_toml and require_block_profile else None,
         "inflation_enabled": False, "base_fee_burn_enabled": False,
         "native_reward_policy_enabled": issuance is not None,
         "reward_treasury": issuance.get("treasury") if issuance is not None else None,
@@ -501,7 +531,9 @@ def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_ex
     out.parent.mkdir(parents=True, exist_ok=True)
     run(str(binary), "testnet", "init-files", "--validator-count", str(NODES),
         "--output-dir", str(out), "--chain-id", CHAIN_ID,
-        "--minimum-gas-prices", "0.000006yoke", "--keyring-backend", "test", "--single-host")
+        "--minimum-gas-prices", "0.000006yoke", "--keyring-backend", "test", "--single-host",
+        "--commit-timeout", BLOCK_COMMIT_TIMEOUT,
+        "--config-changes", "consensus.create_empty_blocks=true,consensus.create_empty_blocks_interval=0s")
     originals = [json.loads(p.read_text()) for p in genesis_paths(out)]
     if any(g != originals[0] for g in originals):
         raise ValueError("Generated genesis files differ before customization")
@@ -568,10 +600,10 @@ def main():
             generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance, args.enable_test_exchange, args.fast_governance, args.enable_test_randomness)
         elif args.command == "configure-mempool":
             configure_mempool(args.output.resolve())
-            print(json.dumps(verify(args.output.resolve(), check_toml=False), indent=2))
+            print(json.dumps(verify(args.output.resolve(), check_toml=False, require_block_profile=False), indent=2))
         elif args.command == "configure-ports":
             configure_ports(args.output.resolve())
-            print(json.dumps(verify(args.output.resolve()), indent=2))
+            print(json.dumps(verify(args.output.resolve(), require_block_profile=False), indent=2))
         else:
             print(json.dumps(verify(args.output.resolve()), indent=2))
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:

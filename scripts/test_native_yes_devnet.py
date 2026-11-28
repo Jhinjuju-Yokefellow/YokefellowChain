@@ -15,6 +15,8 @@ spec.loader.exec_module(app)
 def sample():
     return {
         "chain_id": app.CHAIN_ID,
+        "consensus": {"params": {"block": {"max_bytes": "22020096", "max_gas": "-1"},
+                                  "evidence": {"max_age_num_blocks": "100000"}}},
         "app_state": {
             "staking": {"params": {"bond_denom": "stake", "unbonding_time": "1814400s"}},
             "distribution": {"params": {"community_tax": "0.020000000000000000", "withdraw_addr_enabled": True}},
@@ -53,6 +55,7 @@ class NativeYESDevnetTests(unittest.TestCase):
             (path.parent / "config.toml").write_text(
                 f'[rpc]\nladdr = "tcp://0.0.0.0:{app.RPC_PORT_START + i}"\n'
                 '[mempool]\ntype = "flood"\nsize = 5000\n'
+                '[consensus]\ntimeout_commit = "5s"\ncreate_empty_blocks = true\ncreate_empty_blocks_interval = "0s"\n'
                 f'[p2p]\ntype = "flood"\nladdr = "tcp://0.0.0.0:{app.LEGACY_P2P_PORT_START + i}"\n'
                 f'persistent_peers = "{other_peers}"\n'
             )
@@ -65,6 +68,43 @@ class NativeYESDevnetTests(unittest.TestCase):
         result = app.verify(self.out, check_toml=False)
         self.assertTrue(result["passed"])
         self.assertEqual(result["test_supply_yoke"], str(4000 * 10**18))
+
+    def test_block_gas_limit_preserves_other_consensus_parameters(self):
+        original = sample()
+        configured = app.customize(original)
+        self.assertEqual(original["consensus"]["params"]["block"]["max_gas"], "-1")
+        self.assertEqual(configured["consensus"]["params"]["block"],
+                         {"max_bytes": "22020096", "max_gas": "30000000"})
+        self.assertEqual(configured["consensus"]["params"]["evidence"],
+                         original["consensus"]["params"]["evidence"])
+        self.write(configured)
+        result = app.verify(self.out, check_toml=False)
+        self.assertEqual(result["block_max_gas"], 30_000_000)
+        configured["consensus"]["params"]["block"]["max_gas"] = "-1"
+        self.write(configured)
+        with self.assertRaisesRegex(ValueError, "30 million"):
+            app.verify(self.out, check_toml=False)
+
+    def test_legacy_genesis_block_params(self):
+        g = sample()
+        g["consensus_params"] = g.pop("consensus")["params"]
+        self.assertEqual(app.customize(g)["consensus_params"]["block"]["max_gas"], "30000000")
+
+    def test_validator_timing_and_empty_blocks_verified(self):
+        self.write(app.customize(sample()))
+        app.configure_mempool(self.out)
+        app.configure_ports(self.out)
+        report = app.verify(self.out)
+        self.assertEqual(report["commit_timeout"], "5s")
+        self.assertTrue(report["empty_blocks"])
+        path = self.out / "node3/evmd/config/config.toml"
+        original = path.read_text()
+        path.write_text(original.replace('timeout_commit = "5s"', 'timeout_commit = "2s"'))
+        with self.assertRaisesRegex(ValueError, "five-second"):
+            app.verify(self.out)
+        path.write_text(original.replace("create_empty_blocks = true", "create_empty_blocks = false"))
+        with self.assertRaisesRegex(ValueError, "empty blocks"):
+            app.verify(self.out)
 
     def test_native_rewards_genesis_uses_only_the_direct_treasury_fee(self):
         original = sample()
