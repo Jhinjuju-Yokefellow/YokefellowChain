@@ -43,7 +43,7 @@ class NativeYESDevnetTests(unittest.TestCase):
 
     def write(self, genesis):
         for i, path in enumerate(app.genesis_paths(self.out)):
-            path.parent.mkdir(parents=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(genesis, sort_keys=True))
             (path.parent / "app.toml").write_text(
                 'minimum-gas-prices = "0.000006yoke"\n[evm]\nevm-chain-id = 84532026\n'
