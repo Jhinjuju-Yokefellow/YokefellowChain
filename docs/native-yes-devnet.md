@@ -122,3 +122,15 @@ Never commit or reuse generated keys, expose test signing endpoints publicly, or
 ## Fresh Yoke denomination boundary
 
 New source forks default to `.sandbox/yokefellow-yokes` and new genesis outputs to `.sandbox/native-yes-yokes`. All previous genesis paths, historical binary artifacts and validator keys must remain separate. The existing local chain IDs are still provisional; do not reuse old signed transactions or connect this candidate to an existing ledger. Historical recovery instructions above apply only to their original source revision. Do not use `--resume` on a pre-rename source tree. Compile and validate the candidate first. No public issuance or validator policy change.
+
+## Final validator reward policy for the next fresh devnet
+
+- Keep the approved 23-year issuance schedule and 5% annual reduction. Each year's validator reserve is 5% of that year's issuance.
+- The reserve remains in the blocked mint module account and releases linearly over 365 days after actual annual issuance, by consensus time. The first annual issuance still requires the existing treasury-signed one-yoke self-transfer with memo `yokefellow:mint-annual-v1`.
+- Valid empty blocks accrue issuance rewards even when the fee collector receives no transaction fees. Changing the block interval does not change the cumulative reserve release at the same consensus time.
+- Native transaction fees are split 80% to standard Cosmos distribution and 20% directly to the configured treasury, with integer carry. Fresh issuance-enabled devnet genesis explicitly sets the additional Cosmos community tax to zero. Standard distribution rounding and validator commission still apply.
+- Earned validator commission and delegation rewards remain immediately withdrawable through the existing distribution module. No extra reward vesting, forced restaking, or reward withdrawal delay is added.
+- Bonded staking collateral remains independent of reward claims. Existing staking unbonding and slashing parameters are preserved; the genesis verifier reports the actual unbonding duration. No experimental validator rotation mechanism is activated.
+- Use the existing `--enable-test-issuance` option for the next disposable issuance-enabled genesis. Without it the native reward policy is not active. The genesis treasury is a disposable local funded account only.
+
+Regression checks: run the existing `test_native_yes_devnet.py` tests and `go test ./evmd/yespolicy` from the rebuilt isolated upstream fork. After annual issuance on the fresh devnet, verify successive empty blocks with `block_results` and the `yokefellow_native_rewards` event: positive `reserve_release_yoke`, zero `fees_yoke` and zero `treasury_yoke` when no prior fees are collected. Query validator outstanding rewards, withdraw earned rewards through the Cosmos distribution module, and verify spendable bank balance increases while bonded stake is unchanged. A separate fee-bearing transaction should demonstrate the 80/20 split. These live checks are required in addition to the arithmetic and genesis unit tests.

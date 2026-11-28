@@ -16,7 +16,8 @@ def sample():
     return {
         "chain_id": app.CHAIN_ID,
         "app_state": {
-            "staking": {"params": {"bond_denom": "stake"}},
+            "staking": {"params": {"bond_denom": "stake", "unbonding_time": "1814400s"}},
+            "distribution": {"params": {"community_tax": "0.020000000000000000", "withdraw_addr_enabled": True}},
             "evm": {"params": {"evm_denom": "atest"}},
             "mint": {"params": {"mint_denom": "atest", "inflation_min": "0.07", "inflation_max": "0.20", "inflation_rate_change": "0.13"},
                      "minter": {"inflation": "0.13", "annual_provisions": "10.0"}},
@@ -64,6 +65,34 @@ class NativeYESDevnetTests(unittest.TestCase):
         result = app.verify(self.out, check_toml=False)
         self.assertTrue(result["passed"])
         self.assertEqual(result["test_supply_yoke"], str(4000 * 10**18))
+
+    def test_native_rewards_genesis_uses_only_the_direct_treasury_fee(self):
+        original = sample()
+        configured = app.customize(original)
+        state = configured["app_state"]
+        treasury = state["bank"]["balances"][0]["address"]
+        app.configure_test_rewards(configured, treasury)
+        self.assertEqual(state["yokefellow_yes"], {"treasury": treasury})
+        self.assertEqual(state["distribution"]["params"]["community_tax"], "0.000000000000000000")
+        self.assertTrue(state["distribution"]["params"]["withdraw_addr_enabled"])
+        self.assertEqual(state["staking"]["params"]["unbonding_time"], "1814400s")
+        self.assertEqual(original["app_state"]["distribution"]["params"]["community_tax"], "0.020000000000000000")
+        self.write(configured)
+        report = app.verify(self.out, check_toml=False)
+        self.assertTrue(report["native_reward_policy_enabled"])
+        self.assertEqual(report["reward_treasury"], treasury)
+        self.assertEqual(report["staking_unbonding_time"], "1814400s")
+
+    def test_native_reward_genesis_rejects_second_tax_and_unknown_treasury(self):
+        configured = app.customize(sample())
+        state = configured["app_state"]
+        with self.assertRaisesRegex(ValueError, "funded genesis"):
+            app.configure_test_rewards(configured, "unknown")
+        app.configure_test_rewards(configured, state["bank"]["balances"][0]["address"])
+        state["distribution"]["params"]["community_tax"] = "0.010000000000000000"
+        self.write(configured)
+        with self.assertRaisesRegex(ValueError, "community tax"):
+            app.verify(self.out, check_toml=False)
 
     def test_fast_governance_is_explicit_and_preserves_other_params(self):
         original = sample()

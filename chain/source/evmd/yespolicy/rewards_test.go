@@ -31,3 +31,34 @@ func TestReserveRelease(t *testing.T) {
  }
  if _,_,err:=ReserveTotals(starts,start.Add(-time.Second));err==nil {t.Fatal("future start accepted")}
 }
+
+// Empty blocks have no transaction fee but must still accrue the scheduled
+// issuance reserve. Sampling the same hour at different block intervals must
+// release precisely the same cumulative amount.
+func TestEmptyBlockReserveIndependentOfBlockFrequency(t *testing.T) {
+ start:=time.Unix(1800000000,0).UTC()
+ var expected *big.Int
+ for _,interval:=range []int64{1,2,3,5,10,30} {
+  paid:=new(big.Int)
+  for elapsed:=interval;elapsed<=3600;elapsed+=interval {
+   treasury,fees,carry,err:=FeeSplit(new(big.Int),0)
+   if err!=nil || treasury.Sign()!=0 || fees.Sign()!=0 || carry!=0 {t.Fatal("empty block cannot generate fees")}
+   _,vested,err:=ReserveTotals([]time.Time{start},start.Add(time.Duration(elapsed)*time.Second))
+   if err!=nil {t.Fatal(err)}
+   delta:=new(big.Int).Sub(vested,paid)
+   if delta.Sign()<=0 {t.Fatal("empty block failed to accrue reserve")}
+   paid.Add(paid,delta)
+  }
+  if expected==nil {expected=new(big.Int).Set(paid)}
+  if paid.Cmp(expected)!=0 {t.Fatalf("block interval %d changed issuance reward",interval)}
+ }
+}
+
+func TestFeeCarrySurvivesEmptyBlocks(t *testing.T) {
+ treasury,fees,carry,err:=FeeSplit(big.NewInt(4),0)
+ if err!=nil||treasury.Sign()!=0||fees.Int64()!=4||carry!=4 {t.Fatal("initial split")}
+ treasury,fees,carry,err=FeeSplit(new(big.Int),carry)
+ if err!=nil||treasury.Sign()!=0||fees.Sign()!=0||carry!=4 {t.Fatal("empty block lost carry")}
+ treasury,fees,carry,err=FeeSplit(big.NewInt(1),carry)
+ if err!=nil||treasury.Int64()!=1||fees.Sign()!=0||carry!=0 {t.Fatal("cumulative fee split")}
+}

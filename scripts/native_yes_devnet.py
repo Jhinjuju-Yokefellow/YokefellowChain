@@ -251,6 +251,22 @@ def customize(genesis: dict, fast_governance=False) -> dict:
     return g
 
 
+def configure_test_rewards(genesis: dict, treasury: str):
+    """Enable the finalized native YES reward policy at fresh genesis.
+
+    Issuance still requires the existing signed annual treasury transaction.
+    The distribution module handles immediately claimable earned rewards;
+    staking handles collateral and its independent unbonding period.
+    """
+    state = genesis["app_state"]
+    if not any(b["address"] == treasury for b in state["bank"]["balances"]):
+        raise ValueError("Reward treasury must be a funded genesis account")
+    state["yokefellow_yes"] = {"treasury": treasury}
+    # The native BeginBlock hook already sends the 20% fee share directly to
+    # treasury. Standard Cosmos community tax must not charge it a second time.
+    state["distribution"]["params"]["community_tax"] = "0.000000000000000000"
+
+
 def configure_mempool(out: Path):
     """Repair only the isolated validator CometBFT mempool configurations."""
     verify(out, check_toml=False)
@@ -383,6 +399,14 @@ def verify(out: Path, check_toml=True) -> dict:
     for mod, path in (("staking", "bond_denom"), ("evm", "evm_denom"), ("mint", "mint_denom")):
         if s[mod]["params"][path] != DENOM:
             raise ValueError(f"{mod} is not denominated in native YES")
+    issuance = s.get("yokefellow_yes")
+    if issuance is not None:
+        if not isinstance(issuance, dict) or not any(
+            b["address"] == issuance.get("treasury") for b in s["bank"]["balances"]
+        ):
+            raise ValueError("Native reward treasury missing from genesis balances")
+        if s["distribution"]["params"]["community_tax"] != "0.000000000000000000":
+            raise ValueError("Native rewards require zero additional community tax")
     exchange = s.get("yokefellow_exchange")
     metadata = [native_yes_metadata()] + ([test_usd_metadata()] if exchange else [])
     if s["bank"]["denom_metadata"] != metadata:
@@ -449,6 +473,10 @@ def verify(out: Path, check_toml=True) -> dict:
         "native_denom": DENOM, "genesis_sha256": hashlib.sha256(bytes_list[0]).hexdigest(),
         "validators": len(txs), "test_supply_yoke": str(NODES * TEST_ACCOUNT_YOKES),
         "inflation_enabled": False, "base_fee_burn_enabled": False,
+        "native_reward_policy_enabled": issuance is not None,
+        "reward_treasury": issuance.get("treasury") if issuance is not None else None,
+        "additional_community_tax": s.get("distribution", {}).get("params", {}).get("community_tax"),
+        "staking_unbonding_time": s["staking"]["params"].get("unbonding_time"),
         "randomness_verifier_enabled": RANDOMNESS_VERIFIER in s["evm"]["params"].get("active_static_precompiles", []),
         "governance_periods": {k: s["gov"]["params"].get(k) for k in FAST_GOVERNANCE},
     }
@@ -481,7 +509,7 @@ def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_ex
     if enable_test_issuance:
         # Only a disposable funded genesis account, never a production wallet.
         treasury = updated["app_state"]["bank"]["balances"][0]["address"]
-        updated["app_state"]["yokefellow_yes"] = {"treasury": treasury}
+        configure_test_rewards(updated, treasury)
         print(f"Disposable issuance treasury: {treasury}")
     if enable_test_exchange:
         state = updated["app_state"]
