@@ -1,7 +1,7 @@
 name: Fresh Yoke chain verification
 on:
   push:
-    branches: ['work/native-randomness']
+    branches: ['main', 'work/native-randomness']
   workflow_dispatch:
 permissions:
   contents: read
@@ -33,5 +33,5 @@ jobs:
           make build
       - name: Generate and validate disposable genesis
         run: |
-          python3 scripts/native_yes_devnet.py genesis --enable-test-exchange
+          python3 scripts/native_yes_devnet.py genesis --enable-test-exchange --enable-test-issuance --enable-test-randomness --fast-governance
           python3 scripts/native_yes_devnet.py verify
