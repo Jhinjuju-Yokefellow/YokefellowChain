@@ -270,6 +270,57 @@ def customize(genesis: dict, fast_governance=False) -> dict:
     return g
 
 
+def evm_to_yoke(address: str) -> str:
+    """Encode a nonzero 20-byte Ethereum account as a canonical yoke address."""
+    if not isinstance(address, str) or not re.fullmatch(r"0x[0-9a-fA-F]{40}", address):
+        raise ValueError("Explicit 20-byte Ethereum authority address required")
+    raw = bytes.fromhex(address[2:])
+    if not any(raw):
+        raise ValueError("Zero authority address")
+    alphabet = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+    bits = int.from_bytes(raw, "big")
+    data = [(bits >> shift) & 31 for shift in range(155, -1, -5)]
+    hrp = "yoke"
+    values = [ord(c) >> 5 for c in hrp] + [0] + [ord(c) & 31 for c in hrp] + data + [0] * 6
+    check = 1
+    for value in values:
+        top = check >> 25
+        check = ((check & 0x1ffffff) << 5) ^ value
+        for i, generator in enumerate((0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3)):
+            if (top >> i) & 1:
+                check ^= generator
+    check ^= 1
+    return hrp + "1" + "".join(alphabet[d] for d in data + [(check >> shift) & 31 for shift in range(25, -1, -5)])
+
+
+def authority_accounts(admin: str, treasury: str):
+    a, t = evm_to_yoke(admin), evm_to_yoke(treasury)
+    if a == t:
+        raise ValueError("Administrator and treasury must be distinct")
+    return a, t
+
+
+def known_genesis_account(state: dict, address: str) -> bool:
+    return any(b["address"] == address for b in state["bank"]["balances"]) or any(
+        a.get("@type") == "/cosmos.auth.v1beta1.BaseAccount" and a.get("address") == address
+        for a in state.get("auth", {}).get("accounts", [])
+    )
+
+
+def configure_authority_accounts(genesis: dict, admin: str, treasury: str):
+    """Add explicit non-validator accounts without minting or reallocating YES."""
+    a, t = authority_accounts(admin, treasury)
+    state = genesis["app_state"]
+    if any(known_genesis_account(state, address) for address in (a, t)):
+        raise ValueError("Authority accounts must be separate from genesis validators and existing accounts")
+    for address in (a, t):
+        state["auth"]["accounts"].append({
+            "@type": "/cosmos.auth.v1beta1.BaseAccount", "address": address,
+            "pub_key": None, "account_number": "0", "sequence": "0",
+        })
+    return a, t
+
+
 def configure_test_rewards(genesis: dict, treasury: str):
     """Enable the finalized native YES reward policy at fresh genesis.
 
@@ -278,8 +329,8 @@ def configure_test_rewards(genesis: dict, treasury: str):
     staking handles collateral and its independent unbonding period.
     """
     state = genesis["app_state"]
-    if not any(b["address"] == treasury for b in state["bank"]["balances"]):
-        raise ValueError("Reward treasury must be a funded genesis account")
+    if not known_genesis_account(state, treasury):
+        raise ValueError("Reward treasury must be a funded genesis account or an explicit auth account")
     state["yokefellow_yes"] = {"treasury": treasury}
     # The native BeginBlock hook already sends the 20% fee share directly to
     # treasury. Standard Cosmos community tax must not charge it a second time.
@@ -423,10 +474,8 @@ def verify(out: Path, check_toml=True, require_block_profile=True) -> dict:
             raise ValueError(f"{mod} is not denominated in native YES")
     issuance = s.get("yokefellow_yes")
     if issuance is not None:
-        if not isinstance(issuance, dict) or not any(
-            b["address"] == issuance.get("treasury") for b in s["bank"]["balances"]
-        ):
-            raise ValueError("Native reward treasury missing from genesis balances")
+        if not isinstance(issuance, dict) or not known_genesis_account(s, issuance.get("treasury")):
+            raise ValueError("Native reward treasury missing from genesis accounts")
         if s["distribution"]["params"]["community_tax"] != "0.000000000000000000":
             raise ValueError("Native rewards require zero additional community tax")
     exchange = s.get("yokefellow_exchange")
@@ -458,7 +507,18 @@ def verify(out: Path, check_toml=True, require_block_profile=True) -> dict:
         expected_supply.sort(key=lambda coin: coin["denom"])
         if EXCHANGE not in s["evm"]["params"]["active_static_precompiles"]:
             raise ValueError("Exchange precompile not enabled")
-        if exchange != {"Config": {"authority": balances[0]["address"], "treasury": balances[0]["address"]}}:
+        config = exchange.get("Config", {})
+        authority, treasury = config.get("authority"), config.get("treasury")
+        validator_addresses = {b["address"] for b in balances}
+        # Read-only verification of historical disposable fixtures remains
+        # supported; generation never selects a validator as an authority.
+        legacy = exchange == {"Config": {"authority": balances[0]["address"], "treasury": balances[0]["address"]}}
+        explicit = (set(exchange) == {"Config"} and set(config) == {"authority", "treasury"}
+                    and authority != treasury and authority not in validator_addresses
+                    and treasury not in validator_addresses
+                    and known_genesis_account(s, authority) and known_genesis_account(s, treasury)
+                    and (issuance is None or issuance.get("treasury") == treasury))
+        if not (legacy or explicit):
             raise ValueError("Unexpected local exchange authority")
     if len(balances) != NODES or any(b["coins"] != expected_coins for b in balances):
         raise ValueError("Unexpected local-only YES allocations")
@@ -507,6 +567,8 @@ def verify(out: Path, check_toml=True, require_block_profile=True) -> dict:
         "inflation_enabled": False, "base_fee_burn_enabled": False,
         "native_reward_policy_enabled": issuance is not None,
         "reward_treasury": issuance.get("treasury") if issuance is not None else None,
+        "exchange_authority": exchange["Config"]["authority"] if exchange else None,
+        "exchange_treasury": exchange["Config"]["treasury"] if exchange else None,
         "additional_community_tax": s.get("distribution", {}).get("params", {}).get("community_tax"),
         "staking_unbonding_time": s["staking"]["params"].get("unbonding_time"),
         "randomness_verifier_enabled": RANDOMNESS_VERIFIER in s["evm"]["params"].get("active_static_precompiles", []),
@@ -525,7 +587,11 @@ def test_usd_metadata():
     }
 
 
-def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_exchange=False, fast_governance=False, enable_test_randomness=False):
+def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_exchange=False, fast_governance=False, enable_test_randomness=False, admin=None, treasury=None):
+    if enable_test_issuance or enable_test_exchange:
+        authority_accounts(admin, treasury)
+    elif admin is not None or treasury is not None:
+        raise ValueError("Authority addresses require issuance or exchange activation")
     if not binary.is_file():
         raise ValueError(f"Build the isolated evmd binary first: {binary}")
     if out.exists():
@@ -540,15 +606,14 @@ def generate(binary: Path, out: Path, enable_test_issuance=False, enable_test_ex
     if any(g != originals[0] for g in originals):
         raise ValueError("Generated genesis files differ before customization")
     updated = customize(originals[0], fast_governance=fast_governance)
+    if enable_test_issuance or enable_test_exchange:
+        authority, treasury_bank = configure_authority_accounts(updated, admin, treasury)
     if enable_test_issuance:
-        # Only a disposable funded genesis account, never a production wallet.
-        treasury = updated["app_state"]["bank"]["balances"][0]["address"]
-        configure_test_rewards(updated, treasury)
-        print(f"Disposable issuance treasury: {treasury}")
+        configure_test_rewards(updated, treasury_bank)
+        print(f"Explicit issuance treasury: {treasury_bank}")
     if enable_test_exchange:
         state = updated["app_state"]
-        authority = state["bank"]["balances"][0]["address"]
-        state["yokefellow_exchange"] = {"Config": {"authority": authority, "treasury": authority}}
+        state["yokefellow_exchange"] = {"Config": {"authority": authority, "treasury": treasury_bank}}
         state["evm"]["params"]["active_static_precompiles"] = sorted(
             set(state["evm"]["params"]["active_static_precompiles"] + [EXCHANGE]))
         state["bank"]["denom_metadata"].append(test_usd_metadata())
@@ -584,7 +649,9 @@ def main():
     p = cmd.add_parser("genesis")
     p.add_argument("--binary", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/yokefellow-yokes/build/evmd")
     p.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".sandbox/native-yes-yokes")
-    p.add_argument("--enable-test-issuance", action="store_true", help="Enable issuance with a disposable funded genesis account")
+    p.add_argument("--enable-test-issuance", action="store_true", help="Enable issuance with explicit treasury")
+    p.add_argument("--admin", help="Explicit Ethereum administrator address (separate from validators)")
+    p.add_argument("--treasury", help="Explicit Ethereum treasury address (separate from validators)")
     p.add_argument("--enable-test-exchange", action="store_true", help="Enable native exchange with unbacked development tUSD")
     p.add_argument("--fast-governance", action="store_true", help="Disposable devnet only: 5-minute standard and 1-minute expedited votes")
     p.add_argument("--enable-test-randomness", action="store_true", help="Enable native BLS verifier on disposable genesis")
@@ -599,7 +666,7 @@ def main():
         if args.command == "fork":
             fork(args.upstream.resolve(), args.target.resolve(), resume=args.resume)
         elif args.command == "genesis":
-            generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance, args.enable_test_exchange, args.fast_governance, args.enable_test_randomness)
+            generate(args.binary.resolve(), args.output.resolve(), args.enable_test_issuance, args.enable_test_exchange, args.fast_governance, args.enable_test_randomness, args.admin, args.treasury)
         elif args.command == "configure-mempool":
             configure_mempool(args.output.resolve())
             print(json.dumps(verify(args.output.resolve(), check_toml=False, require_block_profile=False), indent=2))

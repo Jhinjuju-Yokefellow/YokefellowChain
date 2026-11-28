@@ -146,6 +146,45 @@ class NativeYESDevnetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "community tax"):
             app.verify(self.out, check_toml=False)
 
+    def test_explicit_authorities_preserve_bank_supply(self):
+        g = app.customize(sample())
+        state = g["app_state"]
+        state["auth"] = {"accounts": []}
+        state["evm"]["params"]["active_static_precompiles"] = [app.EXCHANGE]
+        original_bank = copy.deepcopy(state["bank"])
+        admin, treasury = app.configure_authority_accounts(g, "0x" + "11"*20, "0x" + "22"*20)
+        self.assertNotEqual(admin, treasury)
+        self.assertEqual(state["bank"], original_bank)
+        app.configure_test_rewards(g, treasury)
+        state["yokefellow_exchange"] = {"Config": {"authority": admin, "treasury": treasury}}
+        state["bank"]["denom_metadata"].append(app.test_usd_metadata())
+        for b in state["bank"]["balances"]:
+            b["coins"].insert(0, {"denom": app.TEST_USD_DENOM, "amount": str(app.TEST_USD_ATOMS)})
+        state["bank"]["supply"].insert(0, {"denom": app.TEST_USD_DENOM, "amount": str(app.NODES * app.TEST_USD_ATOMS)})
+        self.write(g)
+        result = app.verify(self.out, check_toml=False)
+        self.assertEqual(result["reward_treasury"], treasury)
+        self.assertEqual(result["exchange_authority"], admin)
+        self.assertEqual(result["exchange_treasury"], treasury)
+        self.assertEqual(result["test_supply_yoke"], str(4000 * 10**18))
+        state["yokefellow_exchange"]["Config"]["authority"] = state["bank"]["balances"][1]["address"]
+        self.write(g)
+        with self.assertRaisesRegex(ValueError, "exchange authority"):
+            app.verify(self.out, check_toml=False)
+
+    def test_authority_validation_precedes_genesis_generation(self):
+        for a, t in ((None, None), ("0x"+"11"*20, "0x"+"11"*20),
+                     ("0x"+"00"*20, "0x"+"22"*20)):
+            with self.assertRaises(ValueError):
+                app.generate(self.out/"nonexistent", self.out/"new", enable_test_exchange=True, admin=a, treasury=t)
+            self.assertFalse((self.out/"new").exists())
+        g = app.customize(sample())
+        g["app_state"]["auth"] = {"accounts": []}
+        existing = app.evm_to_yoke("0x"+"11"*20)
+        g["app_state"]["bank"]["balances"][0]["address"] = existing
+        with self.assertRaisesRegex(ValueError, "separate"):
+            app.configure_authority_accounts(g, "0x"+"11"*20, "0x"+"22"*20)
+
     def test_fast_governance_is_explicit_and_preserves_other_params(self):
         original = sample()
         p = original["app_state"]["gov"]["params"]

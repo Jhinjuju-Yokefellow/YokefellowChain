@@ -2,6 +2,7 @@ package evmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -29,6 +30,7 @@ const YokefellowSpotPublicQueriesUpgrade = "yokefellow-spot-public-queries-v1"
 // bank denomination remains the single source of balances and supply.
 const YokefellowTestUSDInterfaceUpgrade = "yokefellow-test-usd-interface-v1"
 const YokefellowAtomicYESUpgrade = "yokefellow-spot-atomic-yes-v1"
+const YokefellowAuthorityUpgrade = "yokefellow-native-authorities-v1"
 var yokefellowTestUSDAddress = common.HexToAddress("0x0000000000000000000000000000000000000901")
 
 func (app EVMD) RegisterUpgradeHandlers() {
@@ -142,6 +144,67 @@ func (app EVMD) RegisterUpgradeHandlers() {
 			if err := engine.EnableAtomicYES(); err != nil { return nil, err }
 			store.Set(exchangeAtomicYESKey, []byte{1})
 			sdkCtx.Logger().Info("Native YES atomic order quantities activated", "height", plan.Height)
+			return toVM, nil
+		},
+	)
+
+	// The approved plan carries public Ethereum addresses, not secrets or
+	// node-local configuration. Only the disposable devnet may use this repair.
+	app.UpgradeKeeper.SetUpgradeHandler(
+		YokefellowAuthorityUpgrade,
+		func(ctx context.Context, plan upgradetypes.Plan, fromVM module.VersionMap) (module.VersionMap, error) {
+			sdkCtx := sdk.UnwrapSDKContext(ctx)
+			if plan.Name != YokefellowAuthorityUpgrade || plan.Height != sdkCtx.HeaderInfo().Height || sdkCtx.ChainID() != "yokefellow-dev-1" {
+				return nil, fmt.Errorf("authority repair restricted to the disposable devnet")
+			}
+			var roles struct {
+				Admin string `json:"admin"`
+				Treasury string `json:"treasury"`
+			}
+			if err := json.Unmarshal([]byte(plan.Info), &roles); err != nil {
+				return nil, fmt.Errorf("invalid authority upgrade info: %w", err)
+			}
+			if !common.IsHexAddress(roles.Admin) || !common.IsHexAddress(roles.Treasury) {
+				return nil, fmt.Errorf("authority repair requires explicit Ethereum addresses")
+			}
+			admin, treasury := common.HexToAddress(roles.Admin), common.HexToAddress(roles.Treasury)
+			if admin == (common.Address{}) || treasury == (common.Address{}) || admin == treasury {
+				return nil, fmt.Errorf("administrator and treasury must be distinct nonzero accounts")
+			}
+			// Pre-fund both addresses on the devnet before proposing the plan.
+			// Reuse the issuance account checks to reject missing/module accounts.
+			adminBank, err := app.AccountKeeper.AddressCodec().BytesToString(admin.Bytes())
+			if err != nil { return nil, err }
+			treasuryBank, err := app.AccountKeeper.AddressCodec().BytesToString(treasury.Bytes())
+			if err != nil { return nil, err }
+			if _, err := app.yesTreasury(sdkCtx, adminBank); err != nil { return nil, err }
+			if _, err := app.yesTreasury(sdkCtx, treasuryBank); err != nil { return nil, err }
+			state, err := app.readYESIssuance(sdkCtx)
+			if err != nil { return nil, err }
+			if state == nil { return nil, fmt.Errorf("native issuance is not configured") }
+			_, previous, err := app.exchangeEngine(sdkCtx)
+			if err != nil { return nil, err }
+			store := sdkCtx.KVStore(app.keys[exchangeStoreKey])
+			if !store.Has(exchangePublicQueriesKey) || !store.Has(exchangeAtomicYESKey) || !store.Has(exchangeUniformFeesKey) {
+				return nil, fmt.Errorf("unexpected exchange release")
+			}
+			cfg, err := json.Marshal(exchangeConfig{Authority: admin.Hex(), Treasury: treasury.Hex()})
+			if err != nil { return nil, err }
+			toVM, err := app.ModuleManager.RunMigrations(ctx, app.Configurator(), fromVM)
+			if err != nil { return nil, err }
+			oldTreasury := state.Treasury
+			state.Treasury = treasuryBank
+			if err := app.saveYESIssuance(sdkCtx, state); err != nil { return nil, err }
+			store.Set(exchangeConfigKey, cfg)
+			// No balance transfers, issuance cursor changes, staking changes or
+			// order-book writes: only future authority and revenue destinations.
+			sdkCtx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_native_authorities",
+				sdk.NewAttribute("old_issuance_treasury", oldTreasury),
+				sdk.NewAttribute("issuance_treasury", treasuryBank),
+				sdk.NewAttribute("old_exchange_authority", previous.Authority),
+				sdk.NewAttribute("old_exchange_treasury", previous.Treasury),
+				sdk.NewAttribute("exchange_authority", admin.Hex()),
+				sdk.NewAttribute("exchange_treasury", treasury.Hex())))
 			return toVM, nil
 		},
 	)
