@@ -259,7 +259,7 @@ def install(a):
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?yoke",a.min_gas_prices):
         raise ValueError("Set the reviewed minimum gas price in yoke.")
     from decimal import Decimal
-    if a.role=="validator" and Decimal(a.min_gas_prices[:-6])<=0:
+    if a.role=="validator" and Decimal(a.min_gas_prices.removesuffix('yoke'))<=0:
         raise ValueError("Zero gas price prohibited for validators.")
     peer_ids(a.peer)
     binary=install_binary(a.binary,a.binary_sha)

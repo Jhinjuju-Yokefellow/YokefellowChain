@@ -26,7 +26,7 @@ Install Ubuntu/systemd and prerequisites from deploy/node/README.md. Copy the re
 sudo python3 deploy/node/node.py prepare --role validator --moniker yf-validator-1 --binary /tmp/evmd --binary-sha "$BINARY_SHA"
 ```
 
-Repeat on the other hosts, choosing their role and moniker from the inventory. The command generates keys locally, prints public enrollment information and does not install/start a service. Keep the prepared directory on that exact host. Do not upload private keys, mnemonic, signer state or full config directory. Do not run the provisional genesis. Operators' staking wallet accounts are separately generated/controlled; do not treat a consensus key as a staking account.
+Repeat on the other hosts, choosing their role and moniker from the inventory. The command generates keys locally, prints public enrollment information and does not install/start a service. The public enrollment file is saved at `/etc/yokefellow/prepared.json`; copy only that file for the inventory or website application. Keep the prepared directory on that exact host. Do not upload private keys, mnemonic, signer state or full config directory. Do not run the provisional genesis. Operators' staking wallet accounts are separately generated/controlled; do not treat a consensus key as a staking account.
 
 ## Final installation (after genesis approval)
 
