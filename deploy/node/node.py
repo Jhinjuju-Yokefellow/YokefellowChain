@@ -205,6 +205,39 @@ def install_binary(source, sha):
         require_hash(target,sha)
     return target
 
+def public_identity(binary,home):
+    node_id=run("runuser","-u",USER,"--",binary,"comet","show-node-id","--home",home,
+                capture_output=True,text=True).stdout.strip()
+    key=read_json(home/"config/priv_validator_key.json")["pub_key"]
+    if not re.fullmatch(r"[a-f0-9]{40}",node_id) or key.get("type")!="tendermint/PubKeyEd25519":
+        raise ValueError("Unexpected node or validator public key format.")
+    if len(base64.b64decode(key["value"],validate=True))!=32:
+        raise ValueError("Unexpected consensus public key length.")
+    return {"node_id":node_id,"consensus_public_key":{"type":key["type"],"value":key["value"]}}
+
+def prepare(a):
+    """Initialize a mainnet identity on its final host without starting consensus."""
+    root()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}",a.moniker):
+        raise ValueError("Invalid node moniker.")
+    staging=HOME.parent/".prepared"
+    if HOME.exists() or staging.exists() or (HOME.parent/".initializing").exists() or (CONF/"node.json").exists() or (CONF/"prepared.json").exists():
+        raise ValueError("Existing node or prepared identity found; refusing replacement.")
+    binary=install_binary(a.binary,a.binary_sha)
+    if subprocess.run(["id","-u",USER],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
+        run("useradd","--system","--user-group","--home-dir",HOME.parent,"--shell","/usr/sbin/nologin",USER)
+    HOME.parent.mkdir(mode=0o750,parents=True,exist_ok=True)
+    shutil.chown(HOME.parent,USER,USER)
+    staging.mkdir(mode=0o700)
+    shutil.chown(staging,USER,USER)
+    run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id","yokefellow-1","--home",staging)
+    identity={"role":a.role,"moniker":a.moniker,"chain_id":"yokefellow-1","evm_chain_id":9653,
+              "binary_sha":a.binary_sha.lower(),**public_identity(binary,staging)}
+    CONF.mkdir(mode=0o755,parents=True,exist_ok=True)
+    put_json(CONF/"prepared.json",identity)
+    print(json.dumps(identity,indent=2))
+    # This home is NOT installed as a service and must never be started directly.
+
 def install(a):
     root()
     if HOME.exists() or (CONF/"node.json").exists():
@@ -215,8 +248,14 @@ def install(a):
         raise ValueError("Genesis chain or bond denom mismatch.")
     if g["app_state"]["evm"]["params"]["evm_denom"]!="yoke":
         raise ValueError("Genesis EVM denom mismatch.")
-    if a.evm_chain_id!=84532026 or a.chain_id!="yokefellow-dev-1":
-        raise ValueError("Current binary is development-only; production identity not established.")
+    if (a.chain_id, a.evm_chain_id) not in {("yokefellow-dev-1", 84532026), ("yokefellow-1", 9653)}:
+        raise ValueError("Unrecognized Yokefellow chain identity.")
+    if a.evm_chain_id==9653:
+        consensus=g.get("consensus_params") or g.get("consensus",{}).get("params",{})
+        if str(consensus.get("block",{}).get("max_gas"))!="30000000":
+            raise ValueError("Mainnet genesis gas limit must be 30,000,000.")
+        if any(c.get("denom")!="yoke" for c in g["app_state"]["bank"].get("supply",[])):
+            raise ValueError("Initial mainnet bank supply must contain only native YES.")
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?yoke",a.min_gas_prices):
         raise ValueError("Set the reviewed minimum gas price in yoke.")
     from decimal import Decimal
@@ -228,12 +267,29 @@ def install(a):
         run("useradd","--system","--user-group","--home-dir",HOME.parent,"--shell","/usr/sbin/nologin",USER)
     HOME.parent.mkdir(mode=0o750,parents=True,exist_ok=True)
     shutil.chown(HOME.parent,USER,USER)
-    staging=HOME.parent/".initializing"
-    if staging.exists():
-        raise ValueError("An incomplete installation exists; inspect it manually.")
-    staging.mkdir(mode=0o700)
-    shutil.chown(staging,USER,USER)
-    run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id",a.chain_id,"--home",staging)
+    prepared=CONF/"prepared.json"
+    if a.prepared:
+        staging=HOME.parent/".prepared"
+        identity=read_json(prepared)
+        expected={"role":a.role,"moniker":a.moniker,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,
+                  "binary_sha":a.binary_sha.lower()}
+        if any(identity.get(k)!=v for k,v in expected.items()):
+            raise ValueError("Prepared node identity does not match installation arguments.")
+        state=read_json(staging/"data/priv_validator_state.json")
+        if str(state.get("height"))!="0" or any(p.name!="priv_validator_state.json" for p in (staging/"data").iterdir()):
+            raise ValueError("Prepared node has consensus history; refusing reuse.")
+        actual=public_identity(binary,staging)
+        if any(actual[k]!=identity[k] for k in actual):
+            raise ValueError("Prepared node public identity changed.")
+    else:
+        if prepared.exists() or (HOME.parent/".prepared").exists():
+            raise ValueError("Prepared identity exists; use --prepared rather than generating new keys.")
+        staging=HOME.parent/".initializing"
+        if staging.exists():
+            raise ValueError("An incomplete installation exists; inspect it manually.")
+        staging.mkdir(mode=0o700)
+        shutil.chown(staging,USER,USER)
+        run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id",a.chain_id,"--home",staging)
     shutil.copyfile(a.genesis,staging/"config/genesis.json")
     require_hash(staging/"config/genesis.json",a.genesis_sha)
     configure(staging,a,g)
@@ -249,6 +305,8 @@ def install(a):
               "genesis_sha":a.genesis_sha.lower(),"binary":str(binary),"binary_sha":a.binary_sha.lower(),
               "min_gas_prices":a.min_gas_prices,"approved_upgrade":None}
     put_json(CONF/"node.json",settings)
+    if a.prepared:
+        os.replace(prepared,CONF/"enrolled-public-identity.json")
     atomic(CONF/"firewall.nft",firewall(a))
     run("install","-d","-m","0755","/usr/local/lib/yokefellow")
     run("install","-m","0755",__file__,"/usr/local/lib/yokefellow/node.py")
@@ -411,7 +469,13 @@ def backup(a):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="cmd",required=True)
+    pre=sub.add_parser("prepare",help="Prepare permanent mainnet keys on the final host; no genesis or service startup")
+    pre.add_argument("--role",choices=["validator","sentry","rpc"],required=True)
+    pre.add_argument("--moniker",required=True)
+    pre.add_argument("--binary",type=Path,required=True)
+    pre.add_argument("--binary-sha",required=True)
     i=sub.add_parser("install")
+    i.add_argument("--prepared",action="store_true",help="Reuse the identity prepared on this host")
     i.add_argument("--role",choices=["validator","sentry","rpc"],required=True)
     for k in ("binary","genesis"):
         i.add_argument("--"+k,type=Path,required=True)
@@ -435,7 +499,7 @@ def main():
     u.add_argument("--binary",type=Path,required=True);u.add_argument("--binary-sha",required=True)
     z=sub.add_parser("backup");z.add_argument("--recipient",required=True);z.add_argument("--output",required=True)
     a=p.parse_args()
-    {"install":lambda:install(a),"run":launch,"health":lambda:health(a),"sentry-peers":lambda:sentry_peers(a),
+    {"prepare":lambda:prepare(a),"install":lambda:install(a),"run":launch,"health":lambda:health(a),"sentry-peers":lambda:sentry_peers(a),
      "validator-file":lambda:validator_file(a),"upgrade":lambda:upgrade(a),"backup":lambda:backup(a)}[a.cmd]()
 
 if __name__=="__main__":
