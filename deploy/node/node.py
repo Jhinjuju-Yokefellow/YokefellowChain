@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single-host installer for one Yokefellow node; Linux/systemd, Python 3.11+.
+"""Isolated node installer; Linux/systemd, Python 3.11+.
 No wallet private keys, genesis allocations, automatic staking or consensus-key restore.
 """
 import argparse
@@ -134,8 +134,12 @@ def configure(home, a, genesis):
     if any(not re.fullmatch(r"[a-f0-9]{40}", i) for i in hidden):
         raise ValueError("Invalid private peer ID.")
     is_validator = a.role == "validator"
-    if is_validator and (len(ids) < 2 or len(a.sentry_ip) < 2):
-        raise ValueError("Validators require at least two sentry peers and their source IPv4 addresses.")
+    local=getattr(a,"bootstrap_local",False)
+    if local and is_validator:
+        if not ids or any(p.split("@",1)[1].rsplit(":",1)[0]!="127.0.0.1" for p in a.peer) or a.sentry_ip!=["127.0.0.1"]:
+            raise ValueError("Local bootstrap validators must use loopback peers only.")
+    elif is_validator and (len(ids) < 2 or len(set(a.sentry_ip)) < 2):
+        raise ValueError("Validators require at least two sentry peers and distinct source IPv4 addresses.")
     if a.role != "sentry" and hidden:
         raise ValueError("Only sentries accept --private-peer-id.")
     if not ids:
@@ -149,14 +153,16 @@ def configure(home, a, genesis):
     set_toml(home/"config/config.toml", {
         ("rpc","laddr"):f"tcp://127.0.0.1:{port(26657)}", ("rpc","unsafe"):False,
         ("rpc","cors_allowed_origins"):[],
-        ("p2p","laddr"):f"tcp://0.0.0.0:{port(26656)}",
+        ("p2p","laddr"):f"tcp://{'127.0.0.1' if local and is_validator else '0.0.0.0'}:{port(26656)}",
+        ("p2p","allow_duplicate_ip"):local,
+        ("rpc","pprof_laddr"):"",
         ("p2p","external_address"):a.external_address or "",
         ("p2p","seeds"):"",
         ("p2p","persistent_peers"): ",".join(a.peer),
         ("p2p","private_peer_ids"): ",".join(hidden),
         ("p2p","unconditional_peer_ids"): ",".join(sorted(set(ids+hidden))),
         ("p2p","pex"):not is_validator,
-        ("p2p","addr_book_strict"):False if is_validator or a.role=="sentry" else True,
+        ("p2p","addr_book_strict"):not (local or is_validator or a.role=="sentry"),
         ("mempool","type"):"app",
         ("consensus","timeout_commit"):"5s",
         ("consensus","create_empty_blocks"):True,
@@ -238,8 +244,8 @@ def public_identity(binary,home):
 def prepare(a):
     """Initialize a mainnet identity on its final host without starting consensus."""
     root()
-    if INSTANCE is not None and a.role=="validator":
-        raise ValueError("Named instances are non-voting only.")
+    if INSTANCE is not None and a.role=="validator" and not a.bootstrap_local:
+        raise ValueError("Named validators require explicit --bootstrap-local acknowledgement.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}",a.moniker):
         raise ValueError("Invalid node moniker.")
     staging=HOME.parent/".prepared"
@@ -264,8 +270,10 @@ def prepare(a):
 
 def install(a):
     root()
-    if INSTANCE is not None and a.role=="validator":
-        raise ValueError("Use the primary isolated instance for validators; named instances are non-voting only.")
+    if INSTANCE is not None and a.role=="validator" and not a.bootstrap_local:
+        raise ValueError("Named validators require explicit --bootstrap-local acknowledgement.")
+    if a.bootstrap_local and (not a.prepared or a.chain_id!="yokefellow-1" or a.evm_chain_id!=9653):
+        raise ValueError("Local bootstrap requires a prepared mainnet identity.")
     if INSTANCE is not None and (CONF/"instance.json").exists() and read_json(CONF/"instance.json")!={"name":INSTANCE,"slot":OFFSET//100}:
         raise ValueError("Prepared instance slot does not match.")
     if HOME.exists() or (CONF/"node.json").exists():
@@ -329,7 +337,7 @@ def install(a):
     run("runuser","-u",USER,"--",binary,"genesis","validate-genesis","--home",staging)
     os.rename(staging,HOME)
     CONF.mkdir(mode=0o755,parents=True,exist_ok=True)
-    settings={"role":a.role,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,
+    settings={"role":a.role,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,"bootstrap_local":a.bootstrap_local,
               "genesis_sha":a.genesis_sha.lower(),"binary":str(binary),"binary_sha":a.binary_sha.lower(),
               "min_gas_prices":a.min_gas_prices,"approved_upgrade":None}
     put_json(CONF/"node.json",settings)
@@ -507,15 +515,17 @@ def backup(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--instance",help="Separate non-voting node instance on the same host")
+    p.add_argument("--instance",help="Separate node instance on the same host")
     p.add_argument("--slot",type=int,help="Unique port slot (1-9) on this host")
     sub=p.add_subparsers(dest="cmd",required=True)
     pre=sub.add_parser("prepare",help="Prepare permanent mainnet keys on the final host; no genesis or service startup")
+    pre.add_argument("--bootstrap-local",action="store_true",help="Explicitly permit temporary co-hosted genesis validators")
     pre.add_argument("--role",choices=["validator","sentry","rpc"],required=True)
     pre.add_argument("--moniker",required=True)
     pre.add_argument("--binary",type=Path,required=True)
     pre.add_argument("--binary-sha",required=True)
     i=sub.add_parser("install")
+    i.add_argument("--bootstrap-local",action="store_true",help="Temporary mainnet bootstrap; validators bind only to loopback")
     i.add_argument("--prepared",action="store_true",help="Reuse the identity prepared on this host")
     i.add_argument("--role",choices=["validator","sentry","rpc"],required=True)
     for k in ("binary","genesis"):
@@ -544,8 +554,6 @@ def main():
         p.error("--instance and --slot must be used together")
     if a.instance is not None:
         select_instance(a.instance,a.slot)
-        if a.cmd=="validator-file":
-            raise ValueError("Named instances cannot register as validators.")
         if (CONF/"instance.json").exists() and read_json(CONF/"instance.json")!={"name":INSTANCE,"slot":OFFSET//100}:
             raise ValueError("Instance slot mismatch.")
         # Reject a slot already reserved by another prepared/installed instance.

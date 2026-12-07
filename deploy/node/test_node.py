@@ -44,5 +44,26 @@ class ConfigurationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 node.check_marker(s)
 
+class BootstrapTests(unittest.TestCase):
+    def test_named_instance_ports_and_paths(self):
+        from unittest.mock import patch
+        with patch.multiple(node,USER=node.USER,HOME=node.HOME,CONF=node.CONF,UNIT=node.UNIT,LOCAL_RPC=node.LOCAL_RPC,INSTANCE=node.INSTANCE,OFFSET=node.OFFSET):
+            node.select_instance("validator-2",1)
+            self.assertEqual(node.port(26656),26756)
+            self.assertEqual(node.USER,"yf-validator-2")
+            self.assertEqual(str(node.HOME),"/var/lib/yokefellow-instances/validator-2/node")
+            self.assertIn("26756",node.firewall(SimpleNamespace(role="validator",sentry_ip=["127.0.0.1"])))
+            self.assertNotEqual(node.UNIT,"yokefellow-node.service")
+
+    def test_local_validator_rejects_external_peer(self):
+        a=SimpleNamespace(role="validator",peer=["a"*40+"@example.org:26656"],private_peer_id=[],sentry_ip=["127.0.0.1"],bootstrap_local=True)
+        with self.assertRaisesRegex(ValueError,"loopback"):
+            node.configure(Path("/unused"),a,{})
+
+    def test_standard_validator_rejects_shared_sentry_ip(self):
+        a=SimpleNamespace(role="validator",peer=["a"*40+"@127.0.0.1:26656","b"*40+"@127.0.0.1:26756"],private_peer_id=[],sentry_ip=["127.0.0.1","127.0.0.1"],bootstrap_local=False)
+        with self.assertRaisesRegex(ValueError,"distinct"):
+            node.configure(Path("/unused"),a,{})
+
 if __name__=="__main__":
     unittest.main()

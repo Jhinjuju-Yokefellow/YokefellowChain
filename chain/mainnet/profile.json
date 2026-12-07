@@ -20,27 +20,27 @@
     {
       "moniker": "yf-validator-1",
       "role": "validator",
-      "host": null
+      "host": "founder-desktop"
     },
     {
       "moniker": "yf-validator-2",
       "role": "validator",
-      "host": null
+      "host": "founder-desktop"
     },
     {
       "moniker": "yf-validator-3",
       "role": "validator",
-      "host": null
+      "host": "founder-desktop"
     },
     {
       "moniker": "yf-validator-4",
       "role": "validator",
-      "host": null
+      "host": "founder-desktop"
     },
     {
       "moniker": "yf-sentry-1",
       "role": "sentry",
-      "host": null
+      "host": "founder-desktop"
     },
     {
       "moniker": "yf-sentry-2",
@@ -50,7 +50,7 @@
     {
       "moniker": "yf-rpc-1",
       "role": "rpc",
-      "host": null
+      "host": "founder-desktop"
     }
   ],
   "genesis": {
@@ -66,5 +66,13 @@
     "erc20_address": null
   },
   "rpc_url": null,
-  "explorer_url": null
+  "explorer_url": null,
+  "bootstrap": {
+    "mode": "single_desktop_temporary",
+    "independent_failure_domains": 1,
+    "external_onboarding_requires_public_connectivity": true,
+    "initial_sentry_count": 1,
+    "second_sentry": "optional_after_bootstrap",
+    "reward_policy": "pending_approval"
+  }
 }
