@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single-host installer for one Yokefellow node; Linux/systemd, Python 3.11+.
+"""Isolated node installer; Linux/systemd, Python 3.11+.
 No wallet private keys, genesis allocations, automatic staking or consensus-key restore.
 """
 import argparse
@@ -26,6 +26,24 @@ BIN = Path("/opt/yokefellow/releases")
 UNIT = "yokefellow-node.service"
 LOCAL_RPC = "http://127.0.0.1:26657"
 HERE = Path(__file__).resolve().parent
+INSTANCE = None
+OFFSET = 0
+
+def port(base):
+    return base + OFFSET
+
+def select_instance(name,slot):
+    global USER,HOME,CONF,UNIT,LOCAL_RPC,INSTANCE,OFFSET
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,19}",name) or not 1<=slot<=9:
+        raise ValueError("Use a lowercase instance name and port slot 1 through 9.")
+    INSTANCE=name
+    OFFSET=100*slot
+    USER="yf-"+name
+    HOME=Path("/var/lib/yokefellow-instances")/name/"node"
+    CONF=Path("/etc/yokefellow/instances")/name
+    UNIT="yokefellow-node-"+name+".service"
+    LOCAL_RPC=f"http://127.0.0.1:{port(26657)}"
+
 
 def run(*args, **kw):
     return subprocess.run([str(a) for a in args], check=True, **kw)
@@ -116,8 +134,12 @@ def configure(home, a, genesis):
     if any(not re.fullmatch(r"[a-f0-9]{40}", i) for i in hidden):
         raise ValueError("Invalid private peer ID.")
     is_validator = a.role == "validator"
-    if is_validator and (len(ids) < 2 or len(a.sentry_ip) < 2):
-        raise ValueError("Validators require at least two sentry peers and their source IPv4 addresses.")
+    local=getattr(a,"bootstrap_local",False)
+    if local and is_validator:
+        if not ids or any(p.split("@",1)[1].rsplit(":",1)[0]!="127.0.0.1" for p in a.peer) or a.sentry_ip!=["127.0.0.1"]:
+            raise ValueError("Local bootstrap validators must use loopback peers only.")
+    elif is_validator and (len(ids) < 2 or len(set(a.sentry_ip)) < 2):
+        raise ValueError("Validators require at least two sentry peers and distinct source IPv4 addresses.")
     if a.role != "sentry" and hidden:
         raise ValueError("Only sentries accept --private-peer-id.")
     if not ids:
@@ -126,26 +148,28 @@ def configure(home, a, genesis):
         raise ValueError("--sentry-ip is for validator hosts only.")
     for ip in a.sentry_ip:
         ipaddress.IPv4Address(ip)
-    if a.external_address and (is_validator or not re.fullmatch(r"[A-Za-z0-9.-]+:26656", a.external_address)):
-        raise ValueError("Only public peers may advertise DNS-or-IPv4:26656.")
+    if a.external_address and (is_validator or not re.fullmatch(r"[A-Za-z0-9.-]+:[0-9]{1,5}", a.external_address) or not 1<=int(a.external_address.rsplit(":",1)[1])<=65535):
+        raise ValueError("Only public peers may advertise a valid DNS-or-IPv4 endpoint.")
     set_toml(home/"config/config.toml", {
-        ("rpc","laddr"):"tcp://127.0.0.1:26657", ("rpc","unsafe"):False,
+        ("rpc","laddr"):f"tcp://127.0.0.1:{port(26657)}", ("rpc","unsafe"):False,
         ("rpc","cors_allowed_origins"):[],
-        ("p2p","laddr"):"tcp://0.0.0.0:26656",
+        ("p2p","laddr"):f"tcp://{'127.0.0.1' if local and is_validator else '0.0.0.0'}:{port(26656)}",
+        ("p2p","allow_duplicate_ip"):local,
+        ("rpc","pprof_laddr"):"",
         ("p2p","external_address"):a.external_address or "",
         ("p2p","seeds"):"",
         ("p2p","persistent_peers"): ",".join(a.peer),
         ("p2p","private_peer_ids"): ",".join(hidden),
         ("p2p","unconditional_peer_ids"): ",".join(sorted(set(ids+hidden))),
         ("p2p","pex"):not is_validator,
-        ("p2p","addr_book_strict"):False if is_validator or a.role=="sentry" else True,
+        ("p2p","addr_book_strict"):not (local or is_validator or a.role=="sentry"),
         ("mempool","type"):"app",
         ("consensus","timeout_commit"):"5s",
         ("consensus","create_empty_blocks"):True,
         ("consensus","create_empty_blocks_interval"):"0s",
         ("statesync","enable"):False,
         ("instrumentation","prometheus"):True,
-        ("instrumentation","prometheus_listen_addr"):"127.0.0.1:26660",
+        ("instrumentation","prometheus_listen_addr"):f"127.0.0.1:{port(26660)}",
     })
     # Keep full historical blocks and application state during initial rollout.
     # Disk requirements must be measured before changing pruning.
@@ -153,22 +177,22 @@ def configure(home, a, genesis):
         ("","minimum-gas-prices"):a.min_gas_prices,
         ("","pruning"):"nothing",
         ("","min-retain-blocks"):0,
-        ("api","enable"):False, ("api","address"):"tcp://127.0.0.1:1317",
+        ("api","enable"):False, ("api","address"):f"tcp://127.0.0.1:{port(1317)}",
         ("api","enabled-unsafe-cors"):False,
-        ("grpc","enable"):False, ("grpc","address"):"127.0.0.1:9090",
+        ("grpc","enable"):False, ("grpc","address"):f"127.0.0.1:{port(9090)}",
         ("grpc-web","enable"):False,
         ("evm","evm-chain-id"):a.evm_chain_id,
-        ("evm","geth-metrics-address"):"127.0.0.1:8100",
+        ("evm","geth-metrics-address"):f"127.0.0.1:{port(8100)}",
         ("json-rpc","enable"):a.role=="rpc",
-        ("json-rpc","address"):"127.0.0.1:8545",
-        ("json-rpc","ws-address"):"127.0.0.1:8546",
+        ("json-rpc","address"):f"127.0.0.1:{port(8545)}",
+        ("json-rpc","ws-address"):f"127.0.0.1:{port(8546)}",
         ("json-rpc","ws-origins"):["localhost"],
         ("json-rpc","api"):"eth,net,web3",
         ("json-rpc","allow-insecure-unlock"):False,
         ("json-rpc","allow-unprotected-txs"):False,
         ("json-rpc","enable-indexer"):a.role=="rpc",
         ("json-rpc","enable-profiling"):False,
-        ("json-rpc","metrics-address"):"127.0.0.1:6060",
+        ("json-rpc","metrics-address"):f"127.0.0.1:{port(6060)}",
         ("json-rpc","gas-cap"):10_000_000,
         ("json-rpc","http-body-limit"):1_048_576,
         ("json-rpc","max-open-connections"):128,
@@ -184,10 +208,12 @@ def firewall(a):
     allowed = ""
     if a.role=="validator":
         ips = ", ".join(str(ipaddress.IPv4Address(ip)) for ip in a.sentry_ip)
-        allowed = "    ip saddr { "+ips+" } tcp dport 26656 accept\n    tcp dport 26656 drop\n"
-    return ("table inet yokefellow {\n  chain input {\n    type filter hook input priority -10; policy accept;\n"
+        allowed = f"    ip saddr {{ {ips} }} tcp dport {port(26656)} accept\n    tcp dport {port(26656)} drop\n"
+    table="yokefellow" if INSTANCE is None else "yf_"+INSTANCE.replace("-","_")
+    blocked=", ".join(str(port(n)) for n in (26657,26658,26660,8545,8546,1317,9090,9091,8100,6060))
+    return (f"table inet {table} {{\n  chain input {{\n    type filter hook input priority -10; policy accept;\n"
             "    iifname \"lo\" accept\n"+allowed+
-            "    tcp dport { 26657, 26658, 26660, 8545, 8546, 1317, 9090, 9091, 8100, 6060 } drop\n  }\n}\n")
+            f"    tcp dport {{ {blocked} }} drop\n  }}\n}}\n")
 
 def install_binary(source, sha):
     require_hash(source, sha)
@@ -205,8 +231,51 @@ def install_binary(source, sha):
         require_hash(target,sha)
     return target
 
+def public_identity(binary,home):
+    node_id=run("runuser","-u",USER,"--",binary,"comet","show-node-id","--home",home,
+                capture_output=True,text=True).stdout.strip()
+    key=read_json(home/"config/priv_validator_key.json")["pub_key"]
+    if not re.fullmatch(r"[a-f0-9]{40}",node_id) or key.get("type")!="tendermint/PubKeyEd25519":
+        raise ValueError("Unexpected node or validator public key format.")
+    if len(base64.b64decode(key["value"],validate=True))!=32:
+        raise ValueError("Unexpected consensus public key length.")
+    return {"node_id":node_id,"consensus_public_key":{"type":key["type"],"value":key["value"]}}
+
+def prepare(a):
+    """Initialize a mainnet identity on its final host without starting consensus."""
+    root()
+    if INSTANCE is not None and a.role=="validator" and not a.bootstrap_local:
+        raise ValueError("Named validators require explicit --bootstrap-local acknowledgement.")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}",a.moniker):
+        raise ValueError("Invalid node moniker.")
+    staging=HOME.parent/".prepared"
+    if HOME.exists() or staging.exists() or (HOME.parent/".initializing").exists() or (CONF/"node.json").exists() or (CONF/"prepared.json").exists():
+        raise ValueError("Existing node or prepared identity found; refusing replacement.")
+    binary=install_binary(a.binary,a.binary_sha)
+    if subprocess.run(["id","-u",USER],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
+        run("useradd","--system","--user-group","--home-dir",HOME.parent,"--shell","/usr/sbin/nologin",USER)
+    HOME.parent.mkdir(mode=0o750,parents=True,exist_ok=True)
+    shutil.chown(HOME.parent,USER,USER)
+    staging.mkdir(mode=0o700)
+    shutil.chown(staging,USER,USER)
+    run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id","yokefellow-1","--home",staging)
+    identity={"role":a.role,"moniker":a.moniker,"chain_id":"yokefellow-1","evm_chain_id":9653,
+              "binary_sha":a.binary_sha.lower(),**public_identity(binary,staging)}
+    CONF.mkdir(mode=0o755,parents=True,exist_ok=True)
+    put_json(CONF/"prepared.json",identity)
+    if INSTANCE is not None:
+        put_json(CONF/"instance.json",{"name":INSTANCE,"slot":OFFSET//100})
+    print(json.dumps(identity,indent=2))
+    # This home is NOT installed as a service and must never be started directly.
+
 def install(a):
     root()
+    if INSTANCE is not None and a.role=="validator" and not a.bootstrap_local:
+        raise ValueError("Named validators require explicit --bootstrap-local acknowledgement.")
+    if a.bootstrap_local and (not a.prepared or a.chain_id!="yokefellow-1" or a.evm_chain_id!=9653):
+        raise ValueError("Local bootstrap requires a prepared mainnet identity.")
+    if INSTANCE is not None and (CONF/"instance.json").exists() and read_json(CONF/"instance.json")!={"name":INSTANCE,"slot":OFFSET//100}:
+        raise ValueError("Prepared instance slot does not match.")
     if HOME.exists() or (CONF/"node.json").exists():
         raise ValueError("Existing node found; refusing overwrite or consensus-key reuse.")
     require_hash(a.genesis,a.genesis_sha)
@@ -215,12 +284,18 @@ def install(a):
         raise ValueError("Genesis chain or bond denom mismatch.")
     if g["app_state"]["evm"]["params"]["evm_denom"]!="yoke":
         raise ValueError("Genesis EVM denom mismatch.")
-    if a.evm_chain_id!=84532026 or a.chain_id!="yokefellow-dev-1":
-        raise ValueError("Current binary is development-only; production identity not established.")
+    if (a.chain_id, a.evm_chain_id) not in {("yokefellow-dev-1", 84532026), ("yokefellow-1", 9653)}:
+        raise ValueError("Unrecognized Yokefellow chain identity.")
+    if a.evm_chain_id==9653:
+        consensus=g.get("consensus_params") or g.get("consensus",{}).get("params",{})
+        if str(consensus.get("block",{}).get("max_gas"))!="30000000":
+            raise ValueError("Mainnet genesis gas limit must be 30,000,000.")
+        if any(c.get("denom")!="yoke" for c in g["app_state"]["bank"].get("supply",[])):
+            raise ValueError("Initial mainnet bank supply must contain only native YES.")
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?yoke",a.min_gas_prices):
         raise ValueError("Set the reviewed minimum gas price in yoke.")
     from decimal import Decimal
-    if a.role=="validator" and Decimal(a.min_gas_prices[:-6])<=0:
+    if a.role=="validator" and Decimal(a.min_gas_prices.removesuffix('yoke'))<=0:
         raise ValueError("Zero gas price prohibited for validators.")
     peer_ids(a.peer)
     binary=install_binary(a.binary,a.binary_sha)
@@ -228,12 +303,29 @@ def install(a):
         run("useradd","--system","--user-group","--home-dir",HOME.parent,"--shell","/usr/sbin/nologin",USER)
     HOME.parent.mkdir(mode=0o750,parents=True,exist_ok=True)
     shutil.chown(HOME.parent,USER,USER)
-    staging=HOME.parent/".initializing"
-    if staging.exists():
-        raise ValueError("An incomplete installation exists; inspect it manually.")
-    staging.mkdir(mode=0o700)
-    shutil.chown(staging,USER,USER)
-    run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id",a.chain_id,"--home",staging)
+    prepared=CONF/"prepared.json"
+    if a.prepared:
+        staging=HOME.parent/".prepared"
+        identity=read_json(prepared)
+        expected={"role":a.role,"moniker":a.moniker,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,
+                  "binary_sha":a.binary_sha.lower()}
+        if any(identity.get(k)!=v for k,v in expected.items()):
+            raise ValueError("Prepared node identity does not match installation arguments.")
+        state=read_json(staging/"data/priv_validator_state.json")
+        if str(state.get("height"))!="0" or any(p.name!="priv_validator_state.json" for p in (staging/"data").iterdir()):
+            raise ValueError("Prepared node has consensus history; refusing reuse.")
+        actual=public_identity(binary,staging)
+        if any(actual[k]!=identity[k] for k in actual):
+            raise ValueError("Prepared node public identity changed.")
+    else:
+        if prepared.exists() or (HOME.parent/".prepared").exists():
+            raise ValueError("Prepared identity exists; use --prepared rather than generating new keys.")
+        staging=HOME.parent/".initializing"
+        if staging.exists():
+            raise ValueError("An incomplete installation exists; inspect it manually.")
+        staging.mkdir(mode=0o700)
+        shutil.chown(staging,USER,USER)
+        run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id",a.chain_id,"--home",staging)
     shutil.copyfile(a.genesis,staging/"config/genesis.json")
     require_hash(staging/"config/genesis.json",a.genesis_sha)
     configure(staging,a,g)
@@ -245,19 +337,32 @@ def install(a):
     run("runuser","-u",USER,"--",binary,"genesis","validate-genesis","--home",staging)
     os.rename(staging,HOME)
     CONF.mkdir(mode=0o755,parents=True,exist_ok=True)
-    settings={"role":a.role,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,
+    settings={"role":a.role,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,"bootstrap_local":a.bootstrap_local,
               "genesis_sha":a.genesis_sha.lower(),"binary":str(binary),"binary_sha":a.binary_sha.lower(),
               "min_gas_prices":a.min_gas_prices,"approved_upgrade":None}
     put_json(CONF/"node.json",settings)
+    if a.prepared:
+        os.replace(prepared,CONF/"enrolled-public-identity.json")
     atomic(CONF/"firewall.nft",firewall(a))
     run("install","-d","-m","0755","/usr/local/lib/yokefellow")
     run("install","-m","0755",__file__,"/usr/local/lib/yokefellow/node.py")
     for unit in ("yokefellow-node.service","yokefellow-health.service","yokefellow-health.timer"):
-        run("install","-m","0644",HERE/unit,"/etc/systemd/system/"+unit)
+        if INSTANCE is None:
+            run("install","-m","0644",HERE/unit,"/etc/systemd/system/"+unit)
+        else:
+            content=(HERE/unit).read_text().replace("User=yokefellow","User="+USER).replace("Group=yokefellow","Group="+USER)
+            content=content.replace("/var/lib/yokefellow/node",str(HOME)).replace("/var/lib/yokefellow",str(HOME.parent),1) if unit!="yokefellow-node.service" else content.replace("WorkingDirectory=/var/lib/yokefellow/node","WorkingDirectory="+str(HOME)).replace("Environment=HOME=/var/lib/yokefellow","Environment=HOME="+str(HOME.parent)).replace("ReadWritePaths=/var/lib/yokefellow","ReadWritePaths="+str(HOME.parent))
+            content=content.replace("node.py ","node.py --instance "+INSTANCE+" --slot "+str(OFFSET//100)+" ")
+            content=content.replace("After=yokefellow-node.service","After="+UNIT)
+            name=unit.replace(".service","-"+INSTANCE+".service").replace(".timer","-"+INSTANCE+".timer")
+            atomic(Path("/etc/systemd/system")/name,content)
+    if INSTANCE is not None:
+        put_json(CONF/"instance.json",{"name":INSTANCE,"slot":OFFSET//100})
     run("systemctl","daemon-reload")
     print("Installed node; not started. Apply reviewed host/cloud firewall first.")
     print("Node ID:",run("runuser","-u",USER,"--",binary,"comet","show-node-id","--home",HOME,capture_output=True,text=True).stdout.strip())
-    print("Then: sudo systemctl enable --now yokefellow-node.service yokefellow-health.timer")
+    timer="yokefellow-health.timer" if INSTANCE is None else "yokefellow-health-"+INSTANCE+".timer"
+    print(f"Then: sudo systemctl enable --now {UNIT} {timer}")
 
 def settings():
     return read_json(CONF/"node.json")
@@ -379,7 +484,7 @@ def validator_file(a):
        "amount":a.amount,"moniker":a.moniker,"identity":"","website":"","security":"","details":"",
        "commission-rate":a.commission_rate,"commission-max-rate":a.commission_max,
        "commission-max-change-rate":a.commission_change,"min-self-delegation":a.min_self_delegation}
-    if not re.fullmatch(r"[1-9][0-9]*",a.min_self_delegation) or int(a.min_self_delegation)>int(a.amount[:-6]):
+    if not re.fullmatch(r"[1-9][0-9]*",a.min_self_delegation) or int(a.min_self_delegation)>int(a.amount.removesuffix("yoke")):
         raise ValueError("Invalid minimum self-delegation.")
     print(json.dumps(v,indent=2))
 
@@ -410,8 +515,18 @@ def backup(a):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--instance",help="Separate node instance on the same host")
+    p.add_argument("--slot",type=int,help="Unique port slot (1-9) on this host")
     sub=p.add_subparsers(dest="cmd",required=True)
+    pre=sub.add_parser("prepare",help="Prepare permanent mainnet keys on the final host; no genesis or service startup")
+    pre.add_argument("--bootstrap-local",action="store_true",help="Explicitly permit temporary co-hosted genesis validators")
+    pre.add_argument("--role",choices=["validator","sentry","rpc"],required=True)
+    pre.add_argument("--moniker",required=True)
+    pre.add_argument("--binary",type=Path,required=True)
+    pre.add_argument("--binary-sha",required=True)
     i=sub.add_parser("install")
+    i.add_argument("--bootstrap-local",action="store_true",help="Temporary mainnet bootstrap; validators bind only to loopback")
+    i.add_argument("--prepared",action="store_true",help="Reuse the identity prepared on this host")
     i.add_argument("--role",choices=["validator","sentry","rpc"],required=True)
     for k in ("binary","genesis"):
         i.add_argument("--"+k,type=Path,required=True)
@@ -435,7 +550,17 @@ def main():
     u.add_argument("--binary",type=Path,required=True);u.add_argument("--binary-sha",required=True)
     z=sub.add_parser("backup");z.add_argument("--recipient",required=True);z.add_argument("--output",required=True)
     a=p.parse_args()
-    {"install":lambda:install(a),"run":launch,"health":lambda:health(a),"sentry-peers":lambda:sentry_peers(a),
+    if (a.instance is None)!=(a.slot is None):
+        p.error("--instance and --slot must be used together")
+    if a.instance is not None:
+        select_instance(a.instance,a.slot)
+        if (CONF/"instance.json").exists() and read_json(CONF/"instance.json")!={"name":INSTANCE,"slot":OFFSET//100}:
+            raise ValueError("Instance slot mismatch.")
+        # Reject a slot already reserved by another prepared/installed instance.
+        for other in CONF.parent.glob("*/instance.json"):
+            if other.parent!=CONF and read_json(other).get("slot")==a.slot:
+                raise ValueError("Port slot already reserved by "+other.parent.name)
+    {"prepare":lambda:prepare(a),"install":lambda:install(a),"run":launch,"health":lambda:health(a),"sentry-peers":lambda:sentry_peers(a),
      "validator-file":lambda:validator_file(a),"upgrade":lambda:upgrade(a),"backup":lambda:backup(a)}[a.cmd]()
 
 if __name__=="__main__":

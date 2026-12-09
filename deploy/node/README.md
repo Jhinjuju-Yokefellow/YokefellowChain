@@ -1,6 +1,6 @@
 # Independent Linux node deployment
 
-This is executable deployment infrastructure, not a replacement consensus protocol or a simulation. The repository's current binary is **devnet only** (yokefellow-dev-1 / EVM 84532026). Start with a distributed persistent testnet using a verified genesis and release; production chain identity, monetary authorities, remote consensus signer, audited code and independent operators are still launch gates. Do not apply this installer to the four existing WSL node homes. One installation per dedicated Linux VM/physical host. Ubuntu 24.04 or equivalent with systemd, Python 3.11+, nftables, age, and nginx for public RPC. Verify release provenance independently; a checksum is integrity, not identity.
+This is executable deployment infrastructure, not a replacement consensus protocol or a simulation. The installer supports the prepared permanent mainnet identity (working Cosmos ID yokefellow-1 / EVM 9653) as well as devnet. Mainnet is not launched; use only an explicitly approved release and final genesis. See [mainnet release](../../docs/mainnet-release.md) and [founding validators](../../docs/founding-validators.md). Do not apply a fresh install over existing WSL or prepared node homes. Prefer one voting validator per independent host. Named co-hosted roles and the explicit temporary desktop bootstrap flag are supported, but do not create independent failure domains. Ubuntu 24.04 or equivalent with systemd, Python 3.11+, nftables, age, and nginx for public RPC. Verify release provenance independently; a checksum is integrity, not identity.
 
 ## Roles and network
 
@@ -13,7 +13,13 @@ This is executable deployment infrastructure, not a replacement consensus protoc
 
 Copy the reviewed evmd executable, its independently verified SHA256, and **only the exact public genesis.json** to each host. Never copy node_key.json, priv_validator_key.json, priv_validator_state.json, keyrings or databases from the existing WSL devnet. Verify chain genesis checksum on each host. Gather persistent peer IDs from existing trusted peers (comet show-node-id); the installer prints new IDs. Sentries can be installed before the validator using known public peers without private IDs initially. After installing the validator (but before starting it), stop each sentry and use the sentry-peers command below to add the protected validator ID and persistent peers. Do not expose a validator while peers/firewalls are incomplete.
 
-Example on a new RPC host (replace all placeholders with verified values):
+Prepare a founding validator on its final host (does not start a service):
+
+~~~bash
+sudo python3 deploy/node/node.py prepare --role validator --moniker my-validator --binary /tmp/evmd --binary-sha "$BINARY_SHA"
+~~~
+
+Share only `/etc/yokefellow/prepared.json` (public enrollment); preserve the prepared directory. Use `install --prepared` with that same role and moniker. For independent validators use the sentry requirements below. Example on a new RPC host after final release approval (replace placeholders with verified values):
 
 ~~~bash
 sudo apt-get update
@@ -23,8 +29,8 @@ sudo python3 node.py install \
   --role rpc --moniker rpc-east \
   --binary /tmp/evmd --binary-sha "$BINARY_SHA" \
   --genesis /tmp/genesis.json --genesis-sha "$GENESIS_SHA" \
-  --chain-id yokefellow-dev-1 --evm-chain-id 84532026 \
-  --min-gas-prices 0.000006fellow \
+  --chain-id yokefellow-1 --evm-chain-id 9653 \
+  --min-gas-prices "$MIN_GAS_PRICES" \
   --peer "$PEER_ID@$PEER_HOST:26656"
 ~~~
 
@@ -58,7 +64,7 @@ Once synchronized and independently verified, generate the **public** unsigned r
 
 ~~~bash
 sudo -u yokefellow python3 /usr/local/lib/yokefellow/node.py validator-file \
-  --moniker my-validator --amount 100000000000000000000fellow \
+  --moniker my-validator --amount 100000000000000000000yoke \
   --commission-rate 0.10 --commission-max 0.20 --commission-change 0.01 \
   --min-self-delegation 1 > validator.json
 ~~~
@@ -78,7 +84,7 @@ sudo python3 /usr/local/lib/yokefellow/node.py upgrade \
 sudo systemctl start yokefellow-node.service
 ~~~
 
-The height above is for the current existing devnet proposal only; use actual approved plan on the distributed network. All validators must coordinate; this command does not itself confirm governance passage from an independent RPC. Release metadata remains root-controlled; approval is an explicit operator action, and old binary remains intact. Do not switch ahead of the marker or restore old executable after a committed upgrade. If a node missed historical upgrades, use the correct sequential releases during replay.
+The height above is a historical devnet example only; use actual approved plan on the distributed network. All validators must coordinate; this command does not itself confirm governance passage from an independent RPC. Release metadata remains root-controlled; approval is an explicit operator action, and old binary remains intact. Do not switch ahead of the marker or restore old executable after a committed upgrade. If a node missed historical upgrades, use the correct sequential releases during replay.
 
 For a consistent encrypted offline backup, explicitly stop **one** node at a time only if quorum remains safe (do not take down enough voting power to halt consensus). Save to a distinct encrypted/controlled destination using an age public recipient whose decryption key is held separately offline:
 

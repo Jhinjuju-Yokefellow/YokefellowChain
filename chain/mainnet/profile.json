@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "status": "PREPARATION_ONLY_NOT_LAUNCHED",
+  "evm_chain_id": 9653,
+  "cosmos_chain_id": "yokefellow-1",
+  "cosmos_chain_id_status": "working_default_pending_founder_confirmation",
+  "bech32_prefix": "yoke",
+  "native_asset": {
+    "name": "Yokefellow Empowerment System",
+    "symbol": "YES",
+    "base_denom": "yoke",
+    "decimals": 18
+  },
+  "block_profile": {
+    "timeout_commit": "5s",
+    "max_gas": 30000000,
+    "create_empty_blocks": true
+  },
+  "nodes": [
+    {
+      "moniker": "yf-validator-1",
+      "role": "validator",
+      "host": "founder-desktop"
+    },
+    {
+      "moniker": "yf-validator-2",
+      "role": "validator",
+      "host": "founder-desktop"
+    },
+    {
+      "moniker": "yf-validator-3",
+      "role": "validator",
+      "host": "founder-desktop"
+    },
+    {
+      "moniker": "yf-validator-4",
+      "role": "validator",
+      "host": "founder-desktop"
+    },
+    {
+      "moniker": "yf-sentry-1",
+      "role": "sentry",
+      "host": "founder-desktop"
+    },
+    {
+      "moniker": "yf-sentry-2",
+      "role": "sentry",
+      "host": null
+    },
+    {
+      "moniker": "yf-rpc-1",
+      "role": "rpc",
+      "host": "founder-desktop"
+    }
+  ],
+  "genesis": {
+    "time": null,
+    "allocations": null,
+    "validator_bond": null,
+    "treasury": null,
+    "exchange_authority": null
+  },
+  "quote_asset": {
+    "symbol": "USDC",
+    "canonical_denom": null,
+    "erc20_address": null
+  },
+  "rpc_url": null,
+  "explorer_url": null,
+  "bootstrap": {
+    "mode": "single_desktop_temporary",
+    "independent_failure_domains": 1,
+    "external_onboarding_requires_public_connectivity": true,
+    "initial_sentry_count": 1,
+    "second_sentry": "optional_after_bootstrap",
+    "reward_policy": "pending_approval"
+  }
+}

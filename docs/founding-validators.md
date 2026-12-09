@@ -1,0 +1,38 @@
+# Founding validators — Yokefellow Layer 1
+
+**Status: pre-genesis | 9 December 2026**
+
+Yokefellow Inc. is preparing an independent network that enables developers and operators to build customizable digital economies using Buckets, programmable assets, markets and application logic. We seek independent Cosmos infrastructure operators to participate in genesis or join the network shortly afterward.
+
+## Network at a glance
+
+| Parameter | Current preparation |
+| --- | --- |
+| Consensus | CometBFT proof of stake, Cosmos SDK and Cosmos EVM |
+| EVM chain ID | 9653 |
+| Cosmos chain ID | yokefellow-1 (working identity; confirm against final genesis) |
+| Native currency | YES — Yokefellow Empowerment System |
+| Base denomination | yoke; 18 decimals |
+| Block profile | 5-second commit timeout; 30,000,000 max block gas; empty blocks enabled |
+| Launch state | Production tooling prepared; permanent genesis not started |
+
+Four-validator local testing and fresh-chain CI have been completed. This is not an independent security audit or a guarantee of production availability. Initial founder-controlled desktop bootstrap is a fallback, not decentralized infrastructure. Independent operators can replace founder positions before genesis or join after genesis via staking. Voting power, not node count, determines consensus.
+
+## Validator economics
+
+The implemented issuance policy has 23 annual tranches and a lifetime issuance ceiling of 912,502,138 YES. Annual issuance decreases 5% with final rounding reconciliation. Year one: 65,871,016.074533234203852910 YES; 5% (3,293,550.803726661710192645 YES) reserved network-wide for validator distribution; 95% treasury before genesis credit. Reserve tranches vest over 365 days from actual issuance. Collected native fees are split 80% to Cosmos distribution (validators and delegators) and 20% to treasury. Standard staking, commission and rounding rules apply. No guaranteed market value, individual reward or fiat return is promised. Founding incentives beyond protocol rewards, bonds, commission and allocations must be agreed and documented separately; no reward for application alone.
+
+## Operator expectations
+
+Operate a dedicated Linux system with reliable power/connectivity, SSD capacity sized for actual workload, monitored systemd services and secure peer connectivity. A validator is protected behind sentries; public RPC is a separate role. Keep consensus signing keys and staking wallet separate. Use unique consensus keys, exclusive signing state and tested recovery; never clone or restore stale validator signing state. Agree on source/build verification, upgrades, monitoring and incident coordination. Hardware requirements and operating costs should be confirmed with operators, not advertised as benchmarked.
+
+## Enrollment
+
+1. Contact Yokefellow through the official website contact channel with organization, infrastructure/region, Cosmos experience, intended role, and contact method.
+2. Agree on founding or post-genesis participation, staking funding, commission, voting power, connectivity and operating expectations. No funds or secrets are requested at introduction.
+3. Receive access to reviewed source and installer, verified binary hash and chain parameters through an agreed authenticated channel. Source repository is currently private.
+4. Generate your own node and consensus keys on the final host using the installer; send only the public enrollment record and public staking address. Never send keys, recovery phrase, keyring, or signing state.
+5. For genesis, sign your own create-validator transaction against the agreed unsigned template; exchange only signed public gentx. If joining after genesis, independently verify the release and genesis, sync, and register through standard staking.
+6. Verify exact final genesis digest, peer configuration and release approval before starting. No permanent launch date or public RPC is asserted here.
+
+Technical references: [mainnet release and genesis](mainnet-release.md), [node installation and operations](../deploy/node/README.md), [protocol implementation](../chain/source/evmd/yespolicy/). A candidate is not an approved launch artifact.
