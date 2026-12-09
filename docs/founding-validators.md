@@ -16,7 +16,7 @@ Yokefellow Inc. is preparing an independent network that enables developers and 
 | Block profile | 5-second commit timeout; 30,000,000 max block gas; empty blocks enabled |
 | Launch state | Production tooling prepared; permanent genesis not started |
 
-Four-validator local testing and fresh-chain CI have been completed. This is not an independent security audit or a guarantee of production availability. Initial founder-controlled desktop bootstrap is a fallback, not decentralized infrastructure. Independent operators can replace founder positions before genesis or join after genesis via staking. Voting power, not node count, determines consensus.
+The network has completed multi-validator development testing and fresh-chain continuous integration checks. We are coordinating the founding validator set and preparing for genesis. Independent operators are invited to participate in the initial validator set or join through staking after launch.
 
 ## Validator economics
 
@@ -30,7 +30,7 @@ Operate a dedicated Linux system with reliable power/connectivity, SSD capacity 
 
 1. Contact Yokefellow through the official website contact channel with organization, infrastructure/region, Cosmos experience, intended role, and contact method.
 2. Agree on founding or post-genesis participation, staking funding, commission, voting power, connectivity and operating expectations. No funds or secrets are requested at introduction.
-3. Receive access to reviewed source and installer, verified binary hash and chain parameters through an agreed authenticated channel. Source repository is currently private.
+3. Receive access to reviewed source and installer, verified binary hash and chain parameters through an agreed authenticated channel. Repository access is private during public-release preparation.
 4. Generate your own node and consensus keys on the final host using the installer; send only the public enrollment record and public staking address. Never send keys, recovery phrase, keyring, or signing state.
 5. For genesis, sign your own create-validator transaction against the agreed unsigned template; exchange only signed public gentx. If joining after genesis, independently verify the release and genesis, sync, and register through standard staking.
 6. Verify exact final genesis digest, peer configuration and release approval before starting. No permanent launch date or public RPC is asserted here.

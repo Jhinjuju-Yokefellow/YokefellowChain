@@ -4,7 +4,7 @@
 
 ## Source and evidence
 
-The production preparation branch introduced the mainnet profile, build preparation, genesis assembly, Linux node installer extensions and temporary desktop fallback. It is consolidated with the verified devnet CI correction without changing the production code. The previous local four-validator tests are retained as evidence; CI run [#10](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/48395722145) passed source preparation, Go tests, build and disposable genesis validation, not a live production launch.
+The production preparation branch introduced the mainnet profile, build preparation, genesis assembly and Linux node installer extensions. It is consolidated with the verified devnet CI correction without changing the production code. The previous local four-validator tests are retained as evidence; CI run [#10](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/48395722145) passed source preparation, Go tests, build and disposable genesis validation, not a live production launch.
 
 Production source overlays: `chain/source/evmd/`. Upstream pin: `b700a9e3c674efde774304da7528bc75c6652582`. Build:
 ```bash
