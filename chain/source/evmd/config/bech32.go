@@ -1,3 +1,6 @@
+// Modified by Yokefellow Inc. from Cosmos EVM at b700a9e3c674efde774304da7528bc75c6652582.
+// Upstream attribution and licensing: see the repository LICENSE and NOTICE.
+
 package config
 
 import (

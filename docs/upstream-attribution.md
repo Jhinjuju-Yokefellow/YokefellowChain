@@ -10,4 +10,4 @@ Direct comparison confirmed modifications to:
 - `chain/source/evmd/export.go`
 - `chain/source/evmd/upgrades.go`
 
-Retain original copyright notices and mark modified upstream files in the final distributable source. This attribution note does not establish legal ownership of third-party material or grant a separate license for original Yokefellow works.
+The six modified upstream overlays listed above contain prominent modification notices. Retain applicable original copyright notices and include LICENSE and NOTICE in redistributed source and binary packages. The proposed outbound license for the chain repository is Apache-2.0, as described in the README. Other repositories and marks are not included.

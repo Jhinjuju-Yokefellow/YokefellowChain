@@ -21,3 +21,7 @@ Yokefellow is an independent EVM-compatible Layer 1 built with Cosmos SDK, Cosmo
 | Website | [Yokefellow1](https://github.com/Jhinjuju-Yokefellow/Yokefellow1) |
 
 The application is built from an exact upstream revision with versioned overlays, not a separate homemade consensus protocol. Development simulation research is not active consensus. See [release status](docs/mainnet-release.md) before installing or signing anything. Repository visibility is private during public-release preparation. See the [public release checklist](docs/public-release-checklist.md) and [security policy](SECURITY.md). The pinned upstream license and attribution are preserved in [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+## License
+
+The chain source and tooling in this repository, including original Yokefellow contributions, are intended for distribution under the Apache License 2.0 (see [LICENSE](LICENSE)). Retain applicable upstream notices; third-party dependencies remain under their respective licenses. This applies to the chain repository only and does not grant rights to the separately maintained platform, website, applications or Yokefellow trademarks. The repository remains private until the public-release review is approved.
