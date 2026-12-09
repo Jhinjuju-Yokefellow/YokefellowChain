@@ -28,9 +28,9 @@ Operate a dedicated Linux system with reliable power/connectivity, SSD capacity 
 
 ## Enrollment
 
-1. Contact Yokefellow through the official website contact channel with organization, infrastructure/region, Cosmos experience, intended role, and contact method.
+1. Contact Yokefellow through [Discord](https://discord.gg/c8RstemEF) or the [official website](https://yokefellow.io) with organization, infrastructure/region, Cosmos experience, intended role, and contact method.
 2. Agree on founding or post-genesis participation, staking funding, commission, voting power, connectivity and operating expectations. No funds or secrets are requested at introduction.
-3. Receive access to reviewed source and installer, verified binary hash and chain parameters through an agreed authenticated channel. Repository access is private during public-release preparation.
+3. Review the [public YokefellowChain source](https://github.com/Jhinjuju-Yokefellow/YokefellowChain), [node operator guide](../deploy/node/README.md) and [mainnet release instructions](mainnet-release.md). Coordinate release artifacts and verified fingerprints through the agreed operator channel.
 4. Generate your own node and consensus keys on the final host using the installer; send only the public enrollment record and public staking address. Never send keys, recovery phrase, keyring, or signing state.
 5. For genesis, sign your own create-validator transaction against the agreed unsigned template; exchange only signed public gentx. If joining after genesis, independently verify the release and genesis, sync, and register through standard staking.
 6. Verify exact final genesis digest, peer configuration and release approval before starting. No permanent launch date or public RPC is asserted here.
