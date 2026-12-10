@@ -1,6 +1,6 @@
 # Verified production candidate — December 9, 2026 (US Eastern time)
 
-**Status: verified build candidate, not final genesis or launch approval.**
+**Historical candidate; superseded for review by the [IBC-capable build](mainnet-candidate-ibc-2026-12-09.md). Not final genesis or launch approval.**
 
 - [Successful mainnet candidate workflow](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/48443968646) and [job](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/48443968646/job/148802626995).
 - [Download the candidate artifact](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/48443968646/artifacts/16353172201). GitHub sign-in may be necessary; expires January 9, 2027, at 00:58:58 UTC. Save an independently verified copy for the release record.

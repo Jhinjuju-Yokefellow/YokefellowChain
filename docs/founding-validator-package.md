@@ -26,6 +26,8 @@ All genesis balances count against the first-year treasury allocation (62,577,46
 
 ## 2. Candidate binary and node preparation
 
+For the latest reviewed build evidence, see the [IBC-capable candidate](mainnet-candidate-ibc-2026-12-09.md). Obtain final release approval before preparing a permanent node.
+
 The [mainnet candidate build workflow](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/workflows/mainnet-candidate.yml) builds Linux amd64 evmd from the exact source revision and pinned Cosmos EVM upstream. It publishes a candidate archive with SHA-256 sums, manifest, source commit and installer. It is not a final release or independent security audit. Obtain the exact approved candidate run URL and fingerprints from the coordinator over an authenticated channel. Check the workflow result, archive digest and then the included binary digest. GitHub Actions artifact downloads may require sign-in. Do not rely on a hash copied from the same untrusted download source alone.
 
 ```bash

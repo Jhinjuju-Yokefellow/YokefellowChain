@@ -151,7 +151,7 @@ class Explorer:
         require(self.block(height)["hash"]==b["hash"],"Block changed during sampling")
         healthy=sync["catching_up"] is False and -10<=age<=60 and abs(head-evm_head)<=2 and signed_power*3>power*2
         result={"status":"healthy" if healthy else "degraded","chain_id":CHAIN,"evm_chain_id":EVM,
-            "observed_at":self.now(),"height":height,"latest_comet_height":head,"latest_evm_height":evm_head,
+            "observed_at":self.now(),"evm_first_block_hash":self.cfg["evm_first_block_hash"],"comet_first_block_hash":self.cfg["comet_first_block_hash"],"height":height,"latest_comet_height":head,"latest_evm_height":evm_head,
             "block_age_seconds":round(age,1),"independent_comparison":comparison,"evm_block_hash":evm_hash,
             "yes_supply_atoms":str(int(supply,16)),"validator_count":len(rows),"voting_power":str(power),
             "signed_voting_power":str(signed_power),"validators":rows,"recent_blocks":list(reversed(recent)),

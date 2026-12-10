@@ -1,0 +1,7 @@
+{
+  "explorer_origin": null,
+  "evm_first_block_hash": null,
+  "comet_first_block_hash": null,
+  "require_independent_comparison": true,
+  "required_platform_flags": []
+}

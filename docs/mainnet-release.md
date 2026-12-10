@@ -4,12 +4,13 @@
 
 ## Source and evidence
 
-Latest build evidence: [December 9 verified mainnet candidate](mainnet-candidate-2026-12-09.md). The newer candidate supersedes the earlier preparation binary for review only, not for automatic installation or launch. The earlier desktop identities remain bound to their recorded binary.
+Latest build evidence: [December 9 IBC-capable mainnet candidate](mainnet-candidate-ibc-2026-12-09.md). The newer candidate supersedes the earlier preparation binary for review only, not for automatic installation or launch. The earlier desktop identities remain bound to their recorded binary.
 
 The production preparation branch introduced the mainnet profile, build preparation, genesis assembly and Linux node installer extensions. It is consolidated with the verified devnet CI correction without changing the production code. The previous local four-validator tests are retained as evidence; CI run [#10](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/48395722145) passed source preparation, Go tests, build and disposable genesis validation, not a live production launch.
 
 Production source overlays: `chain/source/evmd/`. Upstream pin: `b700a9e3c674efde774304da7528bc75c6652582`. Build:
 ```bash
+sudo apt-get install -y protobuf-compiler
 bash scripts/bootstrap-upstream.sh
 python3 scripts/mainnet_prepare.py
 cd .sandbox/yokefellow-mainnet
@@ -52,4 +53,6 @@ Track unresolved items in [genesis readiness issue #1](https://github.com/Jhinju
 
 ## IBC settlement asset preparation
 
-The next production candidate includes a typed governance-controlled IBC asset metadata path. See [IBC asset registration](ibc-asset-registration.md). The earlier December 9 binary remains historical; do not treat it as containing this change. The new candidate requires verification and independent approval before validators adopt it. USDC is not required for genesis and is never minted in the genesis template.
+The latest verified build candidate includes a typed governance-controlled IBC asset metadata path. See [IBC asset registration](ibc-asset-registration.md). The earlier December 9 binary remains historical; do not treat it as containing this change. The new candidate passed build and offline validation; live rehearsal and independent approval remain necessary before validators adopt it. USDC is not required for genesis and is never minted in the genesis template.
+
+See [explorer and production operations](../deploy/explorer/README.md) for the separate read-only service and off-host monitoring probes. No public endpoint is provisioned.

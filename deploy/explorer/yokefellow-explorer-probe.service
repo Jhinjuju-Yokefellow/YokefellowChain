@@ -1,0 +1,13 @@
+[Unit]
+Description=Off-host Yokefellow explorer probe
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+DynamicUser=true
+ExecStart=/usr/bin/python3 /usr/local/lib/yokefellow-explorer/probe.py --config /etc/yokefellow-explorer/probe.json
+TimeoutStartSec=20
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
