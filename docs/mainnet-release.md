@@ -45,6 +45,8 @@ The assembler checks identities, bonds, commission, allocations and module valid
 
 ## Infrastructure and release coordination
 
+December 10 decision: [secure bootstrap and validator onboarding](secure-bootstrap-2026-12-10.md) records the founder's conditional December 16 genesis target, fallback participation plan and read-only host preflight. Existing safety gates remain open until verified.
+
 Preferred: independent voting operators and failure domains with protected validators, public sentries and separate HTTPS RPC. Equal four-validator voting power permits one outage, not two. A temporary founder desktop bootstrap with four distinct validator processes, a sentry and RPC is supported by the installer but constitutes one failure domain and can halt entirely. It is not a substitute for independent control. [Historical detailed desktop preparation](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/blob/ac8e6a0ae2b762e9c7d0254a23b66f3b74de37ef/docs/desktop-mainnet-bootstrap.md) is retained; never run preparation anew over existing identities.
 
 Use the [node operator guide](../deploy/node/README.md) with final signed/attested binary and genesis digests, actual peer lists and reviewed gas configuration. Establish an authenticated release channel, operator contacts and launch window. Verify firewall/sentry access and HTTPS RPC externally. Coordinate service start only after explicit approval. Record final genesis hash, binary hash, commit and peer endpoints in the release record; do not place signing keys or live node configurations in Git. External asset integration and public financial activation are separate from genesis.
