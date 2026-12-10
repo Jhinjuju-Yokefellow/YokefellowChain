@@ -28,6 +28,11 @@ jobs:
       - name: Run selected two-chain test only
         run: |
           set -euo pipefail
+          # Both in-process apps share the SDK's global address configuration.
+          # Restore the pinned upstream cosmos prefix only in this disposable test checkout.
+          grep -Fq 'Bech32Prefix = "yoke"' .sandbox/yokefellow-mainnet/evmd/config/bech32.go
+          cp .sandbox/cosmos-evm/evmd/config/bech32.go .sandbox/yokefellow-mainnet/evmd/config/bech32.go
+          grep -Fq 'Bech32Prefix = "cosmos"' .sandbox/yokefellow-mainnet/evmd/config/bech32.go
           target=.sandbox/yokefellow-mainnet/evmd/tests/ibc/yokefellow_rehearsal_test.go
           test ! -e "$target"
           cp rehearsal/ibc/yokefellow_rehearsal_test.go "$target"
