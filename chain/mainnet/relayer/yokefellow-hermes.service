@@ -1,0 +1,17 @@
+[Unit]
+Description=Yokefellow direct Injective IBC relayer
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+UMask=0077
+ExecStartPre=/usr/bin/python3 %h/.local/lib/yokefellow-relayer/manage.py start-check --profile %h/.config/yokefellow-relayer/profile.json --config %h/.config/yokefellow-relayer/hermes.toml --hermes %h/.local/bin/hermes
+ExecStart=/usr/bin/flock -n %h/.local/state/yokefellow-relayer/relay.lock %h/.local/bin/hermes --config %h/.config/yokefellow-relayer/hermes.toml start
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
