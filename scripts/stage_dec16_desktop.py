@@ -98,6 +98,12 @@ def main():
     if not a.apply:
         print("Dry run only. No changes."); return
     require(shutil.which("nft") is not None, "Install nftables first")
+    # Refuse to alter pre-existing tables, including tables from earlier deployments.
+    node.run("nft", "list", "tables", capture_output=True, text=True)
+    for name, _, _, _ in NODES:
+        table = "yokefellow" if name is None else "yf_" + name.replace("-", "_")
+        existing = subprocess.run(["nft","list","table","inet",table], capture_output=True)
+        require(existing.returncode != 0, "Firewall table already exists: " + table + "; inspect before proceeding")
     binary = node.install_binary(a.binary, NEW)
     with tempfile.TemporaryDirectory(prefix="yf-release-pair-") as td:
         h = Path(td); cfg = h/"config"; cfg.mkdir()
