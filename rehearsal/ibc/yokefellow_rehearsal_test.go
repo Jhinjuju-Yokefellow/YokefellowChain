@@ -3,6 +3,7 @@ package ibc
 
 import (
  "math/big"
+ "fmt"
  "strings"
  "testing"
  "time"
@@ -127,7 +128,10 @@ func TestYokefellowIBCRehearsal(t *testing.T) {
   data,err:=marketABI.Pack(method,args...)
   require.NoError(t,err)
   _,_,res,err:=dest.SendEvmTx(dest.SenderAccounts[idx],idx,exchangeAddr,big.NewInt(0),data,2_000_000)
-  if err!=nil{return nil,err}
+  if err!=nil{
+   if res!=nil {if reason,decodeErr:=abi.UnpackRevert(res.Ret);decodeErr==nil{return nil,fmt.Errorf("%w: %s",err,reason)}}
+   return nil,err
+  }
   return marketABI.Unpack(method,res.Ret)
  }
  mustExchange:=func(idx int,method string,args ...interface{})[]interface{}{
@@ -337,7 +341,7 @@ func TestYokefellowIBCRehearsal(t *testing.T) {
  require.True(t,sourceApp.BankKeeper.GetBalance(source.GetContext(),sender,sourceDenom).Amount.Equal(amount))
  require.True(t,sourceApp.BankKeeper.GetBalance(source.GetContext(),escrow,sourceDenom).Amount.IsZero())
  require.True(t,app.BankKeeper.GetSupply(dest.GetContext(),denom).Amount.IsZero())
- require.Empty(t,sourceApp.IBCKeeper.ChannelKeeper.GetPacketCommitment(source.GetContext(),packet.GetSourcePort(),packet.GetSourceChannel(),packet.GetSequence()))
+ require.Empty(t,source.App.GetIBCKeeper().ChannelKeeper.GetPacketCommitment(source.GetContext(),packet.GetSourcePort(),packet.GetSourceChannel(),packet.GetSequence()))
 
  // An invalid destination address is rejected by the receiving application;
  // relay the error acknowledgement and verify the source refund.
@@ -356,7 +360,7 @@ func TestYokefellowIBCRehearsal(t *testing.T) {
  require.True(t,sourceApp.BankKeeper.GetSupply(source.GetContext(),sourceDenom).Amount.Equal(sourceSupply))
  require.True(t,app.BankKeeper.GetSupply(dest.GetContext(),denom).Amount.IsZero())
  require.True(t,app.BankKeeper.GetSupply(dest.GetContext(),"yoke").Amount.Equal(yesSupply))
- require.Empty(t,sourceApp.IBCKeeper.ChannelKeeper.GetPacketCommitment(source.GetContext(),packet.GetSourcePort(),packet.GetSourceChannel(),packet.GetSequence()))
+ require.Empty(t,source.App.GetIBCKeeper().ChannelKeeper.GetPacketCommitment(source.GetContext(),packet.GetSourcePort(),packet.GetSourceChannel(),packet.GetSequence()))
  t.Log("Forward timeout, error acknowledgement refund, commitment cleanup and exact supply verified")
 
 }
