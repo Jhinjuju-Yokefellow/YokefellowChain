@@ -12,7 +12,7 @@ bash scripts/bootstrap-upstream.sh
 python3 scripts/mainnet_prepare.py
 cp rehearsal/ibc/yokefellow_rehearsal_test.go .sandbox/yokefellow-mainnet/evmd/tests/ibc/
 cd .sandbox/yokefellow-mainnet/evmd
-go test ./tests/ibc -run '^TestYokefellowIBCRehearsal$' -count=1 -v -timeout 15m
+go test -tags=test ./tests/ibc -run '^TestYokefellowIBCRehearsal$' -count=1 -v -timeout 15m
 ```
 
 Do not run on a production checkout or against live RPC. Preserve actual GitHub test evidence and diagnose failures before authorizing USDC.
