@@ -1,0 +1,89 @@
+name: Mainnet candidate build
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mainnet-candidate.yml'
+      - 'chain/source/**'
+      - 'chain/mainnet/**'
+      - 'scripts/mainnet_prepare.py'
+      - 'scripts/mainnet_genesis.py'
+      - 'scripts/verify_mainnet_candidate.py'
+      - 'scripts/native_yes_devnet.py'
+      - 'scripts/bootstrap-upstream.sh'
+      - 'deploy/node/**'
+      - 'docs/founding-validator-package.md'
+      - 'LICENSE'
+      - 'NOTICE'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.10'
+          cache: false
+      - name: Fetch pinned upstream
+        run: bash scripts/bootstrap-upstream.sh
+      - name: Prepare production source (no startup)
+        run: python3 scripts/mainnet_prepare.py
+      - name: Test changed protocol packages and compile Linux amd64 binary
+        working-directory: .sandbox/yokefellow-mainnet
+        run: |
+          set -euo pipefail
+          cd evmd
+          go test ./exchange ./randomness ./yespolicy
+          cd ..
+          make build
+          file build/evmd
+          build/evmd version --long
+      - name: Test installer
+        run: python3 -m unittest discover -s deploy/node -p 'test_*.py' -v
+      - name: Validate mainnet candidate with offline disposable gentxs
+        run: python3 scripts/verify_mainnet_candidate.py .sandbox/yokefellow-mainnet/build/evmd
+      - name: Package public candidate only
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/yf-package"
+          pkg="$out/yokefellow-mainnet-linux-amd64"
+          mkdir -p "$pkg/deploy" "$pkg/docs" "$pkg/chain/mainnet"
+          install -m 755 .sandbox/yokefellow-mainnet/build/evmd "$pkg/evmd"
+          cp -r deploy/node "$pkg/deploy/node"
+          find "$pkg/deploy/node" -name __pycache__ -type d -prune -exec rm -rf {} +
+          cp LICENSE NOTICE "$pkg/"
+          cp docs/founding-validator-package.md docs/founding-validators.md docs/mainnet-release.md "$pkg/docs/"
+          cp chain/mainnet/profile.json chain/mainnet/founding-terms.proposed.json chain/mainnet/genesis-input.example.json "$pkg/chain/mainnet/"
+          export PACKAGE_DIR="$pkg"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          p=pathlib.Path(os.environ["PACKAGE_DIR"])
+          manifest={"status":"CANDIDATE_NOT_LAUNCH_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"upstream_commit":"b700a9e3c674efde774304da7528bc75c6652582","workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"go_version":subprocess.check_output(["go","version"],text=True).strip(),"verification":"Go protocol package tests, installer tests, candidate genesis module validation with four offline disposable gentxs; no live chain start"}
+          (p/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          print(json.dumps(manifest,indent=2))
+          PY
+          cd "$pkg"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cd "$out"
+          tar -czf yokefellow-mainnet-linux-amd64.tar.gz yokefellow-mainnet-linux-amd64
+          sha256sum yokefellow-mainnet-linux-amd64.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yokefellow-mainnet-linux-amd64-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/yf-package/yokefellow-mainnet-linux-amd64.tar.gz
+            ${{ runner.temp }}/yf-package/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30

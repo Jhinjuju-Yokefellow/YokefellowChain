@@ -3,6 +3,7 @@
 Yokefellow is an independent EVM-compatible Layer 1 built with Cosmos SDK, Cosmos EVM and CometBFT. YES (Yokefellow Empowerment System) is the native asset for fees, staking and application economies. Mainnet is in preparation, not launched.
 
 ## Start here
+- [Founding validator onboarding package](docs/founding-validator-package.md): proposed terms, operator enrollment, offline gentx instructions, and December 16 collection target.
 - [Founding validator brief](docs/founding-validators.md): network purpose, specifications, incentives, expectations and enrollment.
 - [Mainnet release and genesis](docs/mainnet-release.md): source, builds, candidate status, genesis assembly and launch sequence.
 - [Linux node operations](deploy/node/README.md): installer, sentries, RPC, upgrades, monitoring and recovery.

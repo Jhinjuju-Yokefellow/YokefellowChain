@@ -8,8 +8,8 @@
   "validators": [
     {
       "moniker": "yf-validator-1",
-      "node_id": "cf5259c53f4f265862a1232a4fc98d6997dcc011",
-      "consensus_public_key": "bErP71DbjQ39Xn7mOe4sp+MbGm0vC2pRi9r6NggnsE0=",
+      "node_id": null,
+      "consensus_public_key": null,
       "operator_address": null,
       "bond_yoke": null,
       "commission": null,

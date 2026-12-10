@@ -28,6 +28,8 @@ Operate a dedicated Linux system with reliable power/connectivity, SSD capacity 
 
 ## Enrollment
 
+**Gentx collection target: December 16, 2026.** See the [founding validator onboarding package](founding-validator-package.md) for the proposed terms and submission process. The final genesis date and allocations require agreement.
+
 1. Contact Yokefellow through [Discord](https://discord.gg/c8RstemEF) or the [official website](https://yokefellow.io) with organization, infrastructure/region, Cosmos experience, intended role, and contact method.
 2. Agree on founding or post-genesis participation, staking funding, commission, voting power, connectivity and operating expectations. No funds or secrets are requested at introduction.
 3. Review the [public YokefellowChain source](https://github.com/Jhinjuju-Yokefellow/YokefellowChain), [node operator guide](../deploy/node/README.md) and [mainnet release instructions](mainnet-release.md). Coordinate release artifacts and verified fingerprints through the agreed operator channel.
