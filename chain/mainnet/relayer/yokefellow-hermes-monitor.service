@@ -1,0 +1,9 @@
+[Unit]
+Description=Read-only Yokefellow IBC relayer health report
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 %h/.local/lib/yokefellow-relayer/manage.py monitor --profile %h/.config/yokefellow-relayer/profile.json --config %h/.config/yokefellow-relayer/hermes.toml --hermes %h/.local/bin/hermes
+TimeoutStartSec=900
+NoNewPrivileges=true
