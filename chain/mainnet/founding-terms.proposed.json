@@ -7,11 +7,11 @@
   "denom": "yoke",
   "decimals": 18,
   "validators": 4,
-  "allocation_source": "First-year treasury issuance; direct founding allocations subject to explicit approval; not treasury delegation or a commitment of funds",
+  "allocation_source": "First-year treasury issuance; founding security bond amount approved December 10, 2026; direct balances only for approved custody/ownership arrangements. No automatic external grants or launch authorization.",
   "validator": {
-    "self_bond_yoke": "1000000000000000000000",
+    "self_bond_yoke": "1000000000000000000000000",
     "liquid_yoke": "10000000000000000000",
-    "total_yoke": "1010000000000000000000",
+    "total_yoke": "1000010000000000000000000",
     "min_self_delegation": "1000000000000000000",
     "commission": {
       "rate": "0.100000000000000000",
@@ -21,9 +21,9 @@
   },
   "treasury_liquid_yoke": "100000000000000000000",
   "exchange_authority_liquid_yoke": "100000000000000000000",
-  "total_genesis_yoke": "4240000000000000000000",
-  "initial_genesis_treasury_credit_yoke": "4240000000000000000000",
+  "total_genesis_yoke": "4000240000000000000000000",
+  "initial_genesis_treasury_credit_yoke": "4000240000000000000000000",
   "year_one_treasury_cap_yoke": "62577465270806572493660265",
-  "year_one_treasury_remaining_yoke": "62573225270806572493660265",
+  "year_one_treasury_remaining_yoke": "58577225270806572493660265",
   "participation": "Independent control, separate staking wallet and consensus keys, independent failure domains, monitored protected sentries, no promised fiat value or infrastructure reimbursement, terms subject to operator agreement and founder approval"
 }

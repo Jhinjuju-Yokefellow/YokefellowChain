@@ -1,6 +1,6 @@
 # Founding validators — Yokefellow Layer 1
 
-**Status: pre-genesis | 9 December 2026**
+**Status: pre-genesis | December 10, 2026**
 
 Yokefellow Inc. is preparing an independent network that enables developers and operators to build customizable digital economies using Buckets, programmable assets, markets and application logic. We seek independent Cosmos infrastructure operators to participate in genesis or join the network shortly afterward.
 
@@ -24,13 +24,15 @@ The implemented issuance policy has 23 annual tranches and a lifetime issuance c
 
 The [YES Tokenomics reference](https://yokefellow.io/papers/yes-tokenomics) provides all 23 annual issuance tranches, the cumulative scheduled supply, validator reserves, treasury allocations and exact downloadable data.
 
+The founding security target is 1,000,000 YES bonded per initial validator (4,000,000 YES total), funded within the existing first-year treasury allocation for company-operated seats. This is not a universal validator entry minimum. Later validators can self-bond and attract delegation under the standard staking rules; active-set participation depends on bonded voting power. Any external genesis funding arrangement requires separate explicit agreement.
+
 ## Operator expectations
 
 Operate a dedicated Linux system with reliable power/connectivity, SSD capacity sized for actual workload, monitored systemd services and secure peer connectivity. A validator is protected behind sentries; public RPC is a separate role. Keep consensus signing keys and staking wallet separate. Use unique consensus keys, exclusive signing state and tested recovery; never clone or restore stale validator signing state. Agree on source/build verification, upgrades, monitoring and incident coordination. Hardware requirements and operating costs should be confirmed with operators, not advertised as benchmarked.
 
 ## Enrollment
 
-**Gentx collection target: December 16, 2026.** See the [founding validator onboarding package](founding-validator-package.md) for the proposed terms and submission process. The final genesis date and allocations require agreement. The [verified mainnet candidate and SHA-256 fingerprints](mainnet-candidate-ibc-2026-12-09.md) are available for operator review.
+**Conditional genesis execution target: December 16, 2026.** See the [founding validator onboarding package](founding-validator-package.md) for the proposed terms and submission process. The final genesis date and allocations require agreement. The [verified mainnet candidate and SHA-256 fingerprints](mainnet-candidate-ibc-2026-12-09.md) are available for operator review.
 
 1. Contact Yokefellow through [Discord](https://discord.gg/c8RstemEF) or the [official website](https://yokefellow.io) with organization, infrastructure/region, Cosmos experience, intended role, and contact method.
 2. Agree on founding or post-genesis participation, staking funding, commission, voting power, connectivity and operating expectations. No funds or secrets are requested at introduction.

@@ -11,36 +11,36 @@
       "node_id": null,
       "consensus_public_key": null,
       "operator_address": null,
-      "bond_yoke": null,
+      "bond_yoke": "1000000000000000000000000",
       "commission": null,
-      "min_self_delegation": null
+      "min_self_delegation": "1000000000000000000"
     },
     {
       "moniker": "yf-validator-2",
       "node_id": null,
       "consensus_public_key": null,
       "operator_address": null,
-      "bond_yoke": null,
+      "bond_yoke": "1000000000000000000000000",
       "commission": null,
-      "min_self_delegation": null
+      "min_self_delegation": "1000000000000000000"
     },
     {
       "moniker": "yf-validator-3",
       "node_id": null,
       "consensus_public_key": null,
       "operator_address": null,
-      "bond_yoke": null,
+      "bond_yoke": "1000000000000000000000000",
       "commission": null,
-      "min_self_delegation": null
+      "min_self_delegation": "1000000000000000000"
     },
     {
       "moniker": "yf-validator-4",
       "node_id": null,
       "consensus_public_key": null,
       "operator_address": null,
-      "bond_yoke": null,
+      "bond_yoke": "1000000000000000000000000",
       "commission": null,
-      "min_self_delegation": null
+      "min_self_delegation": "1000000000000000000"
     }
   ]
 }

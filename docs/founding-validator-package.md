@@ -1,18 +1,18 @@
 # Founding validator onboarding package
 
-**Gentx collection target: December 16, 2026.** Pre-genesis. This is a coordination package, not a signed allocation agreement or authorization to launch. No launch date or final release digest is set.
+**Conditional genesis execution target: December 16, 2026.** Founding enrollment and signing must finish before the launch window. This is a coordination package, not a signed allocation agreement or authorization to launch. Final UTC time and release digest remain unset.
 
 Public coordination: https://discord.gg/c8RstemEF or existing correspondence with Yokefellow. Do not post sensitive operational network details in public channels. The official chain source is https://github.com/Jhinjuju-Yokefellow/YokefellowChain.
 
 ## 1. Confirm participation and terms
 
-Reply with your operator organization, preferred contact, region/failure domain, existing Cosmos validator experience, availability for the December 16 collection target, proposed hardware/sentry arrangement, and any operating-cost requirements. Confirm who independently controls the consensus signer and staking wallet. A slot is assigned after agreement; four equal initial bonds are required by the current assembler. Proposed slots: Yokefellow (1), independent operators (2–4). StakerHouse has expressed interest; no external signed gentx is asserted.
+Reply with your operator organization, preferred contact, region/failure domain, existing Cosmos validator experience, availability before the December 16 genesis target, proposed hardware/sentry arrangement, and any operating-cost requirements. Confirm who independently controls the consensus signer and staking wallet. A slot is assigned after agreement; four equal initial bonds are required by the current assembler. Proposed slots: Yokefellow (1), independent operators (2–4). StakerHouse has expressed interest; no external signed gentx is asserted.
 
-The following is a **proposal**, based on the earlier preparation amounts, not an offer or approved transfer.
+The founder approved the initial security bond of 1,000,000 YES per founding seat on December 10. Other terms and external allocation ownership remain subject to agreement; this is not an offer or approved transfer.
 
 | Per validator | Proposed |
 | --- | ---: |
-| Self-bond | 1,000 YES |
+| Founding security self-bond | 1,000,000 YES |
 | Liquid operating balance | 10 YES |
 | Minimum self-delegation | 1 YES |
 | Initial commission | 10% |
@@ -20,9 +20,9 @@ The following is a **proposal**, based on the earlier preparation amounts, not a
 | Maximum daily commission change | 1 percentage point |
 | Initial share of voting power | 25% |
 
-Four validators at 1,010 YES each plus 100 YES for treasury operations and 100 YES for a distinct exchange authority would create 4,240 YES at genesis. These would be direct funded genesis balances, not treasury delegation. Allocation ownership, funding method, any transfer restrictions, commission and operating-cost arrangements require separate explicit approval. No guaranteed fiat value, income or reimbursement. If an operator proposes different terms, settle them before generating the unsigned template.
+Four validators at 1,000,010 YES each plus 100 YES for treasury operations and 100 YES for a distinct exchange authority would create 4,000,240 YES at genesis. The existing assembler supports direct funded self-bonds, not treasury-owned genesis delegations. For company-operated seats, the company retains custody of the staking wallets. Do not grant an external operator ownership of a million YES automatically: any outside funding or ownership arrangement requires separate explicit approval, or the operator may join after genesis through standard staking and delegation. The founding bond is not a network-wide minimum self-stake requirement. No guaranteed fiat value, income or reimbursement.
 
-All genesis balances count against the first-year treasury allocation (62,577,465.270806572493660265 YES). The proposed 4,240 YES credit leaves 62,573,225.270806572493660265 YES of that tranche to be issued later, before any other allocation adjustments. The protocol reserve and native fee split are unchanged: 5% of annual issuance reserved network-wide for validator distribution and 80% of collected native fees to staking distribution. Actual rewards depend on stake, commission and protocol distribution. See [proposed machine-readable terms](../chain/mainnet/founding-terms.proposed.json) and [current monetary policy](founding-validators.md).
+All genesis balances count against the first-year treasury allocation (62,577,465.270806572493660265 YES). The proposed 4,000,240 YES credit leaves 58,577,225.270806572493660265 YES of that tranche to be issued later, before any other allocation adjustments. The protocol reserve and native fee split are unchanged: 5% of annual issuance reserved network-wide for validator distribution and 80% of collected native fees to staking distribution. Actual rewards depend on stake, commission and protocol distribution. See [proposed machine-readable terms](../chain/mainnet/founding-terms.proposed.json) and [current monetary policy](founding-validators.md).
 
 ## 2. Candidate binary and node preparation
 
@@ -59,11 +59,11 @@ The coordinator fills the [genesis-input schema](../chain/mainnet/genesis-input.
 
 Use the approved evmd binary on the **separate staking signer machine**. Initialize a new dedicated signer-only home with `evmd init gentx-signer --chain-id yokefellow-1 --home "$SIGNER_HOME"` if needed. Never run this home as a node. Use your own secure keyring (file or OS backend, or supported offline/hardware signing) and your approved wallet; do not reuse disposable test credentials. Copy the approved unsigned genesis into its config/genesis.json after verifying the digest. Keep it separate from the validator home. Confirm your key name and public addresses before signing.
 
-Example below uses the **proposed** amounts; substitute only the final agreed values. Set MONIKER, NODE_ID, CONSENSUS_PUBKEY (the public key from prepared.json), KEY_NAME, SIGNER_HOME and the reviewed absolute path to evmd. The memo is not a peer-discovery mechanism: use the agreed non-routable documentation IP 192.0.2.1, unless the coordinator supplies a reviewed alternative. Actual peers are distributed separately to protect validator endpoints.
+Example below uses the approved founding bond and proposed remaining terms; use only the final agreed specification. Set MONIKER, NODE_ID, CONSENSUS_PUBKEY (the public key from prepared.json), KEY_NAME, SIGNER_HOME and the reviewed absolute path to evmd. The memo is not a peer-discovery mechanism: use the agreed non-routable documentation IP 192.0.2.1, unless the coordinator supplies a reviewed alternative. Actual peers are distributed separately to protect validator endpoints.
 
 ```bash
 PUBKEY=$(python3 -c 'import json,sys; print(json.dumps({"@type":"/cosmos.crypto.ed25519.PubKey","key":sys.argv[1]}))' "$CONSENSUS_PUBKEY")
-"$EVMD" genesis gentx "$KEY_NAME" 1000000000000000000000yoke \
+"$EVMD" genesis gentx "$KEY_NAME" 1000000000000000000000000yoke \
   --home "$SIGNER_HOME" --keyring-backend file --chain-id yokefellow-1 \
   --moniker "$MONIKER" --node-id "$NODE_ID" --pubkey "$PUBKEY" \
   --ip 192.0.2.1 --p2p-port 26656 \
@@ -73,10 +73,10 @@ PUBKEY=$(python3 -c 'import json,sys; print(json.dumps({"@type":"/cosmos.crypto.
 sha256sum "gentx-$MONIKER.json"
 ```
 
-Choose the actual secure keyring backend used by your wallet. The upstream gentx CLI supports explicit node ID and consensus public key; the candidate workflow exercises this path with disposable keys. Never run the example with an unapproved template or amounts. This is offline signing, not broadcasting. Submit only the signed public gentx JSON, its SHA-256, assigned moniker, and the unsigned-template SHA-256 to the coordinator by December 16. Do not post keyring output or recovery material. No one should ask for your private keys.
+Choose the actual secure keyring backend used by your wallet. The upstream gentx CLI supports explicit node ID and consensus public key; the candidate workflow exercises this path with disposable keys. Never run the example with an unapproved template or amounts. This is offline signing, not broadcasting. Submit only the signed public gentx JSON, its SHA-256, assigned moniker, and the unsigned-template SHA-256 to the coordinator before the coordinated December 16 launch window. Do not post keyring output or recovery material. No one should ask for your private keys.
 
 ## 4. Coordinator assembly and launch
 
-Suggested sequence: December 9–11 agree operators/terms; December 12–13 collect public identities; December 14 distribute the agreed template; December 15 sign; December 16 collect four gentxs, assemble and independently check. Exact cutoff time and genesis UTC time remain to be agreed. The collection target is not a promise of mainnet start.
+Suggested sequence: December 9–11 agree operators/terms; December 12–13 collect public identities; December 14 distribute the agreed template; December 15 sign, collect four gentxs and independently check; December 16 execute genesis only if ready and explicitly approved. Exact cutoff time and genesis UTC time remain to be agreed.
 
 Use the reviewed coordinator-only spec and empty public template, following [mainnet release](mainnet-release.md). The assembler validates matching bonds, keys, monikers, commission and funded accounts, and calls validate-genesis. Verify gentx signature acceptance separately in a disconnected rehearsal using the exact candidate binary, approved genesis and temporary *fresh test identities* as appropriate; never copy live validator private keys. Module validation alone does not prove InitChain acceptance. Each operator independently verifies the final genesis and candidate binary digest. Confirm final release approval, actual independent voting power, protected peer connectivity, monitoring, signing custody, backups and incident coordination. Install with --prepared per the operator guide. Do not start any service until the explicit coordinated go/no-go. No quote asset, stablecoin market, financial activation or treasury sale is authorized by this package.

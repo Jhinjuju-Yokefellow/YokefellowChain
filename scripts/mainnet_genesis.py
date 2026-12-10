@@ -20,6 +20,7 @@ EVM=9653
 DENOM="yoke"
 YEAR_ONE=65871016074533234203852910
 TREASURY_CAP=YEAR_ONE-YEAR_ONE*5//100
+FOUNDING_BOND=1_000_000*10**18
 
 def read(path):
     return json.loads(Path(path).read_text())
@@ -125,6 +126,7 @@ def build(template,spec):
             raise ValueError("Invalid or duplicate consensus public key")
         keys.add(raw)
         bond=atoms(v["bond_yoke"])
+        if bond!=FOUNDING_BOND:raise ValueError("Founding validator bond must be 1,000,000 YES")
         if balances[op]<bond:raise ValueError("Validator allocation is below self-bond")
     if len({v["bond_yoke"] for v in validators})!=1:
         raise ValueError("Initial validator bonds must be equal for equal voting power")
