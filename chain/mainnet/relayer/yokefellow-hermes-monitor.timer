@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Yokefellow IBC relayer every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=yokefellow-hermes-monitor.service
+
+[Install]
+WantedBy=timers.target
