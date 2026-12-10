@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "mode": "bootstrap",
+  "hermes_version": "1.13.2",
+  "hermes_sha256": null,
+  "chains": [
+    {
+      "id": "yokefellow-1",
+      "rpc": null,
+      "grpc": null,
+      "websocket": null,
+      "account_prefix": "yoke",
+      "gas_denom": "yoke",
+      "gas_price": 0.000006,
+      "public_signer": null,
+      "min_balance_atoms": null,
+      "trusting_period": "7days",
+      "compat_mode": "0.37",
+      "pubkey_type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+      "channel": null,
+      "client": null,
+      "connection": null,
+      "max_block_age_seconds": 60
+    },
+    {
+      "id": "injective-1",
+      "rpc": null,
+      "grpc": null,
+      "websocket": null,
+      "account_prefix": "inj",
+      "gas_denom": "inj",
+      "gas_price": null,
+      "public_signer": null,
+      "min_balance_atoms": null,
+      "trusting_period": null,
+      "compat_mode": null,
+      "pubkey_type": null,
+      "channel": null,
+      "client": null,
+      "connection": null,
+      "max_block_age_seconds": 60
+    }
+  ],
+  "path_evidence_sha256": null,
+  "maximum_pending_packets": 10
+}
