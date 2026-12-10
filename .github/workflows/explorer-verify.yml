@@ -1,0 +1,24 @@
+name: Explorer and infrastructure verification
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/explorer/**'
+      - 'deploy/node/**'
+      - '.github/workflows/explorer-verify.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m unittest discover -s deploy/explorer -p 'test_*.py' -v
+      - run: python3 -m unittest discover -s deploy/node -p 'test_*.py' -v
+      - run: node --check deploy/explorer/explorer.js

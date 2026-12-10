@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Yokefellow | Network explorer</title><link rel="stylesheet" href="/explorer.css"><script src="/explorer.js" defer></script></head>
+<body><main><header><div class="brand">YOKEFELLOW <span>NETWORK</span></div><p class="eyebrow">CHAIN 9653 · YOKEFELLOW-1</p><h1>Network explorer</h1><p>Read-only view of the Yokefellow blockchain. Confirmed samples, native YES balances and validator participation.</p></header>
+<section class="status" aria-live="polite"><strong id="health">Awaiting verified chain</strong><span id="comparison"></span><span id="updated"></span></section>
+<section class="grid" aria-label="Network metrics" id="metrics"></section>
+<section><h2>Search the chain</h2><form id="search"><label for="query">Block height, EVM transaction hash or wallet address</label><div class="search"><input id="query" maxlength="66" required autocomplete="off" spellcheck="false" placeholder="Height or 0x…"><button>Search</button></div></form><pre id="result" aria-live="polite"></pre></section>
+<section><h2>Recent confirmed consensus blocks</h2><div class="table"><table><thead><tr><th>Height</th><th>Time (UTC)</th><th>Transactions</th><th>Block hash</th></tr></thead><tbody id="blocks"></tbody></table></div></section>
+<section><h2>Active validator voting power</h2><p>Participation in the sampled commit only. This is not a historical uptime score.</p><div class="table"><table><thead><tr><th>Consensus address</th><th>Voting power</th><th>Commit participation</th></tr></thead><tbody id="validators"></tbody></table></div></section>
+<section><h2>Application services</h2><div class="grid" id="platform"></div><p id="limits">No live service status until verified.</p></section>
+<footer>Yokefellow · Independent digital economies. No wallet connection or transaction submission is available here.</footer></main></body></html>

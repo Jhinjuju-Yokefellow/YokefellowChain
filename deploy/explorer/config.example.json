@@ -1,0 +1,11 @@
+{
+  "chain_id": "yokefellow-1",
+  "evm_chain_id": 9653,
+  "evm_first_block_hash": null,
+  "comet_first_block_hash": null,
+  "evm_rpc": "http://127.0.0.1:8545",
+  "comet_rpc": "http://127.0.0.1:26657",
+  "independent_evm_rpc": null,
+  "independent_comet_rpc": null,
+  "network_origin": null
+}
