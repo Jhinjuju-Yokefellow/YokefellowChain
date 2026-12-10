@@ -33,4 +33,4 @@ jobs:
           cp rehearsal/ibc/yokefellow_rehearsal_test.go "$target"
           gofmt -w "$target"
           cd .sandbox/yokefellow-mainnet/evmd
-          go test ./tests/ibc -run '^TestYokefellowIBCRehearsal$' -count=1 -v -timeout 15m
+          go test -tags=test ./tests/ibc -run '^TestYokefellowIBCRehearsal$' -count=1 -v -timeout 15m
