@@ -22,6 +22,8 @@ The network has completed multi-validator development testing and fresh-chain co
 
 The implemented issuance policy has 23 annual tranches and a lifetime issuance ceiling of 912,502,138 YES. Annual issuance decreases 5% with final rounding reconciliation. Year one: 65,871,016.074533234203852910 YES; 5% (3,293,550.803726661710192645 YES) reserved network-wide for validator distribution; 95% treasury before genesis credit. Reserve tranches vest over 365 days from actual issuance. Collected native fees are split 80% to Cosmos distribution (validators and delegators) and 20% to treasury. Standard staking, commission and rounding rules apply. No guaranteed market value, individual reward or fiat return is promised. Founding incentives beyond protocol rewards, bonds, commission and allocations must be agreed and documented separately; no reward for application alone.
 
+The [YES Tokenomics reference](https://yokefellow.io/papers/yes-tokenomics) provides all 23 annual issuance tranches, the cumulative scheduled supply, validator reserves, treasury allocations and exact downloadable data.
+
 ## Operator expectations
 
 Operate a dedicated Linux system with reliable power/connectivity, SSD capacity sized for actual workload, monitored systemd services and secure peer connectivity. A validator is protected behind sentries; public RPC is a separate role. Keep consensus signing keys and staking wallet separate. Use unique consensus keys, exclusive signing state and tested recovery; never clone or restore stale validator signing state. Agree on source/build verification, upgrades, monitoring and incident coordination. Hardware requirements and operating costs should be confirmed with operators, not advertised as benchmarked.
