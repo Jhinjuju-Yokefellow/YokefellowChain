@@ -1,0 +1,67 @@
+import copy
+import json
+from pathlib import Path
+import sys
+import tomllib
+import unittest
+
+HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE.parents[2]/"scripts"))
+from mainnet_genesis import address
+from manage import render, validate, pending_count
+
+class RelayerProfileTest(unittest.TestCase):
+    def profile(self):
+        p=json.loads((HERE/"profile.example.json").read_text())
+        p["hermes_sha256"]="a"*64
+        for i,c in enumerate(p["chains"]):
+            c.update(rpc="http://127.0.0.1:26657",grpc="http://127.0.0.1:9090",
+                     websocket="ws://127.0.0.1:26657/websocket",
+                     public_signer=address("0x"+str(i+1)*40,c["account_prefix"]),
+                     min_balance_atoms=100,gas_price=1,trusting_period="7days",
+                     pubkey_type=c["pubkey_type"] or "/injective.crypto.v1beta1.ethsecp256k1.PubKey")
+        return p
+
+    def test_empty_profile_refused(self):
+        with self.assertRaises(ValueError):
+            validate(json.loads((HERE/"profile.example.json").read_text()))
+
+    def test_bootstrap_has_no_workers_or_paths(self):
+        d=tomllib.loads(render(self.profile(),Path("/tmp/relayer-test")))
+        self.assertFalse(d["mode"]["clients"]["enabled"])
+        self.assertFalse(d["mode"]["packets"]["enabled"])
+        self.assertTrue(all(c["packet_filter"]["list"]==[] for c in d["chains"]))
+        self.assertTrue(all(c["trusted_node"] is False for c in d["chains"]))
+
+    def test_active_requires_evidence_and_exact_identifiers(self):
+        p=self.profile()
+        p["mode"]="active"
+        with self.assertRaises(ValueError):validate(p)
+        for i,c in enumerate(p["chains"]):
+            c.update(channel=f"channel-{i+10}",client=f"07-tendermint-{i}",connection=f"connection-{i}")
+        with self.assertRaises(ValueError):validate(p)
+        p["path_evidence_sha256"]="b"*64
+        d=tomllib.loads(render(p,Path("/tmp/relayer-test")))
+        self.assertTrue(d["mode"]["packets"]["enabled"])
+        self.assertFalse(d["mode"]["connections"]["enabled"])
+        self.assertEqual(d["chains"][0]["packet_filter"]["list"],[["transfer","channel-10"]])
+        self.assertEqual(d["chains"][1]["packet_filter"]["list"],[["transfer","channel-11"]])
+
+    def test_wrong_chain_and_shared_keys_refused(self):
+        p=self.profile()
+        p["chains"][1]["id"]="injective-888"
+        with self.assertRaises(ValueError):validate(p)
+        p=self.profile()
+        p["chains"][1]["public_signer"]=address("0x"+"1"*40,"inj")
+        with self.assertRaises(ValueError):validate(p)
+
+    def test_reject_remote_plaintext(self):
+        p=self.profile()
+        p["chains"][1]["rpc"]="http://example.org:26657"
+        with self.assertRaises(ValueError):validate(p)
+
+    def test_pending_count(self):
+        self.assertEqual(pending_count({"forward":{"unreceived_packets":[1,2],"unreceived_acks":[]},
+                                        "reverse":{"unreceived_packets":[],"unreceived_acks":[3]}}),3)
+
+if __name__=="__main__":unittest.main()
