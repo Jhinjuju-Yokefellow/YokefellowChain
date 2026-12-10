@@ -243,7 +243,7 @@ def check(binary,cfg,p,monitor=False):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage",choices=["render","preflight","monitor"])
+    parser.add_argument("stage",choices=["render","preflight","start-check","monitor"])
     parser.add_argument("--profile",type=Path,required=True)
     parser.add_argument("--config",type=Path,required=True)
     parser.add_argument("--keydir",type=Path)
@@ -258,7 +258,7 @@ def main():
         print("Created configuration; no node, signer or transaction started")
     else:
         require(args.hermes is not None,"Supply reviewed Hermes binary")
-        if args.stage=="monitor":require(p["mode"]=="active","Monitoring needs approved active path")
+        if args.stage in ("start-check","monitor"):require(p["mode"]=="active","Service requires approved active path")
         raise SystemExit(0 if check(args.hermes.resolve(strict=True),args.config,p,args.stage=="monitor") else 1)
 
 if __name__=="__main__":
