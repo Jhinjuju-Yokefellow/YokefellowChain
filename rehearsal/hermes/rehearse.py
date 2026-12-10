@@ -135,7 +135,8 @@ def prepare(binary, folder, chain, prefix, denom, rpc, grpc, p2p):
         ("", "pruning"): "nothing",
     })
     run(binary, "genesis", "validate-genesis", "--home", home)
-    spawn([binary, "start", "--home", home], folder / "node.log", chain)
+    # Explicitly bind BaseApp chain ID before InitChain; do not rely on home discovery.
+    spawn([binary, "start", "--home", home, "--chain-id", chain], folder / "node.log", chain)
     def ready():
         s = rpc_status(rpc)
         return (s["node_info"]["network"] == chain and
@@ -270,8 +271,10 @@ tx_confirmation = true
             print("PASS: proof-based timeout refund via external Hermes", flush=True)
             print("PASS: independent-chain Hermes rehearsal; no actual Injective or production funds", flush=True)
         except Exception:
-            for log in base.rglob("*.log"):
-                print(f"--- {log.name} tail ---\n{log.read_text(errors='replace')[-5000:]}", file=sys.stderr)
+            # Only process stdout logs, never database WAL or private-key files.
+            for log in [base/"yf/node.log", base/"cp/node.log", base/"relay.log", base/"relay-restart.log"]:
+                if log.is_file():
+                    print(f"--- {log.relative_to(base)} tail ---\n{log.read_text(errors='replace')[-9000:]}", file=sys.stderr)
             raise
         finally:
             for p, _ in reversed(PROCS.copy()):
