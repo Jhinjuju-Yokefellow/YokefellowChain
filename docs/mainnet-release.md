@@ -49,3 +49,7 @@ Preferred: independent voting operators and failure domains with protected valid
 Use the [node operator guide](../deploy/node/README.md) with final signed/attested binary and genesis digests, actual peer lists and reviewed gas configuration. Establish an authenticated release channel, operator contacts and launch window. Verify firewall/sentry access and HTTPS RPC externally. Coordinate service start only after explicit approval. Record final genesis hash, binary hash, commit and peer endpoints in the release record; do not place signing keys or live node configurations in Git. External asset integration and public financial activation are separate from genesis.
 
 Track unresolved items in [genesis readiness issue #1](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/issues/1); use the latest verified evidence, not stale development checklists.
+
+## IBC settlement asset preparation
+
+The next production candidate includes a typed governance-controlled IBC asset metadata path. See [IBC asset registration](ibc-asset-registration.md). The earlier December 9 binary remains historical; do not treat it as containing this change. The new candidate requires verification and independent approval before validators adopt it. USDC is not required for genesis and is never minted in the genesis template.

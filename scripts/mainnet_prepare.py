@@ -4,6 +4,8 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import shutil
+import tempfile
 from native_yes_devnet import fork, replace_once
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -14,6 +16,27 @@ def prepare_source(upstream, target):
     if profile["evm_chain_id"]!=9653 or profile["cosmos_chain_id"]!="yokefellow-1":
         raise ValueError("Unexpected mainnet identity")
     fork(upstream, target)
+    # Production-only governance extension. Generate standard protobuf code
+    # using the upstream module's pinned gogoproto generator.
+    source=ROOT/"chain/source/evmd"
+    for filename in ("ibc_asset_registration.go","ibc_asset_registration_test.go"):
+        dest=target/"evmd"/filename
+        if dest.exists():raise ValueError("Unexpected existing asset extension: "+str(dest))
+        shutil.copyfile(source/filename,dest)
+    if not shutil.which("protoc"):raise RuntimeError("Install protobuf-compiler before production source preparation")
+    with tempfile.TemporaryDirectory(prefix="yf-proto-") as td:
+        plugin=Path(td)/"protoc-gen-gogo"
+        subprocess.run(["go","build","-o",str(plugin),"github.com/cosmos/gogoproto/protoc-gen-gogo"],cwd=target/"evmd",check=True)
+        subprocess.run(["protoc","--plugin=protoc-gen-gogo="+str(plugin),"-I",str(source),"--gogo_out=paths=source_relative:"+str(target/"evmd"),str(source/"ibc_asset_registration.proto")],check=True)
+    app=target/"evmd/app.go"
+    replace_once(app,"app.BasicModuleManager.RegisterInterfaces(interfaceRegistry)","app.BasicModuleManager.RegisterInterfaces(interfaceRegistry)\nregisterIBCAssetCodec(interfaceRegistry, legacyAmino)".replace("\\\n","\n"))
+    replace_once(app,"app.GovKeeper = *govKeeper.SetHooks(","govKeeper.SetLegacyRouter( govlegacy.NewRouter().AddRoute(govtypes.RouterKey,govlegacy.ProposalHandler).AddRoute(ibcAssetRoute, app.ibcAssetGovHandler))\napp.GovKeeper = *govKeeper.SetHooks(".replace("\\\n","\n"))
+    replace_once(app,'govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"','govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"\ngovlegacy "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"'.replace("\\\n","\n"))
+    spot=target/"evmd/spot_exchange.go"
+    # Fork formats the source before applying these exact mainnet-only patches.
+    replace_once(spot,'base, quote := a[1].(string), a[2].(string)','base, quote := a[1].(string), a[2].(string)\nif ctx.ChainID() == "yokefellow-1" { if a[0].(uint64) != 1 || base != "yoke" {return nil,fmt.Errorf("mainnet market 1 is the canonical YES/USDC market")}; if err:=p.app.requireApprovedSettlementAsset(ctx,quote);err!=nil{return nil,err}; if a[4].(*big.Int).Cmp(big.NewInt(1))!=0 || a[5].(*big.Int).Cmp(big.NewInt(100000))!=0 {return nil,fmt.Errorf("mainnet market precision mismatch")} }'.replace("\\\n","\n"))
+    replace_once(spot,'if len(modules) != 0 {','assetIterator := store.Iterator([]byte(ibcAssetRegistryPrefix), []byte("ibcasset/v10"))\nregistered := assetIterator.Valid(); assetIterator.Close()\nif registered {return fmt.Errorf("asset registry export not supported; use state-preserving backups")}\nif len(modules) != 0 {'.replace("\\\n","\n"))
+    subprocess.run(["gofmt","-w",str(app),str(spot),str(target/"evmd/ibc_asset_registration.go"),str(target/"evmd/ibc_asset_registration_test.go")],check=True)
     root=target/"evmd/cmd/evmd/cmd/root.go"
     testnet=target/"evmd/cmd/evmd/cmd/testnet.go"
     replace_once(root, 'config.InitAppConfig("yoke", 84532026)', 'config.InitAppConfig("yoke", 9653)')

@@ -1,0 +1,28 @@
+{
+  "messages": [
+    {
+      "@type": "/cosmos.gov.v1.MsgExecLegacyContent",
+      "authority": null,
+      "content": {
+        "@type": "/yokefellow.asset.v1.RegisterIBCAssetProposal",
+        "title": "Register canonical Injective USDC",
+        "description": "Review the actual channel, issuer denomination, round-trip test and independent evidence before submission.",
+        "destination_denom": null,
+        "source_chain_id": "injective-1",
+        "local_channel_id": null,
+        "source_channel_id": null,
+        "source_denom": null,
+        "connection_id": null,
+        "client_id": null,
+        "name": "USD Coin",
+        "symbol": "USDC",
+        "decimals": 6,
+        "evidence_sha256": null
+      }
+    }
+  ],
+  "metadata": "",
+  "deposit": null,
+  "title": "Register canonical Injective USDC",
+  "summary": "Template only. Not ready to submit."
+}

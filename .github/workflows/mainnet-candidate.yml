@@ -35,6 +35,8 @@ jobs:
           cache: false
       - name: Fetch pinned upstream
         run: bash scripts/bootstrap-upstream.sh
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Prepare production source (no startup)
         run: python3 scripts/mainnet_prepare.py
       - name: Test changed protocol packages and compile Linux amd64 binary
@@ -43,6 +45,7 @@ jobs:
           set -euo pipefail
           cd evmd
           go test ./exchange ./randomness ./yespolicy
+          go test . -run '^TestYokefellowIBCAsset' -count=1 -v
           cd ..
           make build
           file build/evmd
@@ -62,13 +65,13 @@ jobs:
           cp -r deploy/node "$pkg/deploy/node"
           find "$pkg/deploy/node" -name __pycache__ -type d -prune -exec rm -rf {} +
           cp LICENSE NOTICE "$pkg/"
-          cp docs/founding-validator-package.md docs/founding-validators.md docs/mainnet-release.md "$pkg/docs/"
+          cp docs/founding-validator-package.md docs/founding-validators.md docs/mainnet-release.md docs/ibc-asset-registration.md "$pkg/docs/"
           cp chain/mainnet/profile.json chain/mainnet/founding-terms.proposed.json chain/mainnet/genesis-input.example.json "$pkg/chain/mainnet/"
           export PACKAGE_DIR="$pkg"
           python3 - <<'PY'
           import hashlib, json, os, pathlib, subprocess
           p=pathlib.Path(os.environ["PACKAGE_DIR"])
-          manifest={"status":"CANDIDATE_NOT_LAUNCH_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"upstream_commit":"b700a9e3c674efde774304da7528bc75c6652582","workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"go_version":subprocess.check_output(["go","version"],text=True).strip(),"verification":"Go protocol package tests, installer tests, candidate genesis module validation with four offline disposable gentxs; no live chain start"}
+          manifest={"status":"CANDIDATE_NOT_LAUNCH_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"upstream_commit":"b700a9e3c674efde774304da7528bc75c6652582","workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"go_version":subprocess.check_output(["go","version"],text=True).strip(),"verification":"Go protocol package and typed IBC governance codec tests, installer tests, candidate genesis module validation with four offline disposable gentxs; no live chain start"}
           (p/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
           print(json.dumps(manifest,indent=2))
           PY
