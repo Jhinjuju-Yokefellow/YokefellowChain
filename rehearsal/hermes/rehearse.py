@@ -124,6 +124,8 @@ def prepare(binary, folder, chain, prefix, denom, rpc, grpc, p2p):
         ("p2p", "laddr"): f"tcp://127.0.0.1:{p2p}",
         ("p2p", "persistent_peers"): "",
         ("tx_index", "indexer"): "kv",
+        # Cosmos EVM uses the application-managed CometBFT mempool.
+        ("mempool", "type"): "app",
     })
     patch_toml(home / "config/app.toml", {
         ("grpc", "address"): f"127.0.0.1:{grpc}",
