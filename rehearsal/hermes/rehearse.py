@@ -175,9 +175,9 @@ max_tx_size = 1048576
 clock_drift = '10s'
 max_block_time = '30s'
 trusting_period = '7days'
-trust_threshold = {{ numerator = '2', denominator = '3' }}
+trust_threshold = '2/3'
 # Experimental RPC compatibility candidate; never interpreted as certified support.
-compat_mode = '0.38'
+compat_mode = '0.37'
 [chains.packet_filter]
 policy = 'allow'
 list = [['transfer', 'channel-0']]
