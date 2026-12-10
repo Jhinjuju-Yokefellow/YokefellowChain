@@ -21,7 +21,6 @@ import (
  erc20types "github.com/cosmos/evm/x/erc20/types"
  evmtypes "github.com/cosmos/evm/x/vm/types"
  transfertypes "github.com/cosmos/ibc-go/v11/modules/apps/transfer/types"
- channeltypes "github.com/cosmos/ibc-go/v11/modules/core/04-channel/types"
  ibctesting "github.com/cosmos/ibc-go/v11/testing"
  "github.com/ethereum/go-ethereum/common"
  "github.com/stretchr/testify/require"
@@ -95,9 +94,10 @@ func TestYokefellowIBCRehearsal(t *testing.T) {
   require.NoError(t,err)
   _,ack,err:=path.RelayPacketWithResults(packet)
   require.NoError(t,err)
-  var decoded channeltypes.Acknowledgement
+  var decoded struct { Result []byte `json:"result"`; Error string `json:"error"` }
   require.NoError(t,json.Unmarshal(ack,&decoded))
-  require.True(t,decoded.Success(),string(ack))
+  require.NotEmpty(t,decoded.Result,string(ack))
+  require.Empty(t,decoded.Error,string(ack))
  }
  relay(source,dest,path.EndpointB.ChannelID,sdk.NewCoin(sourceDenom,amount))
  escrow:=transfertypes.GetEscrowAddress("transfer",path.EndpointB.ChannelID)
