@@ -129,9 +129,17 @@ Button 'Install approved node (stopped)' 20 600 280 {Guard {
   Note 'Installed but stopped. Coordinator must review firewall and startup.'
  }
 }}
-Button 'Open host controls' 315 600 220 {
+Button 'Host status' 315 600 130 { Host-Control 'Status' }
+Button 'Configure hosting' 455 600 150 { Host-Control 'Register' }
+Button 'Remove hosting' 615 600 145 { Host-Control 'Remove' }
+function Host-Control($action){
  $path=Join-Path $repo 'windows-host.ps1'
- Start-Process powershell.exe -ArgumentList @('-NoExit','-File',('"' + $path + '"'),'-Action','Status','-Distribution',$dist)
+ $params=@('-NoExit','-File',('"' + $path + '"'),'-Action',$action,'-Distribution',$dist)
+ if($action -eq 'Register'){
+  if(Confirm 'Disable automatic sleep and hibernation while plugged in?'){$params+='-KeepAwake'}
+  if(Confirm 'Start hosting before Windows sign-in? Task Scheduler requires the local account password.'){$params+='-AtBoot'}
+ }
+ Start-Process powershell.exe -ArgumentList $params -Verb RunAs
 }
 $log=New-Object Windows.Forms.TextBox
 $log.Location=New-Object Drawing.Point(20,645);$log.Size=New-Object Drawing.Size(740,140)
