@@ -134,7 +134,7 @@ def main():
             mg.write_new(check/"config/genesis.json",final)
             run(binary,"genesis","validate-genesis","--home",check)
             assert len(final["app_state"]["genutil"]["gen_txs"])==n+1
-            env=dict(os.environ,YF_TEST_GENESIS=str(check/"config/genesis.json"),YF_TEST_VALIDATOR_COUNT=str(n+1))
+            env=dict(os.environ,YF_TEST_GENESIS=str(check/"config/genesis.json"),YF_TEST_VALIDATOR_COUNT=str(n+1),YF_TEST_BINARY=str(binary),YF_TEST_SIGNER_HOME=str(homes[0]),YF_TEST_OTHER_SIGNER_HOME=str(homes[1]))
             subprocess.run(["go","test",".","-run","^TestYokefellowFoundingInit$","-count=1","-v"],cwd=source,env=env,check=True)
             print(f"PASS: {n} independent + 1 company; bonded={(n+1)*mg.FOUNDING_BOND//atom} YES; genesis={total//atom} YES; remaining treasury base units={remaining}",flush=True)
         # Assert actual production CLI-generated config and genesis EVM identity where represented.

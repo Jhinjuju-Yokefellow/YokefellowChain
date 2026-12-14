@@ -51,4 +51,5 @@ func TestYokefellowFoundingInit(t *testing.T){
  ctx:=app.NewContextLegacy(false,cmtproto.Header{ChainID:g.ChainID,Height:1,Time:g.GenesisTime})
  app.CheckFoundingReplacementFixture(t,ctx)
  app.CheckFoundingRewardFixture(t,ctx)
+ if expected==5{app.CheckFoundingSignedFixture(t,ctx)}
 }

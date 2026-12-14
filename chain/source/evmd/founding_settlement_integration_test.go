@@ -2,6 +2,12 @@ package evmd
 
 import (
  "testing"
+ "encoding/json"
+ "os"
+ "os/exec"
+ "path/filepath"
+ "strconv"
+ banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
  "time"
  distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
  sdkmath "cosmossdk.io/math"
@@ -135,4 +141,88 @@ func (app *EVMD) CheckFoundingRewardFixture(t *testing.T,ctx sdk.Context){
   })
  }
  t.Log("real distribution, commission, 50/50 founding split, replacement bond, matured return and slash-adjusted recovery verified")
+}
+
+// Sign with the disposable CLI keyring, then execute the real BaseApp
+// finalize-mode transaction path (ante, message and post-handler). No node
+// starts and no key material is exported. Run once for the smallest fixture.
+func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
+ t.Helper()
+ binary:=os.Getenv("YF_TEST_BINARY")
+ home:=os.Getenv("YF_TEST_SIGNER_HOME")
+ otherHome:=os.Getenv("YF_TEST_OTHER_SIGNER_HOME")
+ if binary==""||home==""||otherHome==""{t.Fatal("missing disposable signer paths")}
+ config,err:=app.foundingConfig(ctx)
+ if err!=nil||config==nil{t.Fatalf("missing founding config: %v",err)}
+ raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(config.Delegations[0].ValidatorAddress)
+ if err!=nil{t.Fatal(err)}
+ otherRaw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(config.Delegations[1].ValidatorAddress)
+ if err!=nil{t.Fatal(err)}
+ owner,err:=app.AccountKeeper.AddressCodec().BytesToString(raw)
+ if err!=nil{t.Fatal(err)}
+ other,err:=app.AccountKeeper.AddressCodec().BytesToString(otherRaw)
+ if err!=nil{t.Fatal(err)}
+ fund,err:=app.foundingFund(ctx,config.FundingAccount)
+ if err!=nil{t.Fatal(err)}
+ val:=sdk.ValAddress(raw)
+ atom:=sdkmath.NewInt(1_000_000_000_000_000_000)
+ txConfig:=app.GetTxConfig()
+ buildSigned:=func(from,to,signerHome string)[]byte{
+  t.Helper()
+  addr,err:=app.AccountKeeper.AddressCodec().StringToBytes(from)
+  if err!=nil{t.Fatal(err)}
+  account:=app.AccountKeeper.GetAccount(ctx,sdk.AccAddress(addr))
+  if account==nil{t.Fatal("missing fixture signer")}
+  builder:=txConfig.NewTxBuilder()
+  if err:=builder.SetMsgs(&banktypes.MsgSend{FromAddress:from,ToAddress:to,Amount:sdk.NewCoins(sdk.NewCoin(yesDenom,sdkmath.OneInt()))});err!=nil{t.Fatal(err)}
+  builder.SetMemo(buyoutMemoPrefix+atom.String())
+  builder.SetGasLimit(2_000_000)
+  builder.SetFeeAmount(sdk.NewCoins(sdk.NewCoin(yesDenom,atom.QuoRaw(100))))
+  unsigned,err:=txConfig.TxJSONEncoder()(builder.GetTx())
+  if err!=nil{t.Fatal(err)}
+  path:=filepath.Join(t.TempDir(),"unsigned.json")
+  if err:=os.WriteFile(path,unsigned,0600);err!=nil{t.Fatal(err)}
+  cmd:=exec.Command(binary,"tx","sign",path,"--from","fixture","--home",signerHome,"--keyring-backend","test","--chain-id",ctx.ChainID(),"--offline","--account-number",strconv.FormatUint(account.GetAccountNumber(),10),"--sequence",strconv.FormatUint(account.GetSequence(),10),"--sign-mode","direct","--output","json")
+  signed,err:=cmd.Output()
+  if err!=nil{t.Fatalf("disposable offline signing failed: %v",err)}
+  return signed
+ }
+ valid:=buildSigned(owner,owner,home)
+ wrongSender:=buildSigned(other,owner,otherHome)
+ var altered map[string]json.RawMessage
+ if err:=json.Unmarshal(valid,&altered);err!=nil{t.Fatal(err)}
+ var body map[string]json.RawMessage
+ if err:=json.Unmarshal(altered["body"],&body);err!=nil{t.Fatal(err)}
+ body["memo"],err=json.Marshal(buyoutMemoPrefix+atom.MulRaw(2).String())
+ if err!=nil{t.Fatal(err)}
+ altered["body"],err=json.Marshal(body)
+ if err!=nil{t.Fatal(err)}
+ tampered,err:=json.Marshal(altered)
+ if err!=nil{t.Fatal(err)}
+ deliver:=func(raw []byte,want bool){
+  t.Helper()
+  tx,err:=txConfig.TxJSONDecoder()(raw)
+  if err!=nil{t.Fatal(err)}
+  _,_,err=app.SimDeliver(txConfig.TxEncoder(),tx)
+  if (err==nil)!=want{t.Fatalf("signed transaction acceptance=%t, expected %t: %v",err==nil,want,err)}
+ }
+ principal:=func()sdkmath.Int{
+  t.Helper()
+  v,err:=app.StakingKeeper.GetValidator(ctx,val)
+  if err!=nil{t.Fatal(err)}
+  d,err:=app.StakingKeeper.GetDelegation(ctx,fund,val)
+  if err!=nil{t.Fatal(err)}
+  return v.TokensFromShares(d.Shares).TruncateInt()
+ }
+ before:=principal()
+ supply:=app.BankKeeper.GetSupply(ctx,yesDenom).Amount
+ deliver(tampered,false)
+ deliver(wrongSender,false)
+ if !principal().Equal(before){t.Fatal("rejected transaction changed founding principal")}
+ deliver(valid,true)
+ if !principal().Equal(before.Sub(atom)){t.Fatal("valid signed buyout did not replace exactly one YES")}
+ deliver(valid,false)
+ if !principal().Equal(before.Sub(atom)){t.Fatal("replay changed founding principal")}
+ if !app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){t.Fatal("signed buyout changed supply")}
+ t.Log("signed SDK buyout accepted; altered signature, third-party transfer and replay rejected")
 }

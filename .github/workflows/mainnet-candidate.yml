@@ -60,18 +60,19 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/yf-package"
           pkg="$out/yokefellow-mainnet-linux-amd64"
-          mkdir -p "$pkg/deploy" "$pkg/docs" "$pkg/chain/mainnet"
+          mkdir -p "$pkg/deploy" "$pkg/docs" "$pkg/chain/mainnet" "$pkg/scripts"
           install -m 755 .sandbox/yokefellow-mainnet/build/evmd "$pkg/evmd"
           cp -r deploy/node "$pkg/deploy/node"
           find "$pkg/deploy/node" -name __pycache__ -type d -prune -exec rm -rf {} +
           cp LICENSE NOTICE "$pkg/"
           cp docs/founding-validator-package.md docs/founding-validators.md docs/mainnet-release.md docs/ibc-asset-registration.md docs/founding-independence-program.md "$pkg/docs/"
           cp chain/mainnet/profile.json chain/mainnet/founding-terms.proposed.json chain/mainnet/genesis-input.example.json "$pkg/chain/mainnet/"
+          cp scripts/mainnet_genesis.py "$pkg/scripts/"
           export PACKAGE_DIR="$pkg"
           python3 - <<'PY'
           import hashlib, json, os, pathlib, subprocess
           p=pathlib.Path(os.environ["PACKAGE_DIR"])
-          manifest={"status":"CANDIDATE_NOT_LAUNCH_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"upstream_commit":"b700a9e3c674efde774304da7528bc75c6652582","workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"go_version":subprocess.check_output(["go","version"],text=True).strip(),"verification":"Go protocol package and typed IBC governance codec tests, installer tests, candidate genesis module validation for all eight sizes (four through eleven supported plus one company-owned), with fresh disposable gentxs, in-memory InitChain funding, actual staking and distribution keeper settlement, slash-adjusted unbonding recovery and policy arithmetic tests; no live chain start or signed transaction certification"}
+          manifest={"status":"CANDIDATE_NOT_LAUNCH_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"upstream_commit":"b700a9e3c674efde774304da7528bc75c6652582","workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"go_version":subprocess.check_output(["go","version"],text=True).strip(),"verification":"Go protocol package and typed IBC governance codec tests, installer tests, candidate genesis module validation for all eight sizes (four through eleven supported plus one company-owned), with fresh disposable gentxs, in-memory InitChain funding, actual staking and distribution keeper settlement, slash-adjusted unbonding recovery and policy arithmetic tests; signed SDK buyout and rejected tampering, third-party transfer and replay in the five-validator fixture; no live chain start or independent security audit"}
           (p/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
           print(json.dumps(manifest,indent=2))
           PY
