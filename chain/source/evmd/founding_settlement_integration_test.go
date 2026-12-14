@@ -7,6 +7,8 @@ import (
  "os/exec"
  "path/filepath"
  "strconv"
+ "github.com/ethereum/go-ethereum/common"
+ "github.com/holiman/uint256"
  banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
  "time"
  distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
@@ -25,6 +27,9 @@ func (app *EVMD) CheckFoundingReplacementFixture(t *testing.T,ctx sdk.Context){
  if app.AccountKeeper.GetModuleAddress(foundingModuleName)==nil{t.Fatal("unregistered module")}
  account,ok:=app.AccountKeeper.GetAccount(ctx,fund).(sdk.ModuleAccountI)
  if !ok||account.GetName()!=foundingModuleName||len(account.GetPermissions())!=0{t.Fatal("fund not controlled by module")}
+ if account.SetPubKey(nil)==nil{t.Fatal("module allowed a signer")}
+ probe,_:=ctx.CacheContext()
+ if err:=app.EVMKeeper.SetBalance(probe,common.BytesToAddress(fund),uint256.NewInt(1));err==nil{t.Fatal("EVM allowed module balance mutation")}
  if !app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.IsZero(){t.Fatal("genesis reserve not fully bonded")}
  entry:=config.Delegations[0]
  raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(entry.ValidatorAddress)
@@ -111,6 +116,12 @@ func (app *EVMD) CheckFoundingRewardFixture(t *testing.T,ctx sdk.Context){
  if err!=nil||!commission.Commission.AmountOf(yesDenom).Equal(sdkmath.LegacyNewDecFromInt(atom)){t.Fatalf("validator commission mismatch: %v",err)}
  pending,err:=app.StakingKeeper.GetUnbondingDelegation(cache,fund,val)
  if err!=nil||len(pending.Entries)!=1||!pending.Entries[0].Balance.Equal(replacement){t.Fatalf("reward-funded unbonding missing: %v",err)}
+ // Ordinary wallet transfers are rejected; a separate distribution credit
+ // must never be mistaken for the completion of an unbonding.
+ extra:=atom
+ if err:=app.BankKeeper.SendCoins(cache,treasury,fund,sdk.NewCoins(sdk.NewCoin(yesDenom,extra)));err==nil{t.Fatal("ordinary deposit accepted")}
+ if err:=app.BankKeeper.SendCoinsFromAccountToModule(cache,treasury,distrtypes.ModuleName,sdk.NewCoins(sdk.NewCoin(yesDenom,extra)));err!=nil{t.Fatal(err)}
+ if err:=app.BankKeeper.SendCoinsFromModuleToAccount(cache,distrtypes.ModuleName,fund,sdk.NewCoins(sdk.NewCoin(yesDenom,extra)));err!=nil{t.Fatal(err)}
  treasuryBefore:=app.BankKeeper.GetBalance(cache,treasury,yesDenom).Amount
  if err:=app.sweepFoundingReturns(cache,config);err!=nil{t.Fatal(err)}
  if !app.BankKeeper.GetBalance(cache,treasury,yesDenom).Amount.Equal(treasuryBefore){t.Fatal("treasury received principal before maturity")}
@@ -130,11 +141,13 @@ func (app *EVMD) CheckFoundingRewardFixture(t *testing.T,ctx sdk.Context){
    mature:=test.state.WithBlockHeight(test.state.BlockHeight()+1).WithBlockTime(pending.Entries[0].CompletionTime.Add(time.Second))
    // Actual staking EndBlock queue processing, then the following block's
    // return sweep. Pending stake is not a transferable bank balance.
+   mature=mature.WithEventManager(sdk.NewEventManager())
    if _,err:=app.StakingKeeper.EndBlocker(mature);err!=nil{t.Fatal(err)}
-   if !app.BankKeeper.GetBalance(mature,fund,yesDenom).Amount.Equal(test.released){t.Fatal("matured principal did not reach founding module")}
+   if !app.BankKeeper.GetBalance(mature,fund,yesDenom).Amount.Equal(test.released.Add(extra)){t.Fatal("matured principal did not reach founding module")}
+   if err:=app.recordFoundingReturns(mature,mature.EventManager().ABCIEvents());err!=nil{t.Fatal(err)}
    if err:=app.sweepFoundingReturns(mature,config);err!=nil{t.Fatal(err)}
    if !app.BankKeeper.GetBalance(mature,treasury,yesDenom).Amount.Equal(treasuryBefore.Add(test.released)){t.Fatal("treasury recovery mismatch")}
-   if !app.BankKeeper.GetBalance(mature,fund,yesDenom).Amount.IsZero(){t.Fatal("founding module retains returned principal")}
+   if !app.BankKeeper.GetBalance(mature,fund,yesDenom).Amount.Equal(extra){t.Fatal("unrelated balance swept as returned principal")}
    if err:=app.sweepFoundingReturns(mature,config);err!=nil{t.Fatal(err)}
    if !app.BankKeeper.GetBalance(mature,treasury,yesDenom).Amount.Equal(treasuryBefore.Add(test.released)){t.Fatal("duplicate treasury recovery")}
    if !app.BankKeeper.GetSupply(mature,yesDenom).Amount.Equal(test.expectedSupply){t.Fatal("unexpected supply change")}

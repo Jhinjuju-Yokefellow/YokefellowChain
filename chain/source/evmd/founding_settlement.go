@@ -2,6 +2,10 @@ package evmd
 
 import (
  "bytes"
+ "context"
+ abci "github.com/cometbft/cometbft/abci/types"
+ authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+ distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
  "encoding/json"
  "errors"
  "fmt"
@@ -22,6 +26,7 @@ const restakeMemoPrefix="yokefellow:restake:v1:"
 const buyoutMemoPrefix="yokefellow:buyout:v1:"
 const foundingInterval=7*24*time.Hour
 const personalInterval=24*time.Hour
+var foundingReturnsKey=[]byte("yokefellow/founding-returns/v1")
 var foundingLastKey=[]byte("yokefellow/founding-last/v1")
 var restakePrefix=[]byte("yokefellow/restake/v1/")
 var restakeEnd=[]byte("yokefellow/restake/v10")
@@ -205,8 +210,65 @@ func (app *EVMD) setVoluntaryBuyout(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
  return ctx,app.voluntaryFoundingBuyout(ctx,msg.FromAddress,amount)
 }
 
-// Only released module balances return to the configured treasury. Bonded and
-// pending unbonding amounts are not bank balances and cannot be swept early.
+// Ordinary transfers to the program account are not a funding operation.
+// Distribution must still be able to pay rewards, and staking's native
+// undelegation path releases principal directly from its not-bonded pool.
+func restrictFoundingDeposits(_ context.Context,from,to sdk.AccAddress,_ sdk.Coins)(sdk.AccAddress,error){
+ if to.Equals(authtypes.NewModuleAddress(foundingModuleName)) &&
+  !from.Equals(authtypes.NewModuleAddress(distrtypes.ModuleName)) &&
+  !from.Equals(authtypes.NewModuleAddress(stakingtypes.NotBondedPoolName)){
+  return nil,fmt.Errorf("founding module does not accept ordinary deposits")
+ }
+ return to,nil
+}
+
+func (app *EVMD) foundingReturns(ctx sdk.Context)(sdkmath.Int,error){
+ raw:=ctx.KVStore(app.keys[minttypes.StoreKey]).Get(foundingReturnsKey)
+ if raw==nil{return sdkmath.ZeroInt(),nil}
+ amount,ok:=sdkmath.NewIntFromString(string(raw))
+ if !ok||amount.IsNegative(){return sdkmath.ZeroInt(),fmt.Errorf("invalid founding return ledger")}
+ return amount,nil
+}
+
+// Consume only the staking module's successful EndBlock completion events.
+// Transaction events and arbitrary bank balances are not return evidence.
+// SDK emits the actual post-slash released amount, not the original bond.
+func (app *EVMD) recordFoundingReturns(ctx sdk.Context,events []abci.Event)error{
+ config,err:=app.foundingConfig(ctx)
+ if err!=nil||config==nil{return err}
+ returned:=sdkmath.ZeroInt()
+ for _,event:=range events{
+  if event.Type!=stakingtypes.EventTypeCompleteUnbonding{continue}
+  var delegator,validator,amount string
+  for _,a:=range event.Attributes{
+   switch a.Key{
+   case stakingtypes.AttributeKeyDelegator:delegator=a.Value
+   case stakingtypes.AttributeKeyValidator:validator=a.Value
+   case sdk.AttributeKeyAmount:amount=a.Value
+   }
+  }
+  if delegator!=config.FundingAccount{continue}
+  found:=false
+  for _,entry:=range config.Delegations{if entry.ValidatorAddress==validator{found=true;break}}
+  if !found{return fmt.Errorf("unrecognized founding unbonding validator")}
+  if amount==""{continue}
+  coins,err:=sdk.ParseCoinsNormalized(amount)
+  if err!=nil{return err}
+  returned=returned.Add(coins.AmountOf(yesDenom))
+ }
+ if !returned.IsPositive(){return nil}
+ prior,err:=app.foundingReturns(ctx)
+ if err!=nil{return err}
+ fund,err:=app.foundingFund(ctx,config.FundingAccount)
+ if err!=nil{return err}
+ total:=prior.Add(returned)
+ if app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(total){return fmt.Errorf("founding return ledger exceeds liquid principal")}
+ ctx.KVStore(app.keys[minttypes.StoreKey]).Set(foundingReturnsKey,[]byte(total.String()))
+ return nil
+}
+
+// Return only recorded matured principal. Unrelated balances are never
+// treated as a recovered bond. Keep the ledger until the transfer succeeds.
 func (app *EVMD) sweepFoundingReturns(ctx sdk.Context,config *foundingGenesisConfig)error{
  fund,err:=app.foundingFund(ctx,config.FundingAccount)
  if err!=nil{return err}
@@ -215,9 +277,12 @@ func (app *EVMD) sweepFoundingReturns(ctx sdk.Context,config *foundingGenesisCon
  if state==nil{return fmt.Errorf("missing issuance state")}
  treasury,err:=app.yesTreasury(ctx,state.Treasury)
  if err!=nil{return err}
- amount:=app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount
+ amount,err:=app.foundingReturns(ctx)
+ if err!=nil{return err}
  if !amount.IsPositive(){return nil}
- return app.BankKeeper.SendCoins(ctx,fund,treasury,sdk.NewCoins(sdk.NewCoin(yesDenom,amount)))
+ if err:=app.BankKeeper.SendCoins(ctx,fund,treasury,sdk.NewCoins(sdk.NewCoin(yesDenom,amount)));err!=nil{return err}
+ ctx.KVStore(app.keys[minttypes.StoreKey]).Delete(foundingReturnsKey)
+ return nil
 }
 
 func (app *EVMD) settlePersonalRestake(ctx sdk.Context,p personalRestake)error{

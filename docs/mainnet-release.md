@@ -35,6 +35,10 @@ sha256sum genesis-candidate.json
 ```
 The assembler checks identities, bonds, commission, allocations and module validation; independent agreement on the final digest and successful InitChain/consensus are separate. Do not start from an unsigned or unapproved candidate.
 
+## Recovery and state preservation
+
+The founding program requires state-preserving node backups, including application state, the original genesis and separately secured signing state. Genesis export and zero-height restart are disabled for initialized founding-program state until a complete export/import implementation is reviewed. Do not use genesis export as a disaster recovery procedure. Ordinary wallet transfers to the founding module are not supported; only recorded matured principal is returned to the treasury.
+
 ## Infrastructure and release coordination
 
 Use independently operated voting validators with protected peer connectivity, public sentries and separate HTTPS RPC. A multi-process single-host setup is not independent quorum. Preserve existing signing identities and state; never copy live signing keys.

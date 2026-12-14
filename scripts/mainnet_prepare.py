@@ -43,6 +43,11 @@ def prepare_source(upstream, target):
     replace_once(app,'if err := app.initExchange(ctx, genesisState[exchangeGenesisKey]); err != nil {','updates, err := app.initFoundingFunding(ctx, genesisState[foundingGenesisKey])\nif err != nil { return nil, err }\nif updates != nil { response.Validators = updates }\nif err := app.initExchange(ctx, genesisState[exchangeGenesisKey]); err != nil {')
     replace_once(app,"maccPerms := evmconfig.GetMaccPerms()","maccPerms := foundingModulePermissions(evmconfig.GetMaccPerms())")
     replace_once(app,'app.SetPostHandler(app.yesIssuancePostHandler)','app.SetPostHandler(app.rewardSettlementPostHandler)')
+    replace_once(app,'app.BankKeeper = app.BankKeeper.WithObjStoreKey(oKeys[banktypes.ObjectStoreKey])','app.BankKeeper = app.BankKeeper.WithObjStoreKey(oKeys[banktypes.ObjectStoreKey])\napp.BankKeeper.AppendSendRestriction(restrictFoundingDeposits)')
+    replace_once(app,'policyCtx := ctx.WithEventManager(sdk.NewEventManager())\n\tif err := app.reconcileYESSupply(policyCtx);','if err := app.recordFoundingReturns(ctx, result.Events); err != nil { return sdk.EndBlock{}, err }\npolicyCtx := ctx.WithEventManager(sdk.NewEventManager())\n\tif err := app.reconcileYESSupply(policyCtx);')
+    export=target/"evmd/export.go"
+    replace_once(export,'ctx := app.NewContextLegacy(true, tmproto.Header{Height: app.LastBlockHeight()})','ctx := app.NewContextLegacy(true, tmproto.Header{Height: app.LastBlockHeight()})\nfounding, err := app.foundingConfig(ctx)\nif err != nil { return servertypes.ExportedApp{}, err }\nif founding != nil { return servertypes.ExportedApp{}, fmt.Errorf("founding program requires state-preserving backups; genesis export is not supported") }')
+    subprocess.run(["gofmt","-w",str(export)],check=True)
     replace_once(app,'result, err := app.ModuleManager.EndBlock(ctx)','if err := app.runRewardSettlement(ctx); err != nil { return sdk.EndBlock{}, err }; result, err := app.ModuleManager.EndBlock(ctx)')
     spot=target/"evmd/spot_exchange.go"
     # Fork formats the source before applying these exact mainnet-only patches.
