@@ -41,7 +41,7 @@ def prepare_source(upstream, target):
     replace_once(app,"app.GovKeeper = *govKeeper.SetHooks(","govKeeper.SetLegacyRouter( govlegacy.NewRouter().AddRoute(govtypes.RouterKey,govlegacy.ProposalHandler).AddRoute(ibcAssetRoute, app.ibcAssetGovHandler))\napp.GovKeeper = *govKeeper.SetHooks(")
     replace_once(app,'govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"','govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"\ngovlegacy "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"')
     replace_once(app,'if err := app.initExchange(ctx, genesisState[exchangeGenesisKey]); err != nil {','updates, err := app.initFoundingFunding(ctx, genesisState[foundingGenesisKey])\nif err != nil { return nil, err }\nif updates != nil { response.Validators = updates }\nif err := app.initExchange(ctx, genesisState[exchangeGenesisKey]); err != nil {')
-    replace_once(app,"evmconfig.GetMaccPerms(),","foundingModulePermissions(evmconfig.GetMaccPerms()),")
+    replace_once(app,"maccPerms := evmconfig.GetMaccPerms()","maccPerms := foundingModulePermissions(evmconfig.GetMaccPerms())")
     replace_once(app,'app.SetPostHandler(app.yesIssuancePostHandler)','app.SetPostHandler(app.rewardSettlementPostHandler)')
     replace_once(app,'result, err := app.ModuleManager.EndBlock(ctx)','if err := app.runRewardSettlement(ctx); err != nil { return sdk.EndBlock{}, err }; result, err := app.ModuleManager.EndBlock(ctx)')
     spot=target/"evmd/spot_exchange.go"
