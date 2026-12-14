@@ -2,7 +2,7 @@
 
 **Conditional genesis execution target: December 16, 2026.** Founding enrollment and signing must finish before the launch window. This is a coordination package, not a signed allocation agreement or authorization to launch. Final UTC time and release digest remain unset.
 
-Public coordination: https://discord.gg/c8RstemEF or existing correspondence with Yokefellow. Do not post sensitive operational network details in public channels. The official chain source is https://github.com/Jhinjuju-Yokefellow/YokefellowChain.
+Public coordination: https://discord.gg/ykr5cbcfej or email validators@yokefellow.io. Do not post sensitive operational network details in public channels. The official chain source is https://github.com/Jhinjuju-Yokefellow/YokefellowChain.
 
 ## 1. Confirm participation and terms
 
