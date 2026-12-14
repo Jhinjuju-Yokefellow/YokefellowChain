@@ -7,12 +7,22 @@ import (
  sdkmath "cosmossdk.io/math"
  abci "github.com/cometbft/cometbft/abci/types"
  sdk "github.com/cosmos/cosmos-sdk/types"
+ authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
  minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
  stakingkeeper "github.com/cosmos/cosmos-sdk/x/staking/keeper"
  stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 )
 
 const foundingGenesisKey = "yokefellow_founding"
+const foundingModuleName = "yokefellow_founding"
+
+// A registered module account has no wallet signer and no mint/burn privileges.
+func foundingModulePermissions(original map[string][]string) map[string][]string {
+ result:=make(map[string][]string,len(original)+1)
+ for name,perms:=range original{result[name]=perms}
+ result[foundingModuleName]=nil
+ return result
+}
 var foundingRegistryKey = []byte("yokefellow/founding-funding/v1")
 
 type foundingGenesisEntry struct {
@@ -45,12 +55,15 @@ func (app *EVMD) initFoundingFunding(ctx sdk.Context, raw json.RawMessage)([]abc
  if len(raw)==0{return nil,fmt.Errorf("permanent genesis requires explicit founding funding configuration")}
  var config foundingGenesisConfig
  if err:=json.Unmarshal(raw,&config);err!=nil{return nil,err}
- if config.Version!=2 || len(config.Delegations)<4 || len(config.Delegations)>11{return nil,fmt.Errorf("invalid founding funding configuration")}
+ if config.Version!=3 || len(config.Delegations)<4 || len(config.Delegations)>11{return nil,fmt.Errorf("invalid founding funding configuration")}
  state,err:=app.readYESIssuance(ctx)
  if err!=nil{return nil,err}
  if state==nil || config.FundingAccount==state.Treasury{return nil,fmt.Errorf("funding account must be distinct from issuance treasury")}
  fund,err:=app.yesTreasury(ctx,config.FundingAccount)
  if err!=nil{return nil,err}
+ if !fund.Equals(authtypes.NewModuleAddress(foundingModuleName)){return nil,fmt.Errorf("founding reserve must use the protocol module address")}
+ account,ok:=app.AccountKeeper.GetAccount(ctx,fund).(sdk.ModuleAccountI)
+ if !ok||account.GetName()!=foundingModuleName||len(account.GetPermissions())!=0{return nil,fmt.Errorf("invalid founding module account")}
  self,amount,target:=foundingAmounts()
  expected:=amount.MulRaw(int64(len(config.Delegations)))
  if !app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.Equal(expected){return nil,fmt.Errorf("founding funding balance mismatch")}

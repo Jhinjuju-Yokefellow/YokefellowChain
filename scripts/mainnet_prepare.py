@@ -19,7 +19,7 @@ def prepare_source(upstream, target):
     # Production-only governance extension. Generate standard protobuf code
     # using the upstream module's pinned gogoproto generator.
     source=ROOT/"chain/source/evmd"
-    for filename in ("ibc_asset_registration.go","ibc_asset_registration_test.go","founding_funding.go","founding_funding_init_test.go","founding_settlement.go"):
+    for filename in ("ibc_asset_registration.go","ibc_asset_registration_test.go","founding_funding.go","founding_funding_init_test.go","founding_settlement.go","founding_settlement_integration_test.go"):
         dest=target/"evmd"/filename
         if dest.exists():raise ValueError("Unexpected existing asset extension: "+str(dest))
         shutil.copyfile(source/filename,dest)
@@ -41,6 +41,7 @@ def prepare_source(upstream, target):
     replace_once(app,"app.GovKeeper = *govKeeper.SetHooks(","govKeeper.SetLegacyRouter( govlegacy.NewRouter().AddRoute(govtypes.RouterKey,govlegacy.ProposalHandler).AddRoute(ibcAssetRoute, app.ibcAssetGovHandler))\napp.GovKeeper = *govKeeper.SetHooks(")
     replace_once(app,'govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"','govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"\ngovlegacy "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"')
     replace_once(app,'if err := app.initExchange(ctx, genesisState[exchangeGenesisKey]); err != nil {','updates, err := app.initFoundingFunding(ctx, genesisState[foundingGenesisKey])\nif err != nil { return nil, err }\nif updates != nil { response.Validators = updates }\nif err := app.initExchange(ctx, genesisState[exchangeGenesisKey]); err != nil {')
+    replace_once(app,"evmconfig.GetMaccPerms(),","foundingModulePermissions(evmconfig.GetMaccPerms()),")
     replace_once(app,'app.SetPostHandler(app.yesIssuancePostHandler)','app.SetPostHandler(app.rewardSettlementPostHandler)')
     replace_once(app,'result, err := app.ModuleManager.EndBlock(ctx)','if err := app.runRewardSettlement(ctx); err != nil { return sdk.EndBlock{}, err }; result, err := app.ModuleManager.EndBlock(ctx)')
     spot=target/"evmd/spot_exchange.go"

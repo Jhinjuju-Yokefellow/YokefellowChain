@@ -8,6 +8,7 @@ import (
  "time"
 
  abci "github.com/cometbft/cometbft/abci/types"
+ cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
  sdk "github.com/cosmos/cosmos-sdk/types"
  "github.com/cosmos/evm/evmd/config"
  "github.com/cosmos/evm/evmd/tests/integration"
@@ -45,4 +46,6 @@ func TestYokefellowFoundingInit(t *testing.T){
  }
  if totalPower!=int64(expected)*1_000_000{t.Fatalf("unexpected total voting power: %d",totalPower)}
  t.Logf("verified %d distinct validators, %d total voting power",expected,totalPower)
+ ctx:=app.NewContextLegacy(false,cmtproto.Header{ChainID:g.ChainID,Height:1,Time:g.GenesisTime})
+ app.CheckFoundingReplacementFixture(t,ctx)
 }

@@ -18,6 +18,7 @@ import (
 )
 
 const restakeMemoPrefix="yokefellow:restake:v1:"
+const buyoutMemoPrefix="yokefellow:buyout:v1:"
 const foundingInterval=7*24*time.Hour
 const personalInterval=24*time.Hour
 var foundingLastKey=[]byte("yokefellow/founding-last/v1")
@@ -123,26 +124,98 @@ func (app *EVMD) settleFoundingValidator(ctx sdk.Context,config *foundingGenesis
  // collected. The operator receives both, then bonds the replacement.
  if err:=app.BankKeeper.SendCoins(ctx,fund,operator,sdk.NewCoins(sdk.NewCoin(yesDenom,net)));err!=nil{return err}
  if !replacement.IsPositive(){return nil}
- server:=stakingkeeper.NewMsgServerImpl(app.StakingKeeper)
- before,err:=app.StakingKeeper.GetValidator(ctx,val)
+ released,err:=app.replaceFoundingPrincipal(ctx,config,e,owner,replacement)
  if err!=nil{return err}
- if _,err:=server.Delegate(ctx,&stakingtypes.MsgDelegate{DelegatorAddress:owner,ValidatorAddress:e.ValidatorAddress,Amount:sdk.NewCoin(yesDenom,replacement)});err!=nil{return err}
- after,err:=app.StakingKeeper.GetValidator(ctx,val)
- if err!=nil{return err}
- if after.Tokens.LT(before.Tokens.Add(replacement)){return fmt.Errorf("replacement bond not credited")}
- // Determine the real amount unbonded via SDK share conversion. A cache
- // rollback prevents releasing excess or reducing validator total stake.
- shares,err:=app.StakingKeeper.ValidateUnbondAmount(ctx,fund,val,replacement)
- if err!=nil{return err}
- if !shares.IsPositive(){return fmt.Errorf("replacement too small for share precision")}
- _,released,err:=app.StakingKeeper.Undelegate(ctx,fund,val,shares)
- if err!=nil{return err}
- final,err:=app.StakingKeeper.GetValidator(ctx,val)
- if err!=nil{return err}
- if !released.IsPositive() || released.GT(replacement) || final.Tokens.LT(before.Tokens){return fmt.Errorf("unsafe treasury principal release")}
  ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_founding_buyout",
  sdk.NewAttribute("validator",e.ValidatorAddress),sdk.NewAttribute("net_yoke",net.String()),sdk.NewAttribute("compensation_yoke",p.Compensation.String()),sdk.NewAttribute("replacement_yoke",replacement.String()),sdk.NewAttribute("unbonding_yoke",released.String())))
  return nil
+}
+
+// Replacement is funded only by the operator, never by a third-party delegation.
+// Caller must use a cache (or the transaction's atomic state).
+func (app *EVMD) replaceFoundingPrincipal(ctx sdk.Context,config *foundingGenesisConfig,e foundingGenesisEntry,owner string,amount sdkmath.Int)(sdkmath.Int,error){
+ fail:=func(err error)(sdkmath.Int,error){return sdkmath.ZeroInt(),err}
+ fund,err:=app.yesTreasury(ctx,config.FundingAccount)
+ if err!=nil{return fail(err)}
+ raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(e.ValidatorAddress)
+ if err!=nil{return fail(err)}
+ val:=sdk.ValAddress(raw)
+ operator,err:=app.yesTreasury(ctx,owner)
+ if err!=nil{return fail(err)}
+ if !bytes.Equal(operator,raw)||!amount.IsPositive(){return fail(fmt.Errorf("buyout requires positive operator-owned capital"))}
+ before,err:=app.StakingKeeper.GetValidator(ctx,val)
+ if err!=nil{return fail(err)}
+ if !before.IsBonded()||before.Jailed{return fail(fmt.Errorf("founding validator not active"))}
+ delegation,err:=app.StakingKeeper.GetDelegation(ctx,fund,val)
+ if err!=nil{return fail(err)}
+ if amount.GT(before.TokensFromShares(delegation.Shares).TruncateInt()){return fail(fmt.Errorf("buyout exceeds remaining principal"))}
+ supply:=app.BankKeeper.GetSupply(ctx,yesDenom).Amount
+ if _,err:=stakingkeeper.NewMsgServerImpl(app.StakingKeeper).Delegate(ctx,&stakingtypes.MsgDelegate{DelegatorAddress:owner,ValidatorAddress:e.ValidatorAddress,Amount:sdk.NewCoin(yesDenom,amount)});err!=nil{return fail(err)}
+ after,err:=app.StakingKeeper.GetValidator(ctx,val)
+ if err!=nil{return fail(err)}
+ if after.Tokens.LT(before.Tokens.Add(amount)){return fail(fmt.Errorf("replacement bond not credited"))}
+ shares,err:=app.StakingKeeper.ValidateUnbondAmount(ctx,fund,val,amount)
+ if err!=nil{return fail(err)}
+ if !shares.IsPositive(){return fail(fmt.Errorf("replacement too small for share precision"))}
+ _,released,err:=app.StakingKeeper.Undelegate(ctx,fund,val,shares)
+ if err!=nil{return fail(err)}
+ final,err:=app.StakingKeeper.GetValidator(ctx,val)
+ if err!=nil{return fail(err)}
+ if !released.IsPositive()||released.GT(amount)||final.Tokens.LT(before.Tokens)||!app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){return fail(fmt.Errorf("unsafe principal replacement"))}
+ return released,nil
+}
+
+// The authenticated operator may use their own liquid YES to accelerate
+// replacement. Settle outstanding founding rewards first so the delegation
+// change cannot bypass the 50/50 split via a distribution hook.
+func (app *EVMD) voluntaryFoundingBuyout(ctx sdk.Context,owner string,amount sdkmath.Int)error{
+ config,err:=app.foundingConfig(ctx)
+ if err!=nil{return err}
+ if config==nil{return fmt.Errorf("founding program unavailable")}
+ operator,err:=app.yesTreasury(ctx,owner)
+ if err!=nil{return err}
+ val,err:=app.StakingKeeper.ValidatorAddressCodec().BytesToString(operator)
+ if err!=nil{return err}
+ for _,entry:=range config.Delegations{
+  if entry.ValidatorAddress!=val{continue}
+  cache,write:=ctx.CacheContext()
+  if err:=app.settleFoundingValidator(cache,config,entry);err!=nil{return err}
+  released,err:=app.replaceFoundingPrincipal(cache,config,entry,owner,amount)
+  if err!=nil{return err}
+  cache.EventManager().EmitEvent(sdk.NewEvent("yokefellow_voluntary_buyout",sdk.NewAttribute("validator",val),sdk.NewAttribute("bonded_yoke",amount.String()),sdk.NewAttribute("unbonding_yoke",released.String())))
+  write()
+  return nil
+ }
+ return fmt.Errorf("only a supported founding operator may buy out their own delegation")
+}
+
+func (app *EVMD) setVoluntaryBuyout(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error){
+ if ctx.ChainID()!="yokefellow-1"{return ctx,fmt.Errorf("buyout unavailable")}
+ memo,ok:=tx.(sdk.TxWithMemo)
+ if !ok{return ctx,fmt.Errorf("missing buyout memo")}
+ arg:=strings.TrimPrefix(memo.GetMemo(),buyoutMemoPrefix)
+ amount,ok:=sdkmath.NewIntFromString(arg)
+ if !ok||!amount.IsPositive()||amount.String()!=arg{return ctx,fmt.Errorf("buyout amount must be positive canonical atomic YES")}
+ msgs:=tx.GetMsgs()
+ if len(msgs)!=1{return ctx,fmt.Errorf("buyout requires one signed self-transfer")}
+ msg,ok:=msgs[0].(*banktypes.MsgSend)
+ if !ok||msg.FromAddress!=msg.ToAddress||len(msg.Amount)!=1||msg.Amount[0].Denom!=yesDenom||!msg.Amount[0].Amount.Equal(sdkmath.OneInt()){return ctx,fmt.Errorf("invalid buyout authorization")}
+ return ctx,app.voluntaryFoundingBuyout(ctx,msg.FromAddress,amount)
+}
+
+// Only released module balances return to the configured treasury. Bonded and
+// pending unbonding amounts are not bank balances and cannot be swept early.
+func (app *EVMD) sweepFoundingReturns(ctx sdk.Context,config *foundingGenesisConfig)error{
+ fund,err:=app.yesTreasury(ctx,config.FundingAccount)
+ if err!=nil{return err}
+ state,err:=app.readYESIssuance(ctx)
+ if err!=nil{return err}
+ if state==nil{return fmt.Errorf("missing issuance state")}
+ treasury,err:=app.yesTreasury(ctx,state.Treasury)
+ if err!=nil{return err}
+ amount:=app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount
+ if !amount.IsPositive(){return nil}
+ return app.BankKeeper.SendCoins(ctx,fund,treasury,sdk.NewCoins(sdk.NewCoin(yesDenom,amount)))
 }
 
 func (app *EVMD) settlePersonalRestake(ctx sdk.Context,p personalRestake)error{
@@ -189,6 +262,9 @@ func (app *EVMD) runRewardSettlement(ctx sdk.Context)error{
  config,err:=app.foundingConfig(ctx)
  if err!=nil{return err}
  if config==nil{return nil}
+ // Matured unbondings arrive after staking EndBlock; return on the next block.
+ cache,write:=ctx.CacheContext()
+ if err:=app.sweepFoundingReturns(cache,config);err==nil{write()}else{ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_founding_return_skipped"))}
  store:=ctx.KVStore(app.keys[minttypes.StoreKey])
  last:=time.Time{}
  if raw:=store.Get(foundingLastKey);raw!=nil{
@@ -240,5 +316,6 @@ func (app *EVMD) rewardSettlementPostHandler(ctx sdk.Context,tx sdk.Tx,simulate,
  if !success{return app.yesIssuancePostHandler(ctx,tx,simulate,success)}
  memo,ok:=tx.(sdk.TxWithMemo)
  if ok&&strings.HasPrefix(memo.GetMemo(),restakeMemoPrefix){return app.setPersonalRestake(ctx,tx)}
+ if ok&&strings.HasPrefix(memo.GetMemo(),buyoutMemoPrefix){return app.setVoluntaryBuyout(ctx,tx)}
  return app.yesIssuancePostHandler(ctx,tx,simulate,success)
 }

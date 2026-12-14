@@ -187,6 +187,6 @@
       "funding_role": "company"
     }
   ],
-  "funding_model": "treasury_delegation_buyout_v2",
-  "funding_account": null
+  "funding_model": "treasury_delegation_buyout_v3",
+  "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a"
 }

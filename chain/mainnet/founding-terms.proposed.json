@@ -31,14 +31,14 @@
   "genesis_execution_target": "2026-12-16",
   "min_candidate_validators": 4,
   "max_active_validators": 100,
-  "funding_model": "treasury_delegation_buyout_v2",
+  "funding_model": "treasury_delegation_buyout_v3",
   "funding_account_reserve_yoke": "10999989000000000000000000",
   "buyout": {
     "eligible_rewards": "Net YES rewards from treasury program delegation after normal commission",
     "operator_compensation_bps": 5000,
     "replacement_stake_bps": 5000,
     "matching_principal_release": "Only after verified operator-owned replacement bonding; standard unbonding and slashing",
-    "status": "DEVELOPMENT_CANDIDATE_PENDING_SETTLEMENT_VERIFICATION"
+    "status": "CANDIDATE_MODULE_CUSTODY_AND_VOLUNTARY_REPLACEMENT_PENDING_VERIFICATION"
   },
   "company_validator": {
     "self_bond_yoke": "1000000000000000000000000",
@@ -53,5 +53,6 @@
     "buyout": false,
     "target_bond_yoke": "1000000000000000000000000"
   },
-  "total_validators": 12
+  "total_validators": 12,
+  "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a"
 }

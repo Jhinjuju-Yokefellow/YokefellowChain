@@ -62,7 +62,7 @@ def main():
         # Explicitly disposable unspendable example balances; never ship fixture genesis.
         treasury="0x"+"11"*20
         authority="0x"+"22"*20
-        fund="0x"+"33"*20
+        fund=mg.FUNDING_ADDRESS
         # Reuse disposable identities only across isolated offline fixtures.
         all_validators, all_allocations, all_homes = validators, allocations, homes
         template=mg.read(root/"node-1/config/genesis.json")
@@ -97,6 +97,10 @@ def main():
             assert plan["company_validator"] not in {d["validator_address"] for d in plan["delegations"]}
             assert plan["company_validator"]==mg.address(validators[-1]["operator_address"],"yokevaloper")
             assert unsigned["app_state"]["staking"]["params"]["max_validators"]==100
+            bad=copy.deepcopy(spec)
+            bad["funding_account"]="0x"+"33"*20
+            bad["allocations"][-1]["address"]=bad["funding_account"]
+            rejected(bad,"ordinary-wallet funding account")
             bad=copy.deepcopy(spec)
             bad["allocations"][-1]["amount_yoke"]=str(reserve+atom)
             rejected(bad,"excess funding reserve")

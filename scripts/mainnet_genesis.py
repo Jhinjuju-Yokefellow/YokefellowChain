@@ -26,7 +26,9 @@ OPERATING_BALANCE=10*10**18
 MAX_ACTIVE_VALIDATORS=100
 MIN_CANDIDATE_VALIDATORS=4
 MAX_SUPPORTED_VALIDATORS=11
-FUNDING_MODEL="treasury_delegation_buyout_v2"
+FUNDING_MODEL="treasury_delegation_buyout_v3"
+FUNDING_MODULE="yokefellow_founding"
+FUNDING_ADDRESS="0x"+hashlib.sha256(FUNDING_MODULE.encode()).hexdigest()[:40]
 
 def read(path):
     return json.loads(Path(path).read_text())
@@ -124,6 +126,12 @@ def build(template,spec):
     if len(set(names))!=len(names) or any(not isinstance(n,str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}",n) for n in names):
         raise ValueError("Use unique approved validator monikers")
     fund=address(spec["funding_account"])
+    if fund!=address(FUNDING_ADDRESS):
+        raise ValueError("Founding funds must use the protocol-owned module account")
+    for i,account in enumerate(s["auth"]["accounts"]):
+        if account["address"]==fund:
+            base={k:v for k,v in account.items() if k!="@type"}
+            s["auth"]["accounts"][i]={"@type":"/cosmos.auth.v1beta1.ModuleAccount","base_account":base,"name":FUNDING_MODULE,"permissions":[]}
     if fund in (treasury,authority) or balances.get(fund)!=len(supported)*(FOUNDING_BOND-SELF_BOND):
         raise ValueError("Fund a separate program account with exactly the planned treasury delegation reserve")
     keys=set();ids=set();operators=set()
@@ -150,7 +158,7 @@ def build(template,spec):
     if set(balances)!=operators|{treasury,authority,fund}:
         raise ValueError("Unexpected genesis allocation outside approved accounts")
     plan=funding_plan(spec)
-    s["yokefellow_founding"]={"version":2,"funding_account":plan["funding_account"],"delegations":plan["delegations"],"company_validator":plan["company_validator"]}
+    s["yokefellow_founding"]={"version":3,"funding_account":plan["funding_account"],"delegations":plan["delegations"],"company_validator":plan["company_validator"]}
     return g
 
 def funding_plan(spec):
