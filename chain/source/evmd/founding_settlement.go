@@ -299,7 +299,7 @@ func (app *EVMD) runRewardSettlement(ctx sdk.Context)error{
  if err:=json.Unmarshal(raw,&p);err!=nil{return err}
  if p.Percent<1||p.Percent>100{return fmt.Errorf("invalid stored restaking percent")}
  if ctx.BlockTime().Before(p.LastAttempt.Add(personalInterval)){return nil}
- cache,write:=ctx.CacheContext()
+ cache,write=ctx.CacheContext()
  if err:=app.settlePersonalRestake(cache,p);err==nil{write()}else{
   ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_restake_skipped",sdk.NewAttribute("owner",p.Owner),sdk.NewAttribute("validator",p.Validator)))
  }
