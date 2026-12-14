@@ -3,6 +3,7 @@ package evmd_test
 import (
  "encoding/json"
  "os"
+ "strconv"
  "testing"
  "time"
 
@@ -30,6 +31,18 @@ func TestYokefellowFoundingInit(t *testing.T){
  app:=integration.CreateEvmd(g.ChainID,9653)
  response,err:=app.InitChain(&abci.RequestInitChain{Time:g.GenesisTime,ChainId:g.ChainID,InitialHeight:1,AppStateBytes:g.AppState})
  if err!=nil{t.Fatal(err)}
- if len(response.Validators)!=12{t.Fatalf("expected 12 validator updates, got %d",len(response.Validators))}
- for _,v:=range response.Validators{if v.Power!=1_000_000{t.Fatalf("wrong founding voting power: %d",v.Power)}}
+ expected,err:=strconv.Atoi(os.Getenv("YF_TEST_VALIDATOR_COUNT"))
+ if err!=nil||expected<5||expected>12{t.Fatal("expected validator count must be 5 through 12")}
+ if len(response.Validators)!=expected{t.Fatalf("expected %d validator updates, got %d",expected,len(response.Validators))}
+ seen:=map[string]bool{}
+ var totalPower int64
+ for _,v:=range response.Validators{
+  if v.Power!=1_000_000{t.Fatalf("wrong founding voting power: %d",v.Power)}
+  key:=string(v.PubKeyBytes)
+  if key==""||seen[key]{t.Fatal("missing or duplicate consensus key")}
+  seen[key]=true
+  totalPower+=v.Power
+ }
+ if totalPower!=int64(expected)*1_000_000{t.Fatalf("unexpected total voting power: %d",totalPower)}
+ t.Logf("verified %d distinct validators, %d total voting power",expected,totalPower)
 }

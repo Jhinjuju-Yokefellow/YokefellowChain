@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise the production binary and twelve offline disposable gentxs. Never start a node."""
+"""Exercise every supported founding-set size using disposable offline signers. Never start a node."""
 import base64
+import copy
 import hashlib
 import json
 import os
@@ -62,37 +63,81 @@ def main():
         treasury="0x"+"11"*20
         authority="0x"+"22"*20
         fund="0x"+"33"*20
-        allocations.extend([dict(address=treasury,amount_yoke=terms["treasury_liquid_yoke"]),dict(address=authority,amount_yoke=terms["exchange_authority_liquid_yoke"]),dict(address=fund,amount_yoke=terms["funding_account_reserve_yoke"])])
-        spec=dict(chain_id=mg.CHAIN,evm_chain_id=mg.EVM,genesis_time="2035-01-01T00:00:00Z",treasury=treasury,exchange_authority=authority,funding_account=fund,funding_model=mg.FUNDING_MODEL,allocations=allocations,validators=validators)
+        # Reuse disposable identities only across isolated offline fixtures.
+        all_validators, all_allocations, all_homes = validators, allocations, homes
         template=mg.read(root/"node-1/config/genesis.json")
-        unsigned=mg.build(template,spec)
-        assert unsigned["app_state"]["bank"]["supply"] == [{"denom":"yoke","amount":terms["total_genesis_yoke"]}]
-        plan=mg.funding_plan(spec)
-        assert len(plan["delegations"])==terms["validators"]
-        assert sum(int(d["amount_yoke"]) for d in plan["delegations"])==int(terms["funding_account_reserve_yoke"])
-        assert unsigned["app_state"]["staking"]["params"]["max_validators"]==100
-        gentxs=[]
-        for i,(v,signer) in enumerate(zip(validators,homes),1):
-            (signer/"config/genesis.json").write_text(json.dumps(unsigned))
-            out=root/f"gentx-{i}.json"
-            pk=json.dumps({"@type":"/cosmos.crypto.ed25519.PubKey","key":v["consensus_public_key"]})
-            run(binary,"genesis","gentx","fixture",v["bond_yoke"]+"yoke","--home",signer,"--keyring-backend","test","--chain-id",mg.CHAIN,"--moniker",v["moniker"],"--node-id",v["node_id"],"--pubkey",pk,"--ip","192.0.2.1","--p2p-port","26656","--commission-rate","0.10","--commission-max-rate","0.20","--commission-max-change-rate","0.01","--min-self-delegation",v["min_self_delegation"],"--output-document",out)
-            gentxs.append(out)
-        final=mg.attach(unsigned,spec,gentxs)
-        check=root/"check";(check/"config").mkdir(parents=True)
-        mg.write_new(check/"config/genesis.json",final)
-        run(binary,"genesis","validate-genesis","--home",check)
-        assert len(final["app_state"]["genutil"]["gen_txs"])==terms["total_validators"]
-        assert plan["company_validator"] not in {d["validator_address"] for d in plan["delegations"]}
-        assert plan["company_validator"]==mg.address(validators[-1]["operator_address"],"yokevaloper")
         source=Path(__file__).resolve().parents[1]/".sandbox/yokefellow-mainnet/evmd"
-        env=dict(os.environ,YF_TEST_GENESIS=str(check/"config/genesis.json"))
-        subprocess.run(["go","test",".","-run","^TestYokefellowFoundingInit$","-count=1","-v"],cwd=source,env=env,check=True)
+        atom=10**18
+        company_total=int(terms["company_validator"]["total_yoke"])
+        assert terms["validators"]==mg.MAX_SUPPORTED_VALIDATORS
+        assert terms["min_candidate_validators"]==mg.MIN_CANDIDATE_VALIDATORS
+        def rejected(spec, reason):
+            try:
+                mg.build(template,spec)
+            except ValueError:
+                return
+            raise AssertionError("Unsafe candidate accepted: "+reason)
+        for n in range(mg.MIN_CANDIDATE_VALIDATORS,mg.MAX_SUPPORTED_VALIDATORS+1):
+            validators=all_validators[:n]+all_validators[-1:]
+            homes=all_homes[:n]+all_homes[-1:]
+            reserve=n*(mg.FOUNDING_BOND-mg.SELF_BOND)
+            allocations=all_allocations[:n]+all_allocations[-1:]+[
+                dict(address=treasury,amount_yoke=terms["treasury_liquid_yoke"]),
+                dict(address=authority,amount_yoke=terms["exchange_authority_liquid_yoke"]),
+                dict(address=fund,amount_yoke=str(reserve))]
+            total=n*(mg.FOUNDING_BOND+mg.OPERATING_BALANCE)+company_total+int(terms["treasury_liquid_yoke"])+int(terms["exchange_authority_liquid_yoke"])
+            remaining=mg.TREASURY_CAP-total
+            assert remaining==int(terms["year_one_treasury_remaining_yoke"])+(mg.MAX_SUPPORTED_VALIDATORS-n)*(mg.FOUNDING_BOND+mg.OPERATING_BALANCE)
+            spec=dict(chain_id=mg.CHAIN,evm_chain_id=mg.EVM,genesis_time="2035-01-01T00:00:00Z",treasury=treasury,exchange_authority=authority,funding_account=fund,funding_model=mg.FUNDING_MODEL,allocations=allocations,validators=validators)
+            unsigned=mg.build(template,spec)
+            assert unsigned["app_state"]["bank"]["supply"]==[{"denom":"yoke","amount":str(total)}]
+            plan=mg.funding_plan(spec)
+            assert len(plan["delegations"])==n
+            assert sum(int(d["amount_yoke"]) for d in plan["delegations"])==reserve
+            assert plan["company_validator"] not in {d["validator_address"] for d in plan["delegations"]}
+            assert plan["company_validator"]==mg.address(validators[-1]["operator_address"],"yokevaloper")
+            assert unsigned["app_state"]["staking"]["params"]["max_validators"]==100
+            bad=copy.deepcopy(spec)
+            bad["allocations"][-1]["amount_yoke"]=str(reserve+atom)
+            rejected(bad,"excess funding reserve")
+            bad=copy.deepcopy(spec)
+            bad["validators"][-1]["funding_role"]="supported"
+            rejected(bad,"missing company role")
+            bad=copy.deepcopy(spec)
+            bad["validators"][0]["funding_role"]="company"
+            rejected(bad,"duplicate company role")
+            bad=copy.deepcopy(spec)
+            bad["validators"][0]["bond_yoke"]=str(mg.FOUNDING_BOND)
+            rejected(bad,"incorrect supported self-bond")
+            if n==mg.MIN_CANDIDATE_VALIDATORS:
+                bad=copy.deepcopy(spec)
+                removed=bad["validators"].pop(0)
+                bad["allocations"]=[a for a in bad["allocations"] if a["address"]!=removed["operator_address"]]
+                bad["allocations"][-1]["amount_yoke"]=str(reserve-(mg.FOUNDING_BOND-mg.SELF_BOND))
+                rejected(bad,"below independent minimum")
+            # Fresh signatures for each distinct template; no node startup.
+            fixture=root/f"case-{n+1}"
+            fixture.mkdir()
+            gentxs=[]
+            for i,(v,signer) in enumerate(zip(validators,homes),1):
+                (signer/"config/genesis.json").write_text(json.dumps(unsigned))
+                out=fixture/f"gentx-{i}.json"
+                pk=json.dumps({"@type":"/cosmos.crypto.ed25519.PubKey","key":v["consensus_public_key"]})
+                run(binary,"genesis","gentx","fixture",v["bond_yoke"]+"yoke","--home",signer,"--keyring-backend","test","--chain-id",mg.CHAIN,"--moniker",v["moniker"],"--node-id",v["node_id"],"--pubkey",pk,"--ip","192.0.2.1","--p2p-port","26656","--commission-rate","0.10","--commission-max-rate","0.20","--commission-max-change-rate","0.01","--min-self-delegation",v["min_self_delegation"],"--output-document",out)
+                gentxs.append(out)
+            final=mg.attach(unsigned,spec,gentxs)
+            check=fixture/"check";(check/"config").mkdir(parents=True)
+            mg.write_new(check/"config/genesis.json",final)
+            run(binary,"genesis","validate-genesis","--home",check)
+            assert len(final["app_state"]["genutil"]["gen_txs"])==n+1
+            env=dict(os.environ,YF_TEST_GENESIS=str(check/"config/genesis.json"),YF_TEST_VALIDATOR_COUNT=str(n+1))
+            subprocess.run(["go","test",".","-run","^TestYokefellowFoundingInit$","-count=1","-v"],cwd=source,env=env,check=True)
+            print(f"PASS: {n} independent + 1 company; bonded={(n+1)*mg.FOUNDING_BOND//atom} YES; genesis={total//atom} YES; remaining treasury base units={remaining}",flush=True)
         # Assert actual production CLI-generated config and genesis EVM identity where represented.
         import tomllib
         app=tomllib.loads((root/"node-1/config/app.toml").read_text())
         assert int(app["evm"]["evm-chain-id"])==9653, "Production EVM chain ID mismatch"
-        print("PASS: mainnet identity, twelve disposable separate-signer gentxs, initial self-bonds, separate funding reserve, supply credit, module validation and in-memory InitChain treasury delegations. No node started; no keys or fixture genesis packaged.")
+        print("PASS: all eight founding sizes (5 through 12 total validators), disposable gentxs, funding and supply checks, rejected unsafe specs, and in-memory InitChain. No node started; no keys or fixture genesis packaged.")
 
 if __name__=="__main__":
     main()
