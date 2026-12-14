@@ -10,6 +10,7 @@ import (
  abci "github.com/cometbft/cometbft/abci/types"
  cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
  sdk "github.com/cosmos/cosmos-sdk/types"
+ "github.com/cosmos/evm/evmd"
  "github.com/cosmos/evm/evmd/config"
  "github.com/cosmos/evm/evmd/tests/integration"
 )
@@ -29,7 +30,8 @@ func TestYokefellowFoundingInit(t *testing.T){
  if err:=json.Unmarshal(raw,&g);err!=nil{t.Fatal(err)}
  if g.ChainID!="yokefellow-1"{t.Fatal("unexpected fixture chain")}
  config.SetBech32Prefixes(sdk.GetConfig())
- app:=integration.CreateEvmd(g.ChainID,9653)
+ app,ok:=integration.CreateEvmd(g.ChainID,9653).(*evmd.EVMD)
+ if !ok{t.Fatal("integration harness did not return the concrete production application")}
  response,err:=app.InitChain(&abci.RequestInitChain{Time:g.GenesisTime,ChainId:g.ChainID,InitialHeight:1,AppStateBytes:g.AppState})
  if err!=nil{t.Fatal(err)}
  expected,err:=strconv.Atoi(os.Getenv("YF_TEST_VALIDATOR_COUNT"))
