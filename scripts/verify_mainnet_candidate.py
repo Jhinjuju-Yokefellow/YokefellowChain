@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the production binary and eleven offline disposable gentxs. Never start a node."""
+"""Exercise the production binary and twelve offline disposable gentxs. Never start a node."""
 import base64
 import hashlib
 import json
@@ -35,13 +35,15 @@ def main():
     binary = Path(sys.argv[1]).resolve()
     terms = mg.read(Path(__file__).resolve().parents[1]/"chain/mainnet/founding-terms.proposed.json")
     t = terms["validator"]
-    assert terms["validators"]*int(t["total_yoke"]) + int(terms["funding_account_reserve_yoke"]) + int(terms["treasury_liquid_yoke"]) + int(terms["exchange_authority_liquid_yoke"]) == int(terms["total_genesis_yoke"])
+    assert terms["validators"]*int(t["total_yoke"]) + int(terms["company_validator"]["total_yoke"]) + int(terms["funding_account_reserve_yoke"]) + int(terms["treasury_liquid_yoke"]) + int(terms["exchange_authority_liquid_yoke"]) == int(terms["total_genesis_yoke"])
     assert mg.TREASURY_CAP-int(terms["total_genesis_yoke"]) == int(terms["year_one_treasury_remaining_yoke"])
     with tempfile.TemporaryDirectory(prefix="yf-candidate-disposable-") as td:
         root = Path(td)
         validators, allocations, homes = [], [], []
-        for i in range(1,terms["validators"]+1):
-            moniker = f"yf-validator-{i}"
+        for i in range(1,terms["total_validators"]+1):
+            company=i==terms["total_validators"]
+            moniker = "yf-company-validator" if company else f"yf-validator-{i}"
+            vterms=terms["company_validator"] if company else t
             node = root / f"node-{i}"
             signer = root / f"signer-{i}"
             run(binary, "init", moniker, "--chain-id", mg.CHAIN, "--home", node)
@@ -53,8 +55,8 @@ def main():
             run(binary, "keys", "add", "fixture", "--algo", "eth_secp256k1", "--keyring-backend", "test", "--home", signer, "--output", "json")
             bech = run(binary, "keys", "show", "fixture", "--address", "--keyring-backend", "test", "--home", signer)
             addr = hex_address(bech)
-            validators.append(dict(moniker=moniker, node_id=node_id, consensus_public_key=pub["value"],operator_address=addr,bond_yoke=t["self_bond_yoke"],target_bond_yoke=t["target_bond_yoke"],commission=t["commission"],min_self_delegation=t["min_self_delegation"]))
-            allocations.append(dict(address=addr,amount_yoke=t["total_yoke"]))
+            validators.append(dict(moniker=moniker, node_id=node_id, consensus_public_key=pub["value"],operator_address=addr,funding_role="company" if company else "supported",bond_yoke=vterms["self_bond_yoke"],target_bond_yoke=t["target_bond_yoke"],commission=vterms["commission"],min_self_delegation=vterms["min_self_delegation"]))
+            allocations.append(dict(address=addr,amount_yoke=vterms["total_yoke"]))
             homes.append(signer)
         # Explicitly disposable unspendable example balances; never ship fixture genesis.
         treasury="0x"+"11"*20
@@ -80,7 +82,9 @@ def main():
         check=root/"check";(check/"config").mkdir(parents=True)
         mg.write_new(check/"config/genesis.json",final)
         run(binary,"genesis","validate-genesis","--home",check)
-        assert len(final["app_state"]["genutil"]["gen_txs"])==terms["validators"]
+        assert len(final["app_state"]["genutil"]["gen_txs"])==terms["total_validators"]
+        assert plan["company_validator"] not in {d["validator_address"] for d in plan["delegations"]}
+        assert plan["company_validator"]==mg.address(validators[-1]["operator_address"],"yokevaloper")
         source=Path(__file__).resolve().parents[1]/".sandbox/yokefellow-mainnet/evmd"
         env=dict(os.environ,YF_TEST_GENESIS=str(check/"config/genesis.json"))
         subprocess.run(["go","test",".","-run","^TestYokefellowFoundingInit$","-count=1","-v"],cwd=source,env=env,check=True)
@@ -88,7 +92,7 @@ def main():
         import tomllib
         app=tomllib.loads((root/"node-1/config/app.toml").read_text())
         assert int(app["evm"]["evm-chain-id"])==9653, "Production EVM chain ID mismatch"
-        print("PASS: mainnet identity, eleven disposable separate-signer gentxs, initial self-bonds, separate funding reserve, supply credit, module validation and in-memory InitChain treasury delegations. No node started; no keys or fixture genesis packaged.")
+        print("PASS: mainnet identity, twelve disposable separate-signer gentxs, initial self-bonds, separate funding reserve, supply credit, module validation and in-memory InitChain treasury delegations. No node started; no keys or fixture genesis packaged.")
 
 if __name__=="__main__":
     main()

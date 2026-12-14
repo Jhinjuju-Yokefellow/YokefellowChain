@@ -22,6 +22,7 @@ type foundingGenesisEntry struct {
 }
 type foundingGenesisConfig struct {
  Version int `json:"version"`
+ CompanyValidator string `json:"company_validator"`
  FundingAccount string `json:"funding_account"`
  Delegations []foundingGenesisEntry `json:"delegations"`
 }
@@ -44,7 +45,7 @@ func (app *EVMD) initFoundingFunding(ctx sdk.Context, raw json.RawMessage)([]abc
  if len(raw)==0{return nil,fmt.Errorf("permanent genesis requires explicit founding funding configuration")}
  var config foundingGenesisConfig
  if err:=json.Unmarshal(raw,&config);err!=nil{return nil,err}
- if config.Version!=1 || len(config.Delegations)<4 || len(config.Delegations)>11{return nil,fmt.Errorf("invalid founding funding configuration")}
+ if config.Version!=2 || len(config.Delegations)<4 || len(config.Delegations)>11{return nil,fmt.Errorf("invalid founding funding configuration")}
  state,err:=app.readYESIssuance(ctx)
  if err!=nil{return nil,err}
  if state==nil || config.FundingAccount==state.Treasury{return nil,fmt.Errorf("funding account must be distinct from issuance treasury")}
@@ -58,8 +59,18 @@ func (app *EVMD) initFoundingFunding(ctx sdk.Context, raw json.RawMessage)([]abc
  if params.BondDenom!=yesDenom || params.MaxValidators!=100{return nil,fmt.Errorf("unexpected founding staking parameters")}
  vals,err:=app.StakingKeeper.GetAllValidators(ctx)
  if err!=nil{return nil,err}
- if len(vals)!=len(config.Delegations){return nil,fmt.Errorf("funding must cover every initial validator exactly once")}
- seen:=map[string]bool{}
+ if len(vals)!=len(config.Delegations)+1{return nil,fmt.Errorf("funding must cover every initial validator exactly once")}
+ companyRaw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(config.CompanyValidator)
+ if err!=nil{return nil,err}
+ companyCanonical,err:=app.StakingKeeper.ValidatorAddressCodec().BytesToString(companyRaw)
+ if err!=nil||companyCanonical!=config.CompanyValidator||sdk.AccAddress(companyRaw).Equals(fund){return nil,fmt.Errorf("invalid company validator")}
+ company,err:=app.StakingKeeper.GetValidator(ctx,sdk.ValAddress(companyRaw))
+ if err!=nil{return nil,err}
+ if !company.IsBonded()||company.Jailed||!company.Tokens.Equal(target)||!company.MinSelfDelegation.Equal(self){return nil,fmt.Errorf("company must self-bond exactly one million YES")}
+ companySelf,err:=app.StakingKeeper.GetDelegation(ctx,sdk.AccAddress(companyRaw),sdk.ValAddress(companyRaw))
+ if err!=nil{return nil,err}
+ if !company.TokensFromShares(companySelf.Shares).TruncateInt().Equal(target){return nil,fmt.Errorf("company self-delegation ownership mismatch")}
+ seen:=map[string]bool{companyCanonical:true}
  for _,entry:=range config.Delegations {
   valAddr,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(entry.ValidatorAddress)
   if err!=nil{return nil,err}
@@ -98,6 +109,13 @@ func (app *EVMD) initFoundingFunding(ctx sdk.Context, raw json.RawMessage)([]abc
  for _,update:=range updates {
   if update.Power!=expectedPower{return nil,fmt.Errorf("unexpected founding voting power")}
  }
+ // The already fully bonded company validator is unchanged, so it is not
+ // returned by the incremental staking update. Include it in InitChain.
+ company,err=app.StakingKeeper.GetValidator(cache,sdk.ValAddress(companyRaw))
+ if err!=nil{return nil,err}
+ companyUpdate:=company.ABCIValidatorUpdate(sdk.DefaultPowerReduction)
+ if companyUpdate.Power!=expectedPower{return nil,fmt.Errorf("unexpected company voting power")}
+ updates=append(updates,companyUpdate)
  if !app.BankKeeper.GetBalance(cache,fund,yesDenom).Amount.IsZero() || !app.BankKeeper.GetSupply(cache,yesDenom).Amount.Equal(supply){return nil,fmt.Errorf("founding funding must conserve supply and fully delegate reserve")}
  encoded,err:=json.Marshal(config)
  if err!=nil{return nil,err}

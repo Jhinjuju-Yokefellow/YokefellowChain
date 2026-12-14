@@ -23,21 +23,34 @@
   },
   "treasury_liquid_yoke": "100000000000000000000",
   "exchange_authority_liquid_yoke": "100000000000000000000",
-  "total_genesis_yoke": "11000310000000000000000000",
-  "initial_genesis_treasury_credit_yoke": "11000310000000000000000000",
+  "total_genesis_yoke": "12000320000000000000000000",
+  "initial_genesis_treasury_credit_yoke": "12000320000000000000000000",
   "year_one_treasury_cap_yoke": "62577465270806572493660265",
-  "year_one_treasury_remaining_yoke": "51577155270806572493660265",
+  "year_one_treasury_remaining_yoke": "50577145270806572493660265",
   "participation": "One funded position per independently controlled operator; verified identity, affiliations, wallet, independent signing, infrastructure and rehearsal. Country and hosting concentration assessed. No guaranteed fiat value or reimbursement.",
   "genesis_execution_target": "2026-12-16",
   "min_candidate_validators": 4,
   "max_active_validators": 100,
-  "funding_model": "treasury_delegation_buyout_v1",
+  "funding_model": "treasury_delegation_buyout_v2",
   "funding_account_reserve_yoke": "10999989000000000000000000",
   "buyout": {
     "eligible_rewards": "Net YES rewards from treasury program delegation after normal commission",
     "operator_compensation_bps": 5000,
     "replacement_stake_bps": 5000,
     "matching_principal_release": "Only after verified operator-owned replacement bonding; standard unbonding and slashing",
-    "status": "POLICY_ONLY_SETTLEMENT_NOT_IMPLEMENTED"
-  }
+    "status": "DEVELOPMENT_CANDIDATE_PENDING_SETTLEMENT_VERIFICATION"
+  },
+  "company_validator": {
+    "self_bond_yoke": "1000000000000000000000000",
+    "liquid_yoke": "10000000000000000000",
+    "total_yoke": "1000010000000000000000000",
+    "min_self_delegation": "1000000000000000000",
+    "commission": {
+      "rate": "0.100000000000000000",
+      "max_rate": "0.200000000000000000",
+      "max_change_rate": "0.010000000000000000"
+    },
+    "buyout": false
+  },
+  "total_validators": 12
 }

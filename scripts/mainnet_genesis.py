@@ -26,7 +26,7 @@ OPERATING_BALANCE=10*10**18
 MAX_ACTIVE_VALIDATORS=100
 MIN_CANDIDATE_VALIDATORS=4
 MAX_SUPPORTED_VALIDATORS=11
-FUNDING_MODEL="treasury_delegation_buyout_v1"
+FUNDING_MODEL="treasury_delegation_buyout_v2"
 
 def read(path):
     return json.loads(Path(path).read_text())
@@ -116,13 +116,15 @@ def build(template,spec):
     validators=spec["validators"]
     if spec.get("funding_model")!=FUNDING_MODEL:
         raise ValueError("Old direct-grant genesis is superseded; require explicit treasury buyout funding model")
-    if not MIN_CANDIDATE_VALIDATORS<=len(validators)<=MAX_SUPPORTED_VALIDATORS:
-        raise ValueError("Candidate requires 4–11 approved supported operators; actual launch requires independent readiness")
+    supported=[v for v in validators if v.get("funding_role")=="supported"]
+    company=[v for v in validators if v.get("funding_role")=="company"]
+    if not MIN_CANDIDATE_VALIDATORS<=len(supported)<=MAX_SUPPORTED_VALIDATORS or len(company)!=1 or len(validators)!=len(supported)+1:
+        raise ValueError("Require 4–11 approved independent supported operators and exactly one Yokefellow-owned validator")
     names=[v["moniker"] for v in validators]
     if len(set(names))!=len(names) or any(not isinstance(n,str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}",n) for n in names):
         raise ValueError("Use unique approved validator monikers")
     fund=address(spec["funding_account"])
-    if fund in (treasury,authority) or balances.get(fund)!=len(validators)*(FOUNDING_BOND-SELF_BOND):
+    if fund in (treasury,authority) or balances.get(fund)!=len(supported)*(FOUNDING_BOND-SELF_BOND):
         raise ValueError("Fund a separate program account with exactly the planned treasury delegation reserve")
     keys=set();ids=set();operators=set()
     for v in validators:
@@ -140,25 +142,30 @@ def build(template,spec):
             raise ValueError("Invalid or duplicate consensus public key")
         keys.add(raw)
         bond=atoms(v["bond_yoke"])
-        if bond!=SELF_BOND or atoms(v["target_bond_yoke"])!=FOUNDING_BOND or atoms(v["min_self_delegation"])!=SELF_BOND:
-            raise ValueError("Require 1 YES initial self-bond/minimum and 1,000,000 YES target supported bond")
+        expected_bond=FOUNDING_BOND if v["funding_role"]=="company" else SELF_BOND
+        if bond!=expected_bond or atoms(v["target_bond_yoke"])!=FOUNDING_BOND or atoms(v["min_self_delegation"])!=SELF_BOND:
+            raise ValueError("Require 1 YES self-bond for supported operators or 1M YES company self-bond, with 1 YES minimum")
         if balances[op]!=bond+OPERATING_BALANCE:
             raise ValueError("Operator balance must equal self-bond plus approved operating balance; no direct million-YES grants")
-    if len({v["bond_yoke"] for v in validators})!=1:
-        raise ValueError("Initial validator bonds must be equal for equal voting power")
+    if set(balances)!=operators|{treasury,authority,fund}:
+        raise ValueError("Unexpected genesis allocation outside approved accounts")
     plan=funding_plan(spec)
-    s["yokefellow_founding"]={"version":1,"funding_account":plan["funding_account"],"delegations":plan["delegations"]}
+    s["yokefellow_founding"]={"version":2,"funding_account":plan["funding_account"],"delegations":plan["delegations"],"company_validator":plan["company_validator"]}
     return g
 
 def funding_plan(spec):
     """Public genesis funding instructions; applied only by the new initialization hook."""
+    supported=[v for v in spec["validators"] if v["funding_role"]=="supported"]
+    company=[v for v in spec["validators"] if v["funding_role"]=="company"]
+    if len(company)!=1:raise ValueError("Exactly one company validator required")
     return {
+        "company_validator":address(company[0]["operator_address"],"yokevaloper"),
         "status":"INITCHAIN_FUNDING_CANDIDATE_NOT_LAUNCH_APPROVAL",
         "chain_id":CHAIN,
         "funding_account":address(spec["funding_account"]),
-        "total_treasury_delegation_yoke":str(len(spec["validators"])*(FOUNDING_BOND-SELF_BOND)),
-        "delegations":[{"validator_address":address(v["operator_address"],"yokevaloper"),"amount_yoke":str(FOUNDING_BOND-SELF_BOND),"target_total_bond_yoke":str(FOUNDING_BOND)} for v in sorted(spec["validators"],key=lambda v:v["moniker"])],
-        "activation_gate":"New binary must apply and verify all treasury delegations during InitChain. No public launch until this path and operator quorum pass rehearsal. Automatic buyout settlement is not implemented."
+        "total_treasury_delegation_yoke":str(len(supported)*(FOUNDING_BOND-SELF_BOND)),
+        "delegations":[{"validator_address":address(v["operator_address"],"yokevaloper"),"amount_yoke":str(FOUNDING_BOND-SELF_BOND),"target_total_bond_yoke":str(FOUNDING_BOND)} for v in sorted(supported,key=lambda v:v["moniker"])],
+        "activation_gate":"New binary must apply and verify all treasury delegations during InitChain. No public launch until this path and operator quorum pass rehearsal. Settlement and custody require separate end-to-end verification."
     }
 
 def attach(g,spec,files):

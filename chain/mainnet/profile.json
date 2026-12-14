@@ -18,6 +18,11 @@
   },
   "nodes": [
     {
+      "moniker": "yf-company-validator",
+      "role": "validator",
+      "host": null
+    },
+    {
       "moniker": "yf-validator-1",
       "role": "validator",
       "host": null
@@ -95,10 +100,12 @@
     "treasury": null,
     "exchange_authority": null,
     "supported_target_bond": "1000000000000000000000000",
-    "funding_model": "treasury_delegation_buyout_v1",
+    "funding_model": "treasury_delegation_buyout_v2",
     "funding_account": null,
     "maximum_supported_validators": 11,
-    "maximum_active_validators": 100
+    "maximum_active_validators": 100,
+    "company_validator_bond": "1000000000000000000000000",
+    "maximum_initial_validators": 12
   },
   "quote_asset": {
     "symbol": "USDC",

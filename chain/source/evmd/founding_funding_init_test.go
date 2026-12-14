@@ -30,6 +30,6 @@ func TestYokefellowFoundingInit(t *testing.T){
  app:=integration.CreateEvmd(g.ChainID,9653)
  response,err:=app.InitChain(&abci.RequestInitChain{Time:g.GenesisTime,ChainId:g.ChainID,InitialHeight:1,AppStateBytes:g.AppState})
  if err!=nil{t.Fatal(err)}
- if len(response.Validators)!=11{t.Fatalf("expected 11 validator updates, got %d",len(response.Validators))}
+ if len(response.Validators)!=12{t.Fatalf("expected 12 validator updates, got %d",len(response.Validators))}
  for _,v:=range response.Validators{if v.Power!=1_000_000{t.Fatalf("wrong founding voting power: %d",v.Power)}}
 }
