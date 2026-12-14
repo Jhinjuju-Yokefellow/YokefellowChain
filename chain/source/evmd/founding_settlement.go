@@ -3,6 +3,7 @@ package evmd
 import (
  "bytes"
  "encoding/json"
+ "errors"
  "fmt"
  "strconv"
  "strings"
@@ -110,6 +111,7 @@ func (app *EVMD) settleFoundingValidator(ctx sdk.Context,config *foundingGenesis
  if err!=nil{return err}
  if !v.IsBonded() || v.Jailed{return fmt.Errorf("founding validator not active")}
  d,err:=app.StakingKeeper.GetDelegation(ctx,fund,val)
+ if errors.Is(err,stakingtypes.ErrNoDelegation){return nil} // fully replaced
  if err!=nil{return err}
  principal:=v.TokensFromShares(d.Shares).TruncateInt()
  if !principal.IsPositive(){return nil}

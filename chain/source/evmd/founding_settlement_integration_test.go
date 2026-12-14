@@ -2,6 +2,8 @@ package evmd
 
 import (
  "testing"
+ "time"
+ distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
  sdkmath "cosmossdk.io/math"
  sdk "github.com/cosmos/cosmos-sdk/types"
  authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
@@ -49,4 +51,88 @@ func (app *EVMD) CheckFoundingReplacementFixture(t *testing.T,ctx sdk.Context){
  if err:=app.voluntaryFoundingBuyout(cache,owner,before.Tokens);err==nil{t.Fatal("overbuyout accepted")}
  if err:=app.voluntaryFoundingBuyout(cache,owner,sdkmath.ZeroInt());err==nil{t.Fatal("zero buyout accepted")}
  t.Log("module custody, real keeper replacement, equal voting stake, pending unbonding and rejected buyouts verified")
+}
+
+// Exercise actual Cosmos distribution and staking keepers, including the
+// commission split, reward-funded replacement and matured principal return.
+// All state is isolated in a discarded cache; no production state changes.
+func (app *EVMD) CheckFoundingRewardFixture(t *testing.T,ctx sdk.Context){
+ t.Helper()
+ config,err:=app.foundingConfig(ctx)
+ if err!=nil||config==nil{t.Fatalf("missing founding config: %v",err)}
+ state,err:=app.readYESIssuance(ctx)
+ if err!=nil||state==nil{t.Fatalf("missing issuance: %v",err)}
+ fund,err:=app.foundingFund(ctx,config.FundingAccount)
+ if err!=nil{t.Fatal(err)}
+ treasury,err:=app.yesTreasury(ctx,state.Treasury)
+ if err!=nil{t.Fatal(err)}
+ entry:=config.Delegations[0]
+ raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(entry.ValidatorAddress)
+ if err!=nil{t.Fatal(err)}
+ val:=sdk.ValAddress(raw)
+ operator:=sdk.AccAddress(raw)
+ atom:=sdkmath.NewInt(1_000_000_000_000_000_000)
+ cache,_:=ctx.CacheContext()
+ cache=cache.WithBlockHeight(ctx.BlockHeight()+2).WithBlockTime(ctx.BlockTime().Add(foundingInterval))
+ before,err:=app.StakingKeeper.GetValidator(cache,val)
+ if err!=nil{t.Fatal(err)}
+ supply:=app.BankKeeper.GetSupply(cache,yesDenom).Amount
+ initialOperator:=app.BankKeeper.GetBalance(cache,operator,yesDenom).Amount
+ // Move existing fixture YES into distribution, then use the real allocation
+ // keeper. This is funded accounting, not a fabricated reward balance.
+ gross:=atom.MulRaw(10)
+ coins:=sdk.NewCoins(sdk.NewCoin(yesDenom,gross))
+ if err:=app.BankKeeper.SendCoinsFromAccountToModule(cache,treasury,distrtypes.ModuleName,coins);err!=nil{t.Fatal(err)}
+ if err:=app.DistrKeeper.AllocateTokensToValidator(cache,before,sdk.NewDecCoinsFromCoins(coins...));err!=nil{t.Fatal(err)}
+ // 10% commission; the founding module owns 999,999 of 1,000,000 YES.
+ net:=gross.MulRaw(9).QuoRaw(10).MulRaw(999999).QuoRaw(1000000)
+ replacement:=net.QuoRaw(2)
+ // Exercise the actual scheduled settlement entrypoint.
+ if err:=app.runRewardSettlement(cache);err!=nil{t.Fatal(err)}
+ after,err:=app.StakingKeeper.GetValidator(cache,val)
+ if err!=nil||!after.Tokens.Equal(before.Tokens){t.Fatalf("reward-funded replacement changed voting stake: %v",err)}
+ owned,err:=app.StakingKeeper.GetDelegation(cache,operator,val)
+ if err!=nil||!after.TokensFromShares(owned.Shares).TruncateInt().Equal(atom.Add(replacement)){t.Fatalf("reward replacement not bonded: %v",err)}
+ remaining,err:=app.StakingKeeper.GetDelegation(cache,fund,val)
+ if err!=nil||!after.TokensFromShares(remaining.Shares).TruncateInt().Equal(before.Tokens.Sub(atom).Sub(replacement)){t.Fatalf("remaining treasury stake mismatch: %v",err)}
+ // Staking's distribution hook may also claim the operator's existing
+ // self-delegation reward when their shares change. It is personal income,
+ // not part of the mandatory founding split.
+ personal:=gross.MulRaw(9).QuoRaw(10).QuoRaw(1000000)
+ expectedLiquid:=initialOperator.Add(net.Sub(replacement)).Add(personal)
+ if !app.BankKeeper.GetBalance(cache,operator,yesDenom).Amount.Equal(expectedLiquid){t.Fatalf("operator compensation mismatch: got %s want %s",app.BankKeeper.GetBalance(cache,operator,yesDenom).Amount,expectedLiquid)}
+ commission,err:=app.DistrKeeper.GetValidatorAccumulatedCommission(cache,val)
+ if err!=nil||!commission.Commission.AmountOf(yesDenom).Equal(sdkmath.LegacyNewDecFromInt(atom)){t.Fatalf("validator commission mismatch: %v",err)}
+ pending,err:=app.StakingKeeper.GetUnbondingDelegation(cache,fund,val)
+ if err!=nil||len(pending.Entries)!=1||!pending.Entries[0].Balance.Equal(replacement){t.Fatalf("reward-funded unbonding missing: %v",err)}
+ treasuryBefore:=app.BankKeeper.GetBalance(cache,treasury,yesDenom).Amount
+ if err:=app.sweepFoundingReturns(cache,config);err!=nil{t.Fatal(err)}
+ if !app.BankKeeper.GetBalance(cache,treasury,yesDenom).Amount.Equal(treasuryBefore){t.Fatal("treasury received principal before maturity")}
+ // Check actual SDK slashing of pending unbonding in a separate branch of
+ // the same fixture, before the original unbonding can mature.
+ slashed,_:=cache.CacheContext()
+ slashFactor:=sdkmath.LegacyNewDecWithPrec(1,1)
+ cut:=replacement.QuoRaw(10)
+ if _,err:=app.StakingKeeper.SlashUnbondingDelegation(slashed,pending,int64(pending.Entries[0].CreationHeight),slashFactor);err!=nil{t.Fatal(err)}
+ reduced,err:=app.StakingKeeper.GetUnbondingDelegation(slashed,fund,val)
+ if err!=nil||len(reduced.Entries)!=1||!reduced.Entries[0].Balance.Equal(replacement.Sub(cut)){t.Fatalf("slash-adjusted unbonding mismatch: %v",err)}
+ for _,test:=range []struct{name string;state sdk.Context;released sdkmath.Int;expectedSupply sdkmath.Int}{
+  {"slashed",slashed,replacement.Sub(cut),supply.Sub(cut)},
+  {"normal",cache,replacement,supply},
+ }{
+  t.Run(test.name,func(t *testing.T){
+   mature:=test.state.WithBlockHeight(test.state.BlockHeight()+1).WithBlockTime(pending.Entries[0].CompletionTime.Add(time.Second))
+   // Actual staking EndBlock queue processing, then the following block's
+   // return sweep. Pending stake is not a transferable bank balance.
+   if _,err:=app.StakingKeeper.EndBlocker(mature);err!=nil{t.Fatal(err)}
+   if !app.BankKeeper.GetBalance(mature,fund,yesDenom).Amount.Equal(test.released){t.Fatal("matured principal did not reach founding module")}
+   if err:=app.sweepFoundingReturns(mature,config);err!=nil{t.Fatal(err)}
+   if !app.BankKeeper.GetBalance(mature,treasury,yesDenom).Amount.Equal(treasuryBefore.Add(test.released)){t.Fatal("treasury recovery mismatch")}
+   if !app.BankKeeper.GetBalance(mature,fund,yesDenom).Amount.IsZero(){t.Fatal("founding module retains returned principal")}
+   if err:=app.sweepFoundingReturns(mature,config);err!=nil{t.Fatal(err)}
+   if !app.BankKeeper.GetBalance(mature,treasury,yesDenom).Amount.Equal(treasuryBefore.Add(test.released)){t.Fatal("duplicate treasury recovery")}
+   if !app.BankKeeper.GetSupply(mature,yesDenom).Amount.Equal(test.expectedSupply){t.Fatal("unexpected supply change")}
+  })
+ }
+ t.Log("real distribution, commission, 50/50 founding split, replacement bond, matured return and slash-adjusted recovery verified")
 }

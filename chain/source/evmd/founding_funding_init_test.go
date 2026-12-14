@@ -50,4 +50,5 @@ func TestYokefellowFoundingInit(t *testing.T){
  t.Logf("verified %d distinct validators, %d total voting power",expected,totalPower)
  ctx:=app.NewContextLegacy(false,cmtproto.Header{ChainID:g.ChainID,Height:1,Time:g.GenesisTime})
  app.CheckFoundingReplacementFixture(t,ctx)
+ app.CheckFoundingRewardFixture(t,ctx)
 }
