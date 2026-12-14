@@ -50,7 +50,8 @@
       "max_rate": "0.200000000000000000",
       "max_change_rate": "0.010000000000000000"
     },
-    "buyout": false
+    "buyout": false,
+    "target_bond_yoke": "1000000000000000000000000"
   },
   "total_validators": 12
 }
