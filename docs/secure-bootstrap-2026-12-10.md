@@ -1,5 +1,7 @@
 # December 16 genesis: validator participation and secure bootstrap
 
+**Historical December 10 configuration. Superseded for founding count and funding by the [December 14 independence program](founding-independence-program.md). Do not use the four direct-grant candidate for launch.**
+
 Status: December 10, 2026. December 16 is the founder's target for genesis execution, conditional on final readiness and explicit go/no-go. Earlier enrollment instructions used December 16 as a collection target; a third-party validator must complete enrollment, signing and verification before the actual launch window. No external operator commitment is assumed.
 
 ## Participation decision

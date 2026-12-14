@@ -29,23 +29,23 @@ Recorded December 6–7 preparation checkpoint (operator-reported; recheck artif
 
 Keep existing prepared identities and signing state intact. Independent operators generate their own identities on their own hosts. Changing a genesis validator requires an updated agreed specification and affected gentxs, then reassembly and validation; do not copy founder keys.
 
-Use [profile.json](../chain/mainnet/profile.json) and [genesis-input.example.json](../chain/mainnet/genesis-input.example.json) as schemas, not final allocations. Complete the actual public identities, staking addresses, integer yoke balances, equal 1,000,000 YES self-bonds (1000000000000000000000000 yoke each) for the prepared four-seat configuration, approved commission, minimum self-delegation, genesis time, treasury and exchange authority. No test USD; no USDC minted at genesis. Genesis balances are deducted from the first year's treasury allocation. The December 10 bond decision supersedes prior 1,000 YES gentxs: retain all existing identities and wallets, regenerate the unsigned template and four signed gentxs with the new amounts, and reassemble and validate the candidate. The earlier candidate genesis digest is historical only. No automatic grant of treasury principal to external operators is authorized.
+Use [profile.json](../chain/mainnet/profile.json) and [genesis-input.example.json](../chain/mainnet/genesis-input.example.json) as schemas, not final allocations. The December 14 [founding independence program](founding-independence-program.md) supersedes the four direct self-bond candidate. Complete the verified identities, separate funding account, explicit allocations, equal 1 YES self-bonds and 1M YES target total stake per operator, approved commissions and UTC time. Old four-wallet gentxs and hashes are historical. The new assembler produces an unsigned funding plan and staged candidate; treasury delegations are not bonded by genesis assembly. No public launch until fully funded initialization, voting power and independent quorum are verified. No test USD or USDC at genesis.
 
 On an already prepared host export only its public empty genesis template:
 ```bash
 sudo cat /var/lib/yokefellow/.prepared/config/genesis.json > mainnet-empty-template.json
-python3 scripts/mainnet_genesis.py template --template mainnet-empty-template.json --spec genesis-input.json --output unsigned-genesis.json
+python3 scripts/mainnet_genesis.py template --template mainnet-empty-template.json --spec genesis-input.json --funding-plan unsigned-funding-plan.json --output unsigned-genesis.json
 ```
-Each operator signs its own create-validator gentx with a separate staking wallet against that template. Collect only signed public transactions. Assemble:
+Each operator signs its own create-validator gentx with a separate staking wallet against that template. Collect only signed public transactions. Set the bash array GENTX_ARGS to one --gentx path pair per approved operator (no wildcard or unreviewed files). Assemble:
 ```bash
-python3 scripts/mainnet_genesis.py assemble --template mainnet-empty-template.json --spec genesis-input.json --binary .sandbox/yokefellow-mainnet/build/evmd --gentx gentx-1.json --gentx gentx-2.json --gentx gentx-3.json --gentx gentx-4.json --output genesis-candidate.json
+python3 scripts/mainnet_genesis.py assemble --template mainnet-empty-template.json --spec genesis-input.json --binary .sandbox/yokefellow-mainnet/build/evmd ${GENTX_ARGS[@]} --funding-plan candidate-funding-plan.json --output genesis-candidate.json
 sha256sum genesis-candidate.json
 ```
 The assembler checks identities, bonds, commission, allocations and module validation; independent agreement on the final digest and successful InitChain/consensus are separate. Do not start from an unsigned or unapproved candidate.
 
 ## Infrastructure and release coordination
 
-December 10 decision: [secure bootstrap and validator onboarding](secure-bootstrap-2026-12-10.md) records the founder's conditional December 16 genesis target, fallback participation plan and read-only host preflight. Existing safety gates remain open until verified.
+Historical December 10 decision (superseded for funding and validator count): [secure bootstrap and validator onboarding](secure-bootstrap-2026-12-10.md) records the founder's conditional December 16 genesis target, fallback participation plan and read-only host preflight. Existing safety gates remain open until verified.
 
 Preferred: independent voting operators and failure domains with protected validators, public sentries and separate HTTPS RPC. Equal four-validator voting power permits one outage, not two. A temporary founder desktop bootstrap with four distinct validator processes, a sentry and RPC is supported by the installer but constitutes one failure domain and can halt entirely. It is not a substitute for independent control. [Historical detailed desktop preparation](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/blob/ac8e6a0ae2b762e9c7d0254a23b66f3b74de37ef/docs/desktop-mainnet-bootstrap.md) is retained; never run preparation anew over existing identities.
 

@@ -20,22 +20,57 @@
     {
       "moniker": "yf-validator-1",
       "role": "validator",
-      "host": "founder-desktop"
+      "host": null
     },
     {
       "moniker": "yf-validator-2",
       "role": "validator",
-      "host": "founder-desktop"
+      "host": null
     },
     {
       "moniker": "yf-validator-3",
       "role": "validator",
-      "host": "founder-desktop"
+      "host": null
     },
     {
       "moniker": "yf-validator-4",
       "role": "validator",
-      "host": "founder-desktop"
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-5",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-6",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-7",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-8",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-9",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-10",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-11",
+      "role": "validator",
+      "host": null
     },
     {
       "moniker": "yf-sentry-1",
@@ -56,9 +91,14 @@
   "genesis": {
     "time": null,
     "allocations": null,
-    "validator_bond": "1000000000000000000000000",
+    "validator_bond": "1000000000000000000",
     "treasury": null,
-    "exchange_authority": null
+    "exchange_authority": null,
+    "supported_target_bond": "1000000000000000000000000",
+    "funding_model": "treasury_delegation_buyout_v1",
+    "funding_account": null,
+    "maximum_supported_validators": 11,
+    "maximum_active_validators": 100
   },
   "quote_asset": {
     "symbol": "USDC",
@@ -68,11 +108,11 @@
   "rpc_url": null,
   "explorer_url": null,
   "bootstrap": {
-    "mode": "single_desktop_temporary",
-    "independent_failure_domains": 1,
+    "mode": "independent_operator_enrollment_pending",
+    "independent_failure_domains": null,
     "external_onboarding_requires_public_connectivity": true,
-    "initial_sentry_count": 1,
-    "second_sentry": "optional_after_bootstrap",
-    "reward_policy": "pending_approval"
+    "initial_sentry_count": null,
+    "second_sentry": "two trusted sentries per protected validator",
+    "reward_policy": "standard_cosmos_with_proposed_founding_buyout"
   }
 }

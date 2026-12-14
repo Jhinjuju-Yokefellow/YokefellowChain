@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the production binary and four offline disposable gentxs. Never start a node."""
+"""Exercise the production binary and eleven offline disposable gentxs. Never start a node."""
 import base64
 import hashlib
 import json
@@ -34,12 +34,12 @@ def main():
     binary = Path(sys.argv[1]).resolve()
     terms = mg.read(Path(__file__).resolve().parents[1]/"chain/mainnet/founding-terms.proposed.json")
     t = terms["validator"]
-    assert 4*int(t["total_yoke"]) + int(terms["treasury_liquid_yoke"]) + int(terms["exchange_authority_liquid_yoke"]) == int(terms["total_genesis_yoke"])
+    assert terms["validators"]*int(t["total_yoke"]) + int(terms["funding_account_reserve_yoke"]) + int(terms["treasury_liquid_yoke"]) + int(terms["exchange_authority_liquid_yoke"]) == int(terms["total_genesis_yoke"])
     assert mg.TREASURY_CAP-int(terms["total_genesis_yoke"]) == int(terms["year_one_treasury_remaining_yoke"])
     with tempfile.TemporaryDirectory(prefix="yf-candidate-disposable-") as td:
         root = Path(td)
         validators, allocations, homes = [], [], []
-        for i in range(1,5):
+        for i in range(1,terms["validators"]+1):
             moniker = f"yf-validator-{i}"
             node = root / f"node-{i}"
             signer = root / f"signer-{i}"
@@ -52,17 +52,22 @@ def main():
             run(binary, "keys", "add", "fixture", "--algo", "eth_secp256k1", "--keyring-backend", "test", "--home", signer, "--output", "json")
             bech = run(binary, "keys", "show", "fixture", "--address", "--keyring-backend", "test", "--home", signer)
             addr = hex_address(bech)
-            validators.append(dict(moniker=moniker, node_id=node_id, consensus_public_key=pub["value"],operator_address=addr,bond_yoke=t["self_bond_yoke"],commission=t["commission"],min_self_delegation=t["min_self_delegation"]))
+            validators.append(dict(moniker=moniker, node_id=node_id, consensus_public_key=pub["value"],operator_address=addr,bond_yoke=t["self_bond_yoke"],target_bond_yoke=t["target_bond_yoke"],commission=t["commission"],min_self_delegation=t["min_self_delegation"]))
             allocations.append(dict(address=addr,amount_yoke=t["total_yoke"]))
             homes.append(signer)
         # Explicitly disposable unspendable example balances; never ship fixture genesis.
         treasury="0x"+"11"*20
         authority="0x"+"22"*20
-        allocations.extend([dict(address=treasury,amount_yoke=terms["treasury_liquid_yoke"]),dict(address=authority,amount_yoke=terms["exchange_authority_liquid_yoke"])])
-        spec=dict(chain_id=mg.CHAIN,evm_chain_id=mg.EVM,genesis_time="2035-01-01T00:00:00Z",treasury=treasury,exchange_authority=authority,allocations=allocations,validators=validators)
+        fund="0x"+"33"*20
+        allocations.extend([dict(address=treasury,amount_yoke=terms["treasury_liquid_yoke"]),dict(address=authority,amount_yoke=terms["exchange_authority_liquid_yoke"]),dict(address=fund,amount_yoke=terms["funding_account_reserve_yoke"])])
+        spec=dict(chain_id=mg.CHAIN,evm_chain_id=mg.EVM,genesis_time="2035-01-01T00:00:00Z",treasury=treasury,exchange_authority=authority,funding_account=fund,funding_model=mg.FUNDING_MODEL,allocations=allocations,validators=validators)
         template=mg.read(root/"node-1/config/genesis.json")
         unsigned=mg.build(template,spec)
         assert unsigned["app_state"]["bank"]["supply"] == [{"denom":"yoke","amount":terms["total_genesis_yoke"]}]
+        plan=mg.funding_plan(spec)
+        assert len(plan["delegations"])==terms["validators"]
+        assert sum(int(d["amount_yoke"]) for d in plan["delegations"])==int(terms["funding_account_reserve_yoke"])
+        assert unsigned["app_state"]["staking"]["params"]["max_validators"]==100
         gentxs=[]
         for i,(v,signer) in enumerate(zip(validators,homes),1):
             (signer/"config/genesis.json").write_text(json.dumps(unsigned))
@@ -74,12 +79,12 @@ def main():
         check=root/"check";(check/"config").mkdir(parents=True)
         mg.write_new(check/"config/genesis.json",final)
         run(binary,"genesis","validate-genesis","--home",check)
-        assert len(final["app_state"]["genutil"]["gen_txs"])==4
+        assert len(final["app_state"]["genutil"]["gen_txs"])==terms["validators"]
         # Assert actual production CLI-generated config and genesis EVM identity where represented.
         import tomllib
         app=tomllib.loads((root/"node-1/config/app.toml").read_text())
         assert int(app["evm"]["evm-chain-id"])==9653, "Production EVM chain ID mismatch"
-        print("PASS: mainnet identity, four disposable separate-signer gentxs, equal bonds, supply credit, module validation. No node started; no keys or fixture genesis packaged.")
+        print("PASS: mainnet identity, eleven disposable separate-signer gentxs, initial self-bonds, separate funding reserve, supply credit, module validation; delegations not executed. No node started; no keys or fixture genesis packaged.")
 
 if __name__=="__main__":
     main()

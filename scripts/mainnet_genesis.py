@@ -21,6 +21,12 @@ DENOM="yoke"
 YEAR_ONE=65871016074533234203852910
 TREASURY_CAP=YEAR_ONE-YEAR_ONE*5//100
 FOUNDING_BOND=1_000_000*10**18
+SELF_BOND=10**18
+OPERATING_BALANCE=10*10**18
+MAX_ACTIVE_VALIDATORS=100
+MIN_CANDIDATE_VALIDATORS=4
+MAX_SUPPORTED_VALIDATORS=11
+FUNDING_MODEL="treasury_delegation_buyout_v1"
 
 def read(path):
     return json.loads(Path(path).read_text())
@@ -69,6 +75,7 @@ def build(template,spec):
         raise ValueError("Unexpected pre-existing consensus validators")
     prior.consensus_block_params(g)["max_gas"]="30000000"
     s["staking"]["params"]["bond_denom"]=DENOM
+    s["staking"]["params"]["max_validators"]=MAX_ACTIVE_VALIDATORS
     s["mint"]["params"]["mint_denom"]=DENOM
     evm=s["evm"]["params"]
     evm["evm_denom"]=DENOM
@@ -107,13 +114,20 @@ def build(template,spec):
     s["yokefellow_exchange"]={"Config":{"authority":authority,"treasury":treasury}}
     evm["active_static_precompiles"]=sorted(set(evm["active_static_precompiles"]+[prior.EXCHANGE,prior.RANDOMNESS_VERIFIER]))
     validators=spec["validators"]
-    if len(validators)!=4:raise ValueError("Initial profile requires four validators")
-    if {v["moniker"] for v in validators}!={f"yf-validator-{i}" for i in range(1,5)}:
-        raise ValueError("Expected the four permanent validator identities")
+    if spec.get("funding_model")!=FUNDING_MODEL:
+        raise ValueError("Old direct-grant genesis is superseded; require explicit treasury buyout funding model")
+    if not MIN_CANDIDATE_VALIDATORS<=len(validators)<=MAX_SUPPORTED_VALIDATORS:
+        raise ValueError("Candidate requires 4–11 approved supported operators; actual launch requires independent readiness")
+    names=[v["moniker"] for v in validators]
+    if len(set(names))!=len(names) or any(not isinstance(n,str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}",n) for n in names):
+        raise ValueError("Use unique approved validator monikers")
+    fund=address(spec["funding_account"])
+    if fund in (treasury,authority) or balances.get(fund)!=len(validators)*(FOUNDING_BOND-SELF_BOND):
+        raise ValueError("Fund a separate program account with exactly the planned treasury delegation reserve")
     keys=set();ids=set();operators=set()
     for v in validators:
         op=address(v["operator_address"])
-        if op in operators or op in (treasury,authority) or op not in balances:
+        if op in operators or op in (treasury,authority,fund) or op not in balances:
             raise ValueError("Each validator needs a separate funded operator account")
         operators.add(op)
         node_id=v["node_id"]
@@ -126,11 +140,24 @@ def build(template,spec):
             raise ValueError("Invalid or duplicate consensus public key")
         keys.add(raw)
         bond=atoms(v["bond_yoke"])
-        if bond!=FOUNDING_BOND:raise ValueError("Founding validator bond must be 1,000,000 YES")
-        if balances[op]<bond:raise ValueError("Validator allocation is below self-bond")
+        if bond!=SELF_BOND or atoms(v["target_bond_yoke"])!=FOUNDING_BOND or atoms(v["min_self_delegation"])!=SELF_BOND:
+            raise ValueError("Require 1 YES initial self-bond/minimum and 1,000,000 YES target supported bond")
+        if balances[op]!=bond+OPERATING_BALANCE:
+            raise ValueError("Operator balance must equal self-bond plus approved operating balance; no direct million-YES grants")
     if len({v["bond_yoke"] for v in validators})!=1:
         raise ValueError("Initial validator bonds must be equal for equal voting power")
     return g
+
+def funding_plan(spec):
+    """Public, unsigned delegation instructions only. No transaction or startup."""
+    return {
+        "status":"STAGED_CANDIDATE_NOT_FULLY_BONDED_NOT_LAUNCH_APPROVAL",
+        "chain_id":CHAIN,
+        "funding_account":address(spec["funding_account"]),
+        "total_treasury_delegation_yoke":str(len(spec["validators"])*(FOUNDING_BOND-SELF_BOND)),
+        "delegations":[{"validator_address":address(v["operator_address"],"yokevaloper"),"amount_yoke":str(FOUNDING_BOND-SELF_BOND),"target_total_bond_yoke":str(FOUNDING_BOND)} for v in sorted(spec["validators"],key=lambda v:v["moniker"])],
+        "activation_gate":"Do not use this staged candidate as a public mainnet launch. Verify treasury funding at InitChain or separately approve an isolated coordinated staged start, complete and independently verify every delegation before public activation. No automatic buyout settlement implemented."
+    }
 
 def attach(g,spec,files):
     result=copy.deepcopy(g)
@@ -167,7 +194,9 @@ def main():
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--binary",type=Path)
     p.add_argument("--gentx",type=Path,action="append",default=[])
+    p.add_argument("--funding-plan",type=Path,required=True,help="Separate public unsigned founding delegation plan; not a launch authorization")
     a=p.parse_args()
+    if a.output.exists() or a.funding_plan.exists() or a.output.resolve()==a.funding_plan.resolve():raise ValueError("Use distinct new output paths")
     spec=read(a.spec);g=build(read(a.template),spec)
     if a.stage=="assemble":
         if not a.binary:raise ValueError("Supply the reviewed mainnet binary for module validation")
@@ -177,9 +206,10 @@ def main():
             write_new(cfg/"genesis.json",g)
             subprocess.run([str(a.binary.resolve()),"genesis","validate-genesis","--home",home],check=True)
     elif a.gentx:raise ValueError("The unsigned template stage does not accept gentxs")
+    write_new(a.funding_plan,funding_plan(spec))
     write_new(a.output,g)
-    print(json.dumps({"stage":a.stage,"sha256":hashlib.sha256(a.output.read_bytes()).hexdigest(),"genesis_supply_yoke":g["app_state"]["bank"]["supply"][0]["amount"],"signed_gentxs":len(g["app_state"]["genutil"]["gen_txs"]),"started":False},indent=2))
-    if a.stage=="assemble":print("Candidate only. Module validation is not a consensus start or proof of gentx signature acceptance.")
+    print(json.dumps({"stage":a.stage,"sha256":hashlib.sha256(a.output.read_bytes()).hexdigest(),"genesis_supply_yoke":g["app_state"]["bank"]["supply"][0]["amount"],"signed_gentxs":len(g["app_state"]["genutil"]["gen_txs"]),"funding_plan":str(a.funding_plan),"fully_bonded":False,"started":False},indent=2))
+    if a.stage=="assemble":print("Staged candidate only: treasury delegations are not bonded. No public launch. Module validation is not InitChain or signature acceptance.")
 
 if __name__=="__main__":
     main()

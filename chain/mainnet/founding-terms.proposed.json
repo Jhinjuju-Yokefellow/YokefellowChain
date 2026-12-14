@@ -1,29 +1,43 @@
 {
   "status": "PROPOSED_NOT_AUTHORIZED",
-  "gentx_collection_target": "2026-12-16",
+  "gentx_collection_target": null,
   "genesis_time": null,
   "cosmos_chain_id": "yokefellow-1",
   "evm_chain_id": 9653,
   "denom": "yoke",
   "decimals": 18,
-  "validators": 4,
-  "allocation_source": "First-year treasury issuance; founding security bond amount approved December 10, 2026; direct balances only for approved custody/ownership arrangements. No automatic external grants or launch authorization.",
+  "validators": 11,
+  "allocation_source": "First-year treasury allocation; separate restricted funding account, approved independent operators only; proposed staged candidate, no launch authorization.",
   "validator": {
-    "self_bond_yoke": "1000000000000000000000000",
+    "self_bond_yoke": "1000000000000000000",
     "liquid_yoke": "10000000000000000000",
-    "total_yoke": "1000010000000000000000000",
+    "total_yoke": "11000000000000000000",
     "min_self_delegation": "1000000000000000000",
     "commission": {
       "rate": "0.100000000000000000",
       "max_rate": "0.200000000000000000",
       "max_change_rate": "0.010000000000000000"
-    }
+    },
+    "target_bond_yoke": "1000000000000000000000000",
+    "treasury_delegation_yoke": "999999000000000000000000"
   },
   "treasury_liquid_yoke": "100000000000000000000",
   "exchange_authority_liquid_yoke": "100000000000000000000",
-  "total_genesis_yoke": "4000240000000000000000000",
-  "initial_genesis_treasury_credit_yoke": "4000240000000000000000000",
+  "total_genesis_yoke": "11000310000000000000000000",
+  "initial_genesis_treasury_credit_yoke": "11000310000000000000000000",
   "year_one_treasury_cap_yoke": "62577465270806572493660265",
-  "year_one_treasury_remaining_yoke": "58577225270806572493660265",
-  "participation": "Independent control, separate staking wallet and consensus keys, independent failure domains, monitored protected sentries, no promised fiat value or infrastructure reimbursement, terms subject to operator agreement and founder approval"
+  "year_one_treasury_remaining_yoke": "51577155270806572493660265",
+  "participation": "One funded position per independently controlled operator; verified identity, affiliations, wallet, independent signing, infrastructure and rehearsal. Country and hosting concentration assessed. No guaranteed fiat value or reimbursement.",
+  "genesis_execution_target": "2026-12-16",
+  "min_candidate_validators": 4,
+  "max_active_validators": 100,
+  "funding_model": "treasury_delegation_buyout_v1",
+  "funding_account_reserve_yoke": "10999989000000000000000000",
+  "buyout": {
+    "eligible_rewards": "Net YES rewards from treasury program delegation after normal commission",
+    "operator_compensation_bps": 5000,
+    "replacement_stake_bps": 5000,
+    "matching_principal_release": "Only after verified operator-owned replacement bonding; standard unbonding and slashing",
+    "status": "POLICY_ONLY_SETTLEMENT_NOT_IMPLEMENTED"
+  }
 }

@@ -11,36 +11,156 @@
       "node_id": null,
       "consensus_public_key": null,
       "operator_address": null,
-      "bond_yoke": "1000000000000000000000000",
-      "commission": null,
-      "min_self_delegation": "1000000000000000000"
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
     },
     {
       "moniker": "yf-validator-2",
       "node_id": null,
       "consensus_public_key": null,
       "operator_address": null,
-      "bond_yoke": "1000000000000000000000000",
-      "commission": null,
-      "min_self_delegation": "1000000000000000000"
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
     },
     {
       "moniker": "yf-validator-3",
       "node_id": null,
       "consensus_public_key": null,
       "operator_address": null,
-      "bond_yoke": "1000000000000000000000000",
-      "commission": null,
-      "min_self_delegation": "1000000000000000000"
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
     },
     {
       "moniker": "yf-validator-4",
       "node_id": null,
       "consensus_public_key": null,
       "operator_address": null,
-      "bond_yoke": "1000000000000000000000000",
-      "commission": null,
-      "min_self_delegation": "1000000000000000000"
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
+    },
+    {
+      "moniker": "yf-validator-5",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
+    },
+    {
+      "moniker": "yf-validator-6",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
+    },
+    {
+      "moniker": "yf-validator-7",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
+    },
+    {
+      "moniker": "yf-validator-8",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
+    },
+    {
+      "moniker": "yf-validator-9",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
+    },
+    {
+      "moniker": "yf-validator-10",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
+    },
+    {
+      "moniker": "yf-validator-11",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000"
     }
-  ]
+  ],
+  "funding_model": "treasury_delegation_buyout_v1",
+  "funding_account": null
 }
