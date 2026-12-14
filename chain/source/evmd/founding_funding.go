@@ -37,6 +37,19 @@ type foundingGenesisConfig struct {
  Delegations []foundingGenesisEntry `json:"delegations"`
 }
 
+// Only this fixed, registered module account may hold program principal.
+func (app *EVMD) foundingFund(ctx sdk.Context,address string)(sdk.AccAddress,error){
+ raw,err:=app.AccountKeeper.AddressCodec().StringToBytes(address)
+ if err!=nil{return nil,err}
+ canonical,err:=app.AccountKeeper.AddressCodec().BytesToString(raw)
+ if err!=nil||canonical!=address{return nil,fmt.Errorf("invalid founding module address")}
+ fund:=sdk.AccAddress(raw)
+ if !fund.Equals(authtypes.NewModuleAddress(foundingModuleName)){return nil,fmt.Errorf("founding reserve must use the protocol module address")}
+ account,ok:=app.AccountKeeper.GetAccount(ctx,fund).(sdk.ModuleAccountI)
+ if !ok||account.GetName()!=foundingModuleName||len(account.GetPermissions())!=0{return nil,fmt.Errorf("invalid founding module account")}
+ return fund,nil
+}
+
 func foundingAmounts()(sdkmath.Int,sdkmath.Int,sdkmath.Int){
  self:=sdkmath.NewInt(1_000_000_000_000_000_000)
  target:=self.MulRaw(1_000_000)
@@ -59,11 +72,8 @@ func (app *EVMD) initFoundingFunding(ctx sdk.Context, raw json.RawMessage)([]abc
  state,err:=app.readYESIssuance(ctx)
  if err!=nil{return nil,err}
  if state==nil || config.FundingAccount==state.Treasury{return nil,fmt.Errorf("funding account must be distinct from issuance treasury")}
- fund,err:=app.yesTreasury(ctx,config.FundingAccount)
+ fund,err:=app.foundingFund(ctx,config.FundingAccount)
  if err!=nil{return nil,err}
- if !fund.Equals(authtypes.NewModuleAddress(foundingModuleName)){return nil,fmt.Errorf("founding reserve must use the protocol module address")}
- account,ok:=app.AccountKeeper.GetAccount(ctx,fund).(sdk.ModuleAccountI)
- if !ok||account.GetName()!=foundingModuleName||len(account.GetPermissions())!=0{return nil,fmt.Errorf("invalid founding module account")}
  self,amount,target:=foundingAmounts()
  expected:=amount.MulRaw(int64(len(config.Delegations)))
  if !app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.Equal(expected){return nil,fmt.Errorf("founding funding balance mismatch")}

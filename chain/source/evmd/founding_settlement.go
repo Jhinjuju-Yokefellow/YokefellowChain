@@ -95,7 +95,7 @@ func (app *EVMD) setPersonalRestake(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
 }
 
 func (app *EVMD) settleFoundingValidator(ctx sdk.Context,config *foundingGenesisConfig,e foundingGenesisEntry)error{
- fund,err:=app.yesTreasury(ctx,config.FundingAccount)
+ fund,err:=app.foundingFund(ctx,config.FundingAccount)
  if err!=nil{return err}
  raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(e.ValidatorAddress)
  if err!=nil{return err}
@@ -135,7 +135,7 @@ func (app *EVMD) settleFoundingValidator(ctx sdk.Context,config *foundingGenesis
 // Caller must use a cache (or the transaction's atomic state).
 func (app *EVMD) replaceFoundingPrincipal(ctx sdk.Context,config *foundingGenesisConfig,e foundingGenesisEntry,owner string,amount sdkmath.Int)(sdkmath.Int,error){
  fail:=func(err error)(sdkmath.Int,error){return sdkmath.ZeroInt(),err}
- fund,err:=app.yesTreasury(ctx,config.FundingAccount)
+ fund,err:=app.foundingFund(ctx,config.FundingAccount)
  if err!=nil{return fail(err)}
  raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(e.ValidatorAddress)
  if err!=nil{return fail(err)}
@@ -206,7 +206,7 @@ func (app *EVMD) setVoluntaryBuyout(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
 // Only released module balances return to the configured treasury. Bonded and
 // pending unbonding amounts are not bank balances and cannot be swept early.
 func (app *EVMD) sweepFoundingReturns(ctx sdk.Context,config *foundingGenesisConfig)error{
- fund,err:=app.yesTreasury(ctx,config.FundingAccount)
+ fund,err:=app.foundingFund(ctx,config.FundingAccount)
  if err!=nil{return err}
  state,err:=app.readYESIssuance(ctx)
  if err!=nil{return err}
