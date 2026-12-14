@@ -109,6 +109,8 @@ def fork(upstream: Path, target: Path, resume: bool = False):
             "evmd/yes_issuance.go",
             "evmd/yes_rewards.go",
             "evmd/yespolicy/rewards.go",
+            "evmd/yespolicy/founding_buyout.go",
+            "evmd/yespolicy/founding_buyout_test.go",
             "evmd/yespolicy/rewards_test.go",
             "evmd/yes_supply.go",
             "evmd/yespolicy/supply.go",

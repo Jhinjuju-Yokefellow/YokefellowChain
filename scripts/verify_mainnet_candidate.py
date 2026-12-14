@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -80,11 +81,14 @@ def main():
         mg.write_new(check/"config/genesis.json",final)
         run(binary,"genesis","validate-genesis","--home",check)
         assert len(final["app_state"]["genutil"]["gen_txs"])==terms["validators"]
+        source=Path(__file__).resolve().parents[1]/".sandbox/yokefellow-mainnet/evmd"
+        env=dict(os.environ,YF_TEST_GENESIS=str(check/"config/genesis.json"))
+        subprocess.run(["go","test",".","-run","^TestYokefellowFoundingInit$","-count=1","-v"],cwd=source,env=env,check=True)
         # Assert actual production CLI-generated config and genesis EVM identity where represented.
         import tomllib
         app=tomllib.loads((root/"node-1/config/app.toml").read_text())
         assert int(app["evm"]["evm-chain-id"])==9653, "Production EVM chain ID mismatch"
-        print("PASS: mainnet identity, eleven disposable separate-signer gentxs, initial self-bonds, separate funding reserve, supply credit, module validation; delegations not executed. No node started; no keys or fixture genesis packaged.")
+        print("PASS: mainnet identity, eleven disposable separate-signer gentxs, initial self-bonds, separate funding reserve, supply credit, module validation and in-memory InitChain treasury delegations. No node started; no keys or fixture genesis packaged.")
 
 if __name__=="__main__":
     main()

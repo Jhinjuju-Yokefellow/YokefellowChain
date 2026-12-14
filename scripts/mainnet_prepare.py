@@ -19,7 +19,7 @@ def prepare_source(upstream, target):
     # Production-only governance extension. Generate standard protobuf code
     # using the upstream module's pinned gogoproto generator.
     source=ROOT/"chain/source/evmd"
-    for filename in ("ibc_asset_registration.go","ibc_asset_registration_test.go"):
+    for filename in ("ibc_asset_registration.go","ibc_asset_registration_test.go","founding_funding.go","founding_funding_init_test.go"):
         dest=target/"evmd"/filename
         if dest.exists():raise ValueError("Unexpected existing asset extension: "+str(dest))
         shutil.copyfile(source/filename,dest)
@@ -40,11 +40,12 @@ def prepare_source(upstream, target):
     replace_once(app,"app.BasicModuleManager.RegisterInterfaces(interfaceRegistry)","app.BasicModuleManager.RegisterInterfaces(interfaceRegistry)\nregisterIBCAssetCodec(interfaceRegistry, legacyAmino)")
     replace_once(app,"app.GovKeeper = *govKeeper.SetHooks(","govKeeper.SetLegacyRouter( govlegacy.NewRouter().AddRoute(govtypes.RouterKey,govlegacy.ProposalHandler).AddRoute(ibcAssetRoute, app.ibcAssetGovHandler))\napp.GovKeeper = *govKeeper.SetHooks(")
     replace_once(app,'govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"','govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"\ngovlegacy "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"')
+    replace_once(app,'if err := app.initExchange(ctx, genesisState[exchangeGenesisKey]); err != nil {','updates, err := app.initFoundingFunding(ctx, genesisState[foundingGenesisKey])\nif err != nil { return nil, err }\nif updates != nil { response.Validators = updates }\nif err := app.initExchange(ctx, genesisState[exchangeGenesisKey]); err != nil {')
     spot=target/"evmd/spot_exchange.go"
     # Fork formats the source before applying these exact mainnet-only patches.
     replace_once(spot,'base, quote := a[1].(string), a[2].(string)','base, quote := a[1].(string), a[2].(string)\nif ctx.ChainID() == "yokefellow-1" { if a[0].(uint64) != 1 || base != "yoke" {return nil,fmt.Errorf("mainnet market 1 is the canonical YES/USDC market")}; if err:=p.app.requireApprovedSettlementAsset(ctx,quote);err!=nil{return nil,err}; if a[4].(*big.Int).Cmp(big.NewInt(1))!=0 || a[5].(*big.Int).Cmp(big.NewInt(100000))!=0 {return nil,fmt.Errorf("mainnet market precision mismatch")} }')
     replace_once(spot,'if len(modules) != 0 {','assetIterator := store.Iterator([]byte(ibcAssetRegistryPrefix), []byte("ibcasset/v10"))\nregistered := assetIterator.Valid(); assetIterator.Close()\nif registered {return fmt.Errorf("asset registry export not supported; use state-preserving backups")}\nif len(modules) != 0 {')
-    subprocess.run(["gofmt","-w",str(app),str(spot),str(target/"evmd/ibc_asset_registration.go"),str(target/"evmd/ibc_asset_registration_test.go")],check=True)
+    subprocess.run(["gofmt","-w",str(app),str(spot),str(target/"evmd/ibc_asset_registration.go"),str(target/"evmd/ibc_asset_registration_test.go"),str(target/"evmd/founding_funding.go"),str(target/"evmd/founding_funding_init_test.go")],check=True)
     root=target/"evmd/cmd/evmd/cmd/root.go"
     testnet=target/"evmd/cmd/evmd/cmd/testnet.go"
     replace_once(root, 'config.InitAppConfig("yoke", 84532026)', 'config.InitAppConfig("yoke", 9653)')

@@ -146,17 +146,19 @@ def build(template,spec):
             raise ValueError("Operator balance must equal self-bond plus approved operating balance; no direct million-YES grants")
     if len({v["bond_yoke"] for v in validators})!=1:
         raise ValueError("Initial validator bonds must be equal for equal voting power")
+    plan=funding_plan(spec)
+    s["yokefellow_founding"]={"version":1,"funding_account":plan["funding_account"],"delegations":plan["delegations"]}
     return g
 
 def funding_plan(spec):
-    """Public, unsigned delegation instructions only. No transaction or startup."""
+    """Public genesis funding instructions; applied only by the new initialization hook."""
     return {
-        "status":"STAGED_CANDIDATE_NOT_FULLY_BONDED_NOT_LAUNCH_APPROVAL",
+        "status":"INITCHAIN_FUNDING_CANDIDATE_NOT_LAUNCH_APPROVAL",
         "chain_id":CHAIN,
         "funding_account":address(spec["funding_account"]),
         "total_treasury_delegation_yoke":str(len(spec["validators"])*(FOUNDING_BOND-SELF_BOND)),
         "delegations":[{"validator_address":address(v["operator_address"],"yokevaloper"),"amount_yoke":str(FOUNDING_BOND-SELF_BOND),"target_total_bond_yoke":str(FOUNDING_BOND)} for v in sorted(spec["validators"],key=lambda v:v["moniker"])],
-        "activation_gate":"Do not use this staged candidate as a public mainnet launch. Verify treasury funding at InitChain or separately approve an isolated coordinated staged start, complete and independently verify every delegation before public activation. No automatic buyout settlement implemented."
+        "activation_gate":"New binary must apply and verify all treasury delegations during InitChain. No public launch until this path and operator quorum pass rehearsal. Automatic buyout settlement is not implemented."
     }
 
 def attach(g,spec,files):
@@ -209,7 +211,7 @@ def main():
     write_new(a.funding_plan,funding_plan(spec))
     write_new(a.output,g)
     print(json.dumps({"stage":a.stage,"sha256":hashlib.sha256(a.output.read_bytes()).hexdigest(),"genesis_supply_yoke":g["app_state"]["bank"]["supply"][0]["amount"],"signed_gentxs":len(g["app_state"]["genutil"]["gen_txs"]),"funding_plan":str(a.funding_plan),"fully_bonded":False,"started":False},indent=2))
-    if a.stage=="assemble":print("Staged candidate only: treasury delegations are not bonded. No public launch. Module validation is not InitChain or signature acceptance.")
+    if a.stage=="assemble":print("Candidate only: funding specified in genesis, not executed by offline assembly. No public launch until actual InitChain passes.")
 
 if __name__=="__main__":
     main()
