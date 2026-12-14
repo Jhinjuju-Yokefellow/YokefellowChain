@@ -38,7 +38,7 @@ func TestYokefellowFoundingInit(t *testing.T){
  var totalPower int64
  for _,v:=range response.Validators{
   if v.Power!=1_000_000{t.Fatalf("wrong founding voting power: %d",v.Power)}
-  key:=string(v.PubKeyBytes)
+  key:=string(v.PubKey.GetEd25519())
   if key==""||seen[key]{t.Fatal("missing or duplicate consensus key")}
   seen[key]=true
   totalPower+=v.Power
