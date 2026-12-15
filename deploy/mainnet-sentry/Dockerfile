@@ -8,5 +8,7 @@ RUN curl --fail --location --retry 3 -o /tmp/node.tar.gz https://github.com/Jhin
  && rm /tmp/node.tar.gz
 COPY entrypoint.py /opt/yokefellow/entrypoint.py
 COPY entrypoint.sh /opt/yokefellow/entrypoint.sh
+COPY test_entrypoint.py /opt/yokefellow/test_entrypoint.py
+RUN python3 -m unittest -v test_entrypoint
 EXPOSE 26656
 ENTRYPOINT ["/bin/sh","/opt/yokefellow/entrypoint.sh"]
