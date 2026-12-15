@@ -146,10 +146,13 @@ func (app *EVMD) CheckFoundingRewardFixture(t *testing.T,ctx sdk.Context){
    if !app.BankKeeper.GetBalance(mature,fund,yesDenom).Amount.Equal(test.released.Add(extra)){t.Fatal("matured principal did not reach founding module")}
    if err:=app.recordFoundingReturns(mature,mature.EventManager().ABCIEvents());err!=nil{t.Fatal(err)}
    if err:=app.sweepFoundingReturns(mature,config);err!=nil{t.Fatal(err)}
-   if !app.BankKeeper.GetBalance(mature,treasury,yesDenom).Amount.Equal(treasuryBefore.Add(test.released)){t.Fatal("treasury recovery mismatch")}
-   if !app.BankKeeper.GetBalance(mature,fund,yesDenom).Amount.Equal(extra){t.Fatal("unrelated balance swept as returned principal")}
+   reserve,err:=app.independenceReserve(mature)
+   if err!=nil||reserve.Available!=test.released.String()||reserve.Recovered!=test.released.String(){t.Fatalf("revolving recovery mismatch: %v",err)}
+   if !app.BankKeeper.GetBalance(mature,treasury,yesDenom).Amount.Equal(treasuryBefore){t.Fatal("revolving escrow left module custody")}
+   if !app.BankKeeper.GetBalance(mature,fund,yesDenom).Amount.Equal(test.released.Add(extra)){t.Fatal("module custody mismatch")}
    if err:=app.sweepFoundingReturns(mature,config);err!=nil{t.Fatal(err)}
-   if !app.BankKeeper.GetBalance(mature,treasury,yesDenom).Amount.Equal(treasuryBefore.Add(test.released)){t.Fatal("duplicate treasury recovery")}
+   second,err:=app.independenceReserve(mature);if err!=nil||second!=reserve{t.Fatal("duplicate recovery credit")}
+   if err:=app.recordFoundingReturns(mature,mature.EventManager().ABCIEvents());err==nil{t.Fatal("replayed maturity evidence accepted")}
    if !app.BankKeeper.GetSupply(mature,yesDenom).Amount.Equal(test.expectedSupply){t.Fatal("unexpected supply change")}
   })
  }
