@@ -34,7 +34,7 @@ jobs:
           set -euo pipefail
           cd evmd
           go test ./yespolicy ./exchange ./randomness
-          go test . -run '^TestYokefellowIBCAsset' -count=1 -v
+          go test . -run '^TestYokefellow(IBCAsset|IndependenceGovernanceCodec)' -count=1 -v
           cd ..
           make build
       - name: Verify eight genesis sizes and actual keeper and signed transaction regressions
