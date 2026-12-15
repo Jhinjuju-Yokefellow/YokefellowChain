@@ -7,6 +7,7 @@ import (
  "os/exec"
  "path/filepath"
  "strconv"
+ "strings"
  "github.com/ethereum/go-ethereum/common"
  "github.com/holiman/uint256"
  banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
@@ -183,7 +184,7 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
  val:=sdk.ValAddress(raw)
  atom:=sdkmath.NewInt(1_000_000_000_000_000_000)
  txConfig:=app.GetTxConfig()
- buildSigned:=func(from,to,signerHome string)[]byte{
+ buildSigned:=func(from,to,signerHome,memo string)[]byte{
   t.Helper()
   addr,err:=app.AccountKeeper.AddressCodec().StringToBytes(from)
   if err!=nil{t.Fatal(err)}
@@ -191,7 +192,7 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
   if account==nil{t.Fatal("missing fixture signer")}
   builder:=txConfig.NewTxBuilder()
   if err:=builder.SetMsgs(&banktypes.MsgSend{FromAddress:from,ToAddress:to,Amount:sdk.NewCoins(sdk.NewCoin(yesDenom,sdkmath.OneInt()))});err!=nil{t.Fatal(err)}
-  builder.SetMemo(buyoutMemoPrefix+atom.String())
+  builder.SetMemo(memo)
   builder.SetGasLimit(2_000_000)
   builder.SetFeeAmount(sdk.NewCoins(sdk.NewCoin(yesDenom,atom.QuoRaw(100))))
   unsigned,err:=txConfig.TxJSONEncoder()(builder.GetTx())
@@ -203,8 +204,8 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
   if err!=nil{t.Fatalf("disposable offline signing failed: %v",err)}
   return signed
  }
- valid:=buildSigned(owner,owner,home)
- wrongSender:=buildSigned(other,owner,otherHome)
+ valid:=buildSigned(owner,owner,home,buyoutMemoPrefix+atom.String())
+ wrongSender:=buildSigned(other,owner,otherHome,buyoutMemoPrefix+atom.String())
  var altered map[string]json.RawMessage
  if err:=json.Unmarshal(valid,&altered);err!=nil{t.Fatal(err)}
  var body map[string]json.RawMessage
@@ -240,5 +241,16 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
  deliver(valid,false)
  if !principal().Equal(before.Sub(atom)){t.Fatal("replay changed founding principal")}
  if !app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){t.Fatal("signed buyout changed supply")}
- t.Log("signed SDK buyout accepted; altered signature, third-party transfer and replay rejected")
+ // Signed owner departure, wrong sender, unauthorized funding and replay.
+ invalidFunding:=buildSigned(owner,owner,home,independencePrefix+"fund:"+strings.Repeat("d",64)+":"+atom.MulRaw(1_000_000).String())
+ deliver(invalidFunding,false)
+ invalidExit:=buildSigned(other,owner,otherHome,independencePrefix+"exit:genesis")
+ deliver(invalidExit,false)
+ validExit:=buildSigned(owner,owner,home,independencePrefix+"exit:genesis")
+ deliver(validExit,true)
+ lifecycle,err:=app.independenceState(ctx,config.Delegations[0].ValidatorAddress)
+ if err!=nil||lifecycle.Phase!="exit_requested"{t.Fatalf("signed departure did not set lifecycle: %v",err)}
+ deliver(validExit,false)
+ if !principal().Equal(before.Sub(atom)){t.Fatal("exit request prematurely moved principal")}
+ t.Log("signed SDK buyout and departure accepted; altered signature, unauthorized funding, third-party transfer and replay rejected")
 }
