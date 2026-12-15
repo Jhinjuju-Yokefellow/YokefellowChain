@@ -168,7 +168,8 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
  binary:=os.Getenv("YF_TEST_BINARY")
  home:=os.Getenv("YF_TEST_SIGNER_HOME")
  otherHome:=os.Getenv("YF_TEST_OTHER_SIGNER_HOME")
- if binary==""||home==""||otherHome==""{t.Fatal("missing disposable signer paths")}
+ treasuryHome:=os.Getenv("YF_TEST_TREASURY_SIGNER_HOME")
+ if binary==""||home==""||otherHome==""||treasuryHome==""{t.Fatal("missing disposable signer paths")}
  config,err:=app.foundingConfig(ctx)
  if err!=nil||config==nil{t.Fatalf("missing founding config: %v",err)}
  raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(config.Delegations[0].ValidatorAddress)
@@ -252,5 +253,41 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
  if err!=nil||lifecycle.Phase!="exit_requested"{t.Fatalf("signed departure did not set lifecycle: %v",err)}
  deliver(validExit,false)
  if !principal().Equal(before.Sub(atom)){t.Fatal("exit request prematurely moved principal")}
- t.Log("signed SDK buyout and departure accepted; altered signature, unauthorized funding, third-party transfer and replay rejected")
+ // Credit actual fee collector balances using the same routine as BeginBlock.
+ // Run after existing signed settlement regressions; no production key is used.
+ state,err:=app.readYESIssuance(ctx)
+ if err!=nil||state==nil{t.Fatalf("missing issuance state: %v",err)}
+ treasury,err:=app.yesTreasury(ctx,state.Treasury)
+ if err!=nil{t.Fatal(err)}
+ collector:=app.AccountKeeper.GetModuleAddress(authtypes.FeeCollectorName)
+ infrastructureAddr:=app.AccountKeeper.GetModuleAddress(infrastructureModule)
+ if infrastructureAddr==nil{t.Fatal("missing infrastructure module")}
+ coins:=sdk.NewCoins(sdk.NewCoin(yesDenom,sdkmath.NewInt(1000)))
+ if err:=app.BankKeeper.SendCoins(ctx,treasury,infrastructureAddr,coins);err==nil{t.Fatal("ordinary donation accepted by protected reserve")}
+ if err:=app.BankKeeper.SendCoinsFromAccountToModule(ctx,treasury,authtypes.FeeCollectorName,coins);err!=nil{t.Fatal(err)}
+ feeBalance:=app.BankKeeper.GetBalance(ctx,collector,yesDenom).Amount.BigInt()
+ beforeTreasury:=app.BankKeeper.GetBalance(ctx,treasury,yesDenom).Amount
+ tr,inf,va,err:=app.routeYESNativeFees(ctx,state,feeBalance)
+ if err!=nil||inf.Sign()<=0{t.Fatalf("fee routing failed: %v",err)}
+ if !app.BankKeeper.GetBalance(ctx,treasury,yesDenom).Amount.Equal(beforeTreasury.Add(sdkmath.NewIntFromBigInt(tr)))||
+  !app.BankKeeper.GetBalance(ctx,collector,yesDenom).Amount.Equal(sdkmath.NewIntFromBigInt(va))||
+  !app.BankKeeper.GetBalance(ctx,infrastructureAddr,yesDenom).Amount.Equal(sdkmath.NewIntFromBigInt(inf)){t.Fatal("native fee routing did not reach all three real balances")}
+ if err:=app.saveYESIssuance(ctx,state);err!=nil{t.Fatal(err)}
+ award:=infrastructurePayoutPrefix+strings.Repeat("f",64)+":"+owner+":100"
+ deliver(buildSigned(owner,owner,home,award),false)
+ targetBalance:=app.BankKeeper.GetBalance(ctx,sdk.AccAddress(raw),yesDenom).Amount
+ deliver(buildSigned(state.Treasury,state.Treasury,treasuryHome,award),true)
+ if !app.BankKeeper.GetBalance(ctx,sdk.AccAddress(raw),yesDenom).Amount.Equal(targetBalance.Add(sdkmath.NewInt(100))){t.Fatal("signed award not paid to intended recipient")}
+ deliver(buildSigned(state.Treasury,state.Treasury,treasuryHome,award),false)
+ if !app.BankKeeper.GetBalance(ctx,sdk.AccAddress(raw),yesDenom).Amount.Equal(targetBalance.Add(sdkmath.NewInt(100))){t.Fatal("duplicate award paid")}
+ excessive:=infrastructurePayoutPrefix+strings.Repeat("e",64)+":"+owner+":"+feeBalance.String()
+ deliver(buildSigned(state.Treasury,state.Treasury,treasuryHome,excessive),false)
+ wrongRecipient:=infrastructurePayoutPrefix+strings.Repeat("b",64)+":"+state.Treasury+":1"
+ deliver(buildSigned(state.Treasury,state.Treasury,treasuryHome,wrongRecipient),false)
+ state,err=app.readYESIssuance(ctx)
+ if err!=nil{t.Fatal(err)}
+ collected,paid,available,err:=app.infrastructureAvailable(ctx,state)
+ if err!=nil||collected.Cmp(inf)!=0||paid.String()!="100"||!app.BankKeeper.GetBalance(ctx,infrastructureAddr,yesDenom).Amount.Equal(sdkmath.NewIntFromBigInt(available)){t.Fatalf("infrastructure ledger imbalance: %v",err)}
+ if !app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){t.Fatal("infrastructure fee routing or payouts changed supply")}
+ t.Log("signed SDK buyout/departure and infrastructure award accepted; unauthorized, duplicate, treasury diversion and excessive awards rejected")
 }
