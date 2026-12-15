@@ -57,7 +57,7 @@ def peer_config(env, node_id):
     if any(p.split("@", 1)[1].lower() == external.lower() for p in peers):
         raise ValueError("Sentry cannot dial its own advertised address")
     gas = env["YF_MIN_GAS_PRICES"]
-    if not re.fullmatch(r"[0-9]+(?:\\.[0-9]+)?yoke", gas) or float(gas[:-4]) <= 0:
+    if not re.fullmatch(r"[0-9]+(?:[.][0-9]{1,18})?yoke", gas) or not any(c in "123456789" for c in gas[:-4]):
         raise ValueError("Positive native minimum gas price required")
     return argparse.Namespace(role="sentry", peer=peers, private_peer_id=hidden,
                               sentry_ip=[], external_address=external, evm_chain_id=9653,
