@@ -23,7 +23,7 @@ Complete one row per distinct service and compensation period. Identify included
 | --- | --- | --- | --- | ---: | --- |
 | | | | | | |
 
-Year-one ceiling is 3,000,000 YES from the giveaway allocation; proposed first-90-day ceiling is 750,000 YES. These are network-wide ceilings, not a provider entitlement. Divide any reservation crossing day 90 into separate periods. All rates are agreed in YES; no fixed fiat equivalent, market liquidity or price is guaranteed. No duplicate compensation for included work or overlapping fee-funded work. Any out-of-scope expense, including counterparty gas and increased traffic, requires explicit prior approval and identified funding.
+Year-one ceiling is 3,000,000 YES from the giveaway allocation; proposed first-90-day ceiling is 750,000 YES. These are network-wide ceilings, not a provider entitlement. Divide any reservation crossing day 90 into separate periods. All rates are agreed in YES; no fixed fiat equivalent, market liquidity or price is guaranteed. The selected native transaction-fee allocation is 60% validators and delegators, 20% infrastructure and 20% treasury; the separate annual validator issuance reserve and platform service fee remain unchanged. The infrastructure fee share requires verified activation and is not a guaranteed award. Identify the approved funding source for each compensated period; no duplicate compensation for included work or overlapping fee-funded work. Any out-of-scope expense, including counterparty gas and increased traffic, requires explicit prior approval and identified funding.
 
 ## Technical service requirements
 
