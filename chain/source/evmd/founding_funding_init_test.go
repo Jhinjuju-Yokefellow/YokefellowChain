@@ -52,5 +52,5 @@ func TestYokefellowFoundingInit(t *testing.T){
  app.CheckFoundingGovernanceFixture(t,ctx)
  app.CheckFoundingReplacementFixture(t,ctx)
  app.CheckFoundingRewardFixture(t,ctx)
- if expected==5{app.CheckFoundingSignedFixture(t,ctx)}
+ if expected==5{app.CheckIndependenceFixture(t,ctx);app.CheckFoundingSignedFixture(t,ctx)}
 }
