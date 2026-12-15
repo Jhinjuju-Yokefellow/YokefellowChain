@@ -55,7 +55,7 @@ jobs:
           cp -r deploy/node "$pkg/deploy/node"
           find "$pkg/deploy/node" -name __pycache__ -type d -prune -exec rm -rf {} +
           cp LICENSE NOTICE "$pkg/"
-          cp docs/validator-independence-native-candidate.md docs/validator-independence-rehearsal.md docs/founding-operator-agreement-draft.md docs/founding-validator-package.md docs/founding-validators.md docs/founding-independence-program.md docs/mainnet-release.md docs/ibc-asset-registration.md docs/infrastructure-contribution-budget.md docs/infrastructure-service-agreement-template.md docs/platform-congress-infrastructure-representation.md docs/validator-independence-lifecycle.md "$pkg/docs/"
+          cp docs/validator-independence-native-candidate.md docs/validator-independence-rehearsal.md docs/founding-validator-package.md docs/founding-validators.md docs/founding-independence-program.md docs/mainnet-release.md docs/ibc-asset-registration.md docs/validator-independence-lifecycle.md docs/infrastructure-fee-routing.md "$pkg/docs/"
           cp chain/mainnet/profile.json chain/mainnet/founding-terms.proposed.json chain/mainnet/genesis-input.example.json "$pkg/chain/mainnet/"
           cp scripts/mainnet_genesis.py scripts/verify-localnet.py "$pkg/scripts/"
           export PACKAGE_DIR="$pkg"
