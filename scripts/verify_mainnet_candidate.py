@@ -59,8 +59,12 @@ def main():
             validators.append(dict(moniker=moniker, node_id=node_id, consensus_public_key=pub["value"],operator_address=addr,funding_role="company" if company else "supported",bond_yoke=vterms["self_bond_yoke"],target_bond_yoke=t["target_bond_yoke"],commission=vterms["commission"],min_self_delegation=vterms["min_self_delegation"]))
             allocations.append(dict(address=addr,amount_yoke=vterms["total_yoke"]))
             homes.append(signer)
-        # Explicitly disposable unspendable example balances; never ship fixture genesis.
-        treasury="0x"+"11"*20
+        # Disposable independent treasury signer for the signed infrastructure
+        # payout regression. Never ship any fixture genesis or signer home.
+        treasury_home=root/"treasury-signer"
+        run(binary,"init","treasury-signer","--chain-id",mg.CHAIN,"--home",treasury_home)
+        run(binary,"keys","add","fixture","--algo","eth_secp256k1","--keyring-backend","test","--home",treasury_home,"--output","json")
+        treasury=hex_address(run(binary,"keys","show","fixture","--address","--keyring-backend","test","--home",treasury_home))
         authority="0x"+"22"*20
         fund=mg.FUNDING_ADDRESS
         # Reuse disposable identities only across isolated offline fixtures.
@@ -134,7 +138,7 @@ def main():
             mg.write_new(check/"config/genesis.json",final)
             run(binary,"genesis","validate-genesis","--home",check)
             assert len(final["app_state"]["genutil"]["gen_txs"])==n+1
-            env=dict(os.environ,YF_TEST_GENESIS=str(check/"config/genesis.json"),YF_TEST_VALIDATOR_COUNT=str(n+1),YF_TEST_BINARY=str(binary),YF_TEST_SIGNER_HOME=str(homes[0]),YF_TEST_OTHER_SIGNER_HOME=str(homes[1]))
+            env=dict(os.environ,YF_TEST_GENESIS=str(check/"config/genesis.json"),YF_TEST_VALIDATOR_COUNT=str(n+1),YF_TEST_BINARY=str(binary),YF_TEST_SIGNER_HOME=str(homes[0]),YF_TEST_OTHER_SIGNER_HOME=str(homes[1]),YF_TEST_TREASURY_SIGNER_HOME=str(treasury_home))
             subprocess.run(["go","test",".","-run","^TestYokefellowFoundingInit$","-count=1","-v"],cwd=source,env=env,check=True)
             print(f"PASS: {n} independent + 1 company; bonded={(n+1)*mg.FOUNDING_BOND//atom} YES; genesis={total//atom} YES; remaining treasury base units={remaining}",flush=True)
         # Assert actual production CLI-generated config and genesis EVM identity where represented.
