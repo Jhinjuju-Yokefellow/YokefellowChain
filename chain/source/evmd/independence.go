@@ -194,7 +194,7 @@ func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
    raw,err:=app.independenceValidator(cache,target);if err!=nil{return ctx,err};v,err:=app.StakingKeeper.GetValidator(cache,raw);if err!=nil{return ctx,err}
    if !v.Jailed{return ctx,fmt.Errorf("validator is not continuously jailed; active-set rank is not abandonment")}
   }
-  if action=="notice"{if !independenceID.MatchString(args[3]){return ctx,fmt.Errorf("notice evidence digest required")};if err:=s.Clock.Notice(args[3]);err!=nil{return ctx,err};cache.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_notice_evidence",sdk.NewAttribute("validator",target),sdk.NewAttribute("digest",args[3])))}else{
+  if action=="notice"{if !independenceID.MatchString(args[3]){return ctx,fmt.Errorf("notice evidence digest required")};if err:=s.Clock.Notice(args[3]);err!=nil{return ctx,err};s.LastTime=cache.BlockTime().Unix();s.LastHeight=cache.BlockHeight();cache.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_notice_evidence",sdk.NewAttribute("validator",target),sdk.NewAttribute("digest",args[3])))}else{
    if action=="recover"&&!s.Clock.Recoverable(){return ctx,fmt.Errorf("inactivity and cure period incomplete")}
    s.Phase="exit_requested"
   }
