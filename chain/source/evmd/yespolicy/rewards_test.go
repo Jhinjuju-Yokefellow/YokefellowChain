@@ -18,6 +18,28 @@ func TestFeeSplitCarry(t *testing.T) {
  if _,_,_,err:=FeeSplit(big.NewInt(1),5);err==nil {t.Fatal("invalid carry accepted")}
 }
 
+func TestInfrastructureFeeSplit(t *testing.T) {
+ for _, chunks := range [][]int64{{1000},{1,1,1,1,1,0,995},{3,0,1,1,995},{991,3,1,2,3}} {
+  carry:=int64(0)
+  totalT,totalI,totalV,total:=new(big.Int),new(big.Int),new(big.Int),new(big.Int)
+  for _, n:=range chunks {
+   tr,inf,val,c,err:=InfrastructureFeeSplit(big.NewInt(n),carry)
+   if err!=nil||tr.Sign()<0||inf.Sign()<0||val.Sign()<0||new(big.Int).Add(new(big.Int).Add(tr,inf),val).Int64()!=n {t.Fatalf("bad split n=%d carry=%d: %v",n,carry,err)}
+   totalT.Add(totalT,tr);totalI.Add(totalI,inf);totalV.Add(totalV,val);total.Add(total,big.NewInt(n));carry=c
+   if totalT.Cmp(new(big.Int).Quo(total,big.NewInt(5)))!=0||totalI.Cmp(new(big.Int).Quo(new(big.Int).Add(total,big.NewInt(1)),big.NewInt(5)))!=0 {t.Fatal("cumulative rounding")}
+  }
+  if totalT.Int64()!=200||totalI.Int64()!=200||totalV.Int64()!=600||carry!=0 {t.Fatal("incorrect 60/20/20 split")}
+ }
+ for carry:=int64(0);carry<5;carry++ {
+  for n:=int64(0);n<100;n++ {
+   tr,inf,val,next,err:=InfrastructureFeeSplit(big.NewInt(n),carry)
+   if err!=nil||next!=(carry+n)%5||tr.Sign()<0||inf.Sign()<0||val.Sign()<0||new(big.Int).Add(new(big.Int).Add(tr,inf),val).Int64()!=n {t.Fatal("conservation or carry failed")}
+  }
+ }
+ for _, bad:=range []int64{-1,5} {if _,_,_,_,err:=InfrastructureFeeSplit(big.NewInt(1),bad);err==nil {t.Fatal("invalid carry accepted")}}
+ if _,_,_,_,err:=InfrastructureFeeSplit(big.NewInt(-1),0);err==nil {t.Fatal("negative fee accepted")}
+}
+
 func TestReserveRelease(t *testing.T) {
  start:=time.Unix(1800000000,0).UTC()
  starts:=[]time.Time{start}
