@@ -13,6 +13,8 @@ import (
  banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
  v1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
  stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
+ codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+ govkeeper "github.com/cosmos/cosmos-sdk/x/gov/keeper"
  "github.com/cosmos/evm/evmd/yespolicy"
 )
 
@@ -46,7 +48,7 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  b.SetMemo(yesIssuanceMemo)
  if _,err:=app.yesIssuancePostHandler(cache,b.GetTx(),false,true);err!=nil{t.Fatal(err)}
  supply:=app.BankKeeper.GetSupply(cache,yesDenom).Amount
- seed:=atom.MulRaw(1_000_000)
+ seed,ok:=sdkmath.NewIntFromString(yespolicy.InitialRevolvingFunding);if !ok{t.Fatal("invalid seed policy")}
  fundingID:=strings.Repeat("a",64)
  if err:=app.BankKeeper.SendCoins(cache,treasury,fund,coins);err==nil{t.Fatal("ordinary transfer to protected module accepted")}
  command(cache,owner,"fund:"+fundingID+":"+seed.String(),false)
@@ -82,6 +84,41 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  id:=strings.Repeat("c",64)
  amount,err:=app.independenceAdmissionAmount(mature,val);if err!=nil||amount!="99999000000000000000000"{t.Fatalf("wrong admission amount: %s %v",amount,err)}
  expiry:=strconv.FormatInt(mature.BlockTime().Add(time.Hour).Unix(),10)
+ // Separately funded governance admission uses the real SDK legacy message
+ // server with test-only governance authority; no actual voting is simulated.
+ govCache,_:=mature.CacheContext()
+ govID:=strings.Repeat("e",64)
+ govFundID:=strings.Repeat("f",64)
+ command(govCache,owner,"gov-consent:"+govID+":"+amount+":"+expiry,true)
+ proposal:=&AdmitIndependentValidatorProposal{Title:"Admit independent operator",Description:"Disposable fixture",Validator:valName,ConsentId:govID,AmountYoke:amount}
+ any,err:=codectypes.NewAnyWithValue(proposal);if err!=nil{t.Fatal(err)}
+ exec:=&v1.MsgExecLegacyContent{Content:any,Authority:owner}
+ server:=govkeeper.NewMsgServerImpl(&app.GovKeeper)
+ if _,err:=server.ExecLegacyContent(govCache,exec);err==nil{t.Fatal("ordinary operator executed governance content")}
+ exec.Authority=app.GovKeeper.GetGovernanceAccount(govCache).GetAddress().String()
+ if _,err:=server.ExecLegacyContent(govCache,exec);err==nil{t.Fatal("unfunded governance admission succeeded")}
+ command(govCache,owner,"gov-fund:"+govFundID+":"+amount,false)
+ command(govCache,state.Treasury,"gov-fund:"+govFundID+":"+amount,true)
+ command(govCache,state.Treasury,"admit:"+govID+":"+valName,false)
+ if _,err:=server.ExecLegacyContent(govCache,exec);err!=nil{t.Fatal(err)}
+ if _,err:=server.ExecLegacyContent(govCache,exec);err==nil{t.Fatal("replayed governance admission")}
+ company,err:=app.independenceReserve(govCache);if err!=nil||company!=after{t.Fatal("governance spent company reserve")}
+ gr,err:=app.independenceReserveFor(govCache,governancePool);if err!=nil||gr.Available!="0"||gr.Deployed!=amount||gr.Funded!=amount{t.Fatalf("governance reserve mismatch: %v",err)}
+ gs,err:=app.independenceState(govCache,valName);if err!=nil||gs.Pool!=governancePool{t.Fatal("governance provenance missing")}
+ if !app.BankKeeper.GetSupply(govCache,yesDenom).Amount.Equal(supply){t.Fatal("governance admission changed supply")}
+ // Verify a later exit credits only the original governance reserve.
+ command(govCache,owner,"exit:"+govID,true)
+ gc,err:=app.foundingConfig(govCache);if err!=nil{t.Fatal(err)}
+ gi,ok:=independenceEntry(gc,valName);if !ok{t.Fatal("governance allocation missing")}
+ gs,err=app.independenceState(govCache,valName);if err!=nil{t.Fatal(err)}
+ if err:=app.settleIndependenceExit(govCache,gc,gc.Delegations[gi],gs);err!=nil{t.Fatal(err)}
+ gu,err:=app.StakingKeeper.GetUnbondingDelegation(govCache,fund,val);if err!=nil||len(gu.Entries)!=1{t.Fatal("governance return missing")}
+ gm:=govCache.WithBlockHeight(govCache.BlockHeight()+1).WithBlockTime(gu.Entries[0].CompletionTime.Add(time.Second)).WithEventManager(sdk.NewEventManager())
+ if _,err:=app.StakingKeeper.EndBlocker(gm);err!=nil{t.Fatal(err)}
+ if err:=app.recordFoundingReturns(gm,gm.EventManager().ABCIEvents());err!=nil{t.Fatal(err)}
+ if err:=app.sweepFoundingReturns(gm,gc);err!=nil{t.Fatal(err)}
+ gr,err=app.independenceReserveFor(gm,governancePool);if err!=nil||gr.Recovered!=amount||gr.Available!=amount{t.Fatalf("governance return mismatch: %v",err)}
+ company,err=app.independenceReserve(gm);if err!=nil||company!=after{t.Fatal("governance return credited to company")}
  command(mature,state.Treasury,"admit:"+id+":"+valName,false)
  command(mature,owner,"consent:"+id+":1:"+expiry,false)
  command(mature,owner,"consent:"+id+":"+amount+":"+expiry,true)
