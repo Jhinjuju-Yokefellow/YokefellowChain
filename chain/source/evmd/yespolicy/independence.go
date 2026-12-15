@@ -41,15 +41,17 @@ func(r RevolvingReserve) Validate()error{
  a,e:=atomic(r.Available);if e!=nil{return e};f,e:=atomic(r.Funded);if e!=nil{return e};c,e:=atomic(r.Recovered);if e!=nil{return e};d,e:=atomic(r.Deployed);if e!=nil{return e}
  if new(big.Int).Add(f,c).Cmp(new(big.Int).Add(a,d))!=0{return fmt.Errorf("revolving reserve conservation mismatch")};return nil
 }
-func(r *RevolvingReserve) credit(amount string,recovery bool)error{
+func(r *RevolvingReserve) credit(amount string,recovery,requireSeed bool)error{
  if e:=r.Validate();e!=nil{return e};n,e:=atomic(amount);if e!=nil||n.Sign()==0{return fmt.Errorf("positive credit required")}
  a,_:=atomic(r.Available);f,_:=atomic(r.Funded);c,_:=atomic(r.Recovered)
- if !recovery&&f.Sign()==0{initial,_:=atomic(InitialRevolvingFunding);if n.Cmp(initial)!=0{return fmt.Errorf("initial treasury funding must equal 1,000,000 YES")}}
+ if !recovery&&requireSeed&&f.Sign()==0{initial,_:=atomic(InitialRevolvingFunding);if n.Cmp(initial)!=0{return fmt.Errorf("initial treasury funding must equal 1,000,000 YES")}}
  a.Add(a,n);if recovery{c.Add(c,n)}else{f.Add(f,n)}
  next:=RevolvingReserve{a.String(),f.String(),c.String(),r.Deployed};if e:=next.Validate();e!=nil{return e};*r=next;return nil
 }
-func(r *RevolvingReserve) Fund(amount string)error{return r.credit(amount,false)}
-func(r *RevolvingReserve) Recover(amount string)error{return r.credit(amount,true)}
+func(r *RevolvingReserve) Fund(amount string)error{return r.credit(amount,false,true)}
+// Governance receives only explicitly earmarked funds; no company seed is assumed.
+func(r *RevolvingReserve) FundGovernance(amount string)error{return r.credit(amount,false,false)}
+func(r *RevolvingReserve) Recover(amount string)error{return r.credit(amount,true,false)}
 func(r *RevolvingReserve) Deploy(amount string)error{
  if e:=r.Validate();e!=nil{return e};n,e:=atomic(amount);if e!=nil||n.Sign()==0{return fmt.Errorf("positive deployment required")}
  a,_:=atomic(r.Available);d,_:=atomic(r.Deployed);if a.Cmp(n)<0{return fmt.Errorf("insufficient revolving reserve")}
