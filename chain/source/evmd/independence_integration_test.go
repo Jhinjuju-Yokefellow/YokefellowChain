@@ -64,6 +64,7 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  // allocated distribution rewards in independent, discarded caches.
  for _,permanent:=range []bool{false,true}{
   jailCache,_:=cache.CacheContext()
+  jailCache=jailCache.WithBlockHeight(cache.BlockHeight()+2).WithBlockTime(cache.BlockTime().Add(time.Minute))
   jailCfg,err:=app.foundingConfig(jailCache);if err!=nil{t.Fatal(err)}
   jv,err:=app.StakingKeeper.GetValidator(jailCache,val);if err!=nil{t.Fatal(err)}
   gross:=atom.MulRaw(10)
