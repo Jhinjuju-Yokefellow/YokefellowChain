@@ -188,9 +188,9 @@ func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
   s,err:=app.independenceState(cache,target);if err!=nil{return ctx,err};if s.Generation!=generation||s.Phase!="active"{return ctx,fmt.Errorf("stale generation or departure already requested")}
   if action!="exit"{
    raw,err:=app.independenceValidator(cache,target);if err!=nil{return ctx,err};v,err:=app.StakingKeeper.GetValidator(cache,raw);if err!=nil{return ctx,err}
-   if v.IsBonded()&&!v.Jailed{return ctx,fmt.Errorf("validator is currently active")}
+   if !v.Jailed{return ctx,fmt.Errorf("validator is not continuously jailed; active-set rank is not abandonment")}
   }
-  if action=="notice"{if !independenceID.MatchString(args[3]){return ctx,fmt.Errorf("notice evidence digest required")};if err:=s.Clock.Notice(args[3]);err!=nil{return ctx,err}}else{
+  if action=="notice"{if !independenceID.MatchString(args[3]){return ctx,fmt.Errorf("notice evidence digest required")};if err:=s.Clock.Notice(args[3]);err!=nil{return ctx,err};cache.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_notice_evidence",sdk.NewAttribute("validator",target),sdk.NewAttribute("digest",args[3])))}else{
    if action=="recover"&&!s.Clock.Recoverable(){return ctx,fmt.Errorf("inactivity and cure period incomplete")}
    s.Phase="exit_requested"
   }
@@ -263,7 +263,8 @@ func(app *EVMD) runIndependenceLifecycle(ctx sdk.Context,c *foundingGenesisConfi
   }
   if s.Phase=="active"{
    v,err:=app.StakingKeeper.GetValidator(ctx,val);if err!=nil{return err}
-   inactive:=v.Jailed||!v.IsBonded()
+   // A healthy unbonded validator may be operating normally outside the active set.
+   inactive:=v.Jailed
    delta:=int64(0);now:=ctx.BlockTime().Unix()
    if inactive&&s.WasInactive&&ctx.BlockHeight()==s.LastHeight+1&&now>=s.LastTime&&now-s.LastTime<=maxObservationGap{delta=now-s.LastTime}
    if err:=s.Clock.Observe(inactive,delta);err!=nil{return err}
