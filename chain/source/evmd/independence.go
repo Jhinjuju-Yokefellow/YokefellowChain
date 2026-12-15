@@ -39,6 +39,7 @@ type independenceConsent struct{
  Amount string `json:"amount"`
  Expires int64 `json:"expires"`
  Status string `json:"status"`
+ PriorGeneration string `json:"prior_generation"`
 }
 type independenceOperator struct{
  Generation string `json:"generation"`
@@ -60,7 +61,8 @@ func(app *EVMD) independenceReserve(ctx sdk.Context)(yespolicy.RevolvingReserve,
  r:=yespolicy.NewRevolvingReserve();_,err:=app.independenceRead(ctx,independenceReserveKey,&r);if err!=nil{return r,err};return r,r.Validate()
 }
 func(app *EVMD) independenceState(ctx sdk.Context,val string)(independenceOperator,error){
- s:=independenceOperator{Generation:"genesis",Phase:"active"};_,err:=app.independenceRead(ctx,independenceKey("operator",val),&s);return s,err
+ s:=independenceOperator{Generation:"genesis",Phase:"active"};_,err:=app.independenceRead(ctx,independenceKey("operator",val),&s);if err!=nil{return s,err}
+ if s.Generation!="genesis"&&!independenceID.MatchString(s.Generation){return s,fmt.Errorf("invalid stored generation")};switch s.Phase{case "active","exit_requested","recovering","closed":default:return s,fmt.Errorf("invalid stored lifecycle phase")};return s,nil
 }
 func(app *EVMD) saveIndependenceState(ctx sdk.Context,val string,s independenceOperator)error{return app.independenceWrite(ctx,independenceKey("operator",val),s)}
 func independenceEntry(config *foundingGenesisConfig,val string)(int,bool){
@@ -120,6 +122,7 @@ func(app *EVMD) admitIndependence(ctx sdk.Context,c *foundingGenesisConfig,id,va
  var consent independenceConsent
  found,err:=app.independenceRead(ctx,independenceKey("consent",id),&consent);if err!=nil{return err}
  if !found||consent.Status!="pending"||consent.Validator!=val||ctx.BlockTime().Unix()>=consent.Expires{return fmt.Errorf("missing or expired operator consent")}
+ previous,err:=app.independenceState(ctx,val);if err!=nil{return err};if previous.Generation!=consent.PriorGeneration{return fmt.Errorf("consent predates previous program participation")}
  raw,err:=app.independenceValidator(ctx,val);if err!=nil{return err}
  owner,err:=app.AccountKeeper.AddressCodec().BytesToString(raw);if err!=nil||owner!=consent.Owner{return fmt.Errorf("operator consent mismatch")}
  fund,err:=app.foundingFund(ctx,c.FundingAccount);if err!=nil{return err}
@@ -169,7 +172,8 @@ func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
   expiry,err:=strconv.ParseInt(args[3],10,64);now:=cache.BlockTime().Unix()
   if err!=nil||strconv.FormatInt(expiry,10)!=args[3]||expiry<=now||expiry-now>int64(30*24*time.Hour/time.Second){return ctx,fmt.Errorf("invalid consent expiry")}
   n,err:=app.independenceAdmissionAmount(cache,sdk.ValAddress(owner));if err!=nil||n!=args[2]{return ctx,fmt.Errorf("consent amount must match live self-bond")}
-  if err:=app.independenceWrite(cache,key,independenceConsent{msg.FromAddress,val,n,expiry,"pending"});err!=nil{return ctx,err}
+  previous,err:=app.independenceState(cache,val);if err!=nil{return ctx,err}
+  if err:=app.independenceWrite(cache,key,independenceConsent{msg.FromAddress,val,n,expiry,"pending",previous.Generation});err!=nil{return ctx,err}
  case "revoke":
   if len(args)!=2||!independenceID.MatchString(args[1]){return ctx,fmt.Errorf("invalid revocation")}
   var consent independenceConsent;key:=independenceKey("consent",args[1]);found,err:=app.independenceRead(cache,key,&consent);if err!=nil{return ctx,err}
