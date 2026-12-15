@@ -142,6 +142,18 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  if !u.Entries[0].Balance.Equal(principal){t.Fatal("unexpected principal")}
  view,err=app.independenceSnapshot(cache);if err!=nil||view.Treasury.PendingUnbonding!=principal.String()||view.Treasury.Available!=seed.String()||view.Treasury.LossOrRounding!="0"{t.Fatalf("pending snapshot mismatch: %v",err)}
  before,err:=app.independenceReserve(cache);if err!=nil||before!=reserve{t.Fatal("pending unbonding became spendable")}
+ // Verify a separately slashed exit against the actual keeper's pending
+ // balance, not the original nominal amount. Do not mutate the main fixture.
+ slashed,_:=cache.CacheContext()
+ cut:=principal.QuoRaw(10)
+ if _,err:=app.StakingKeeper.SlashUnbondingDelegation(slashed,u,u.Entries[0].CreationHeight,sdkmath.LegacyNewDecWithPrec(1,1));err!=nil{t.Fatal(err)}
+ sv,err:=app.independenceSnapshot(slashed);if err!=nil||sv.Treasury.PendingUnbonding!=principal.Sub(cut).String()||sv.Treasury.LossOrRounding!=cut.String(){t.Fatalf("slashed exit not reconciled: %v",err)}
+ sm:=slashed.WithBlockHeight(slashed.BlockHeight()+1).WithBlockTime(u.Entries[0].CompletionTime.Add(time.Second)).WithEventManager(sdk.NewEventManager())
+ if _,err:=app.StakingKeeper.EndBlocker(sm);err!=nil{t.Fatal(err)}
+ if err:=app.recordFoundingReturns(sm,sm.EventManager().ABCIEvents());err!=nil{t.Fatal(err)}
+ if err:=app.sweepFoundingReturns(sm,cfg);err!=nil{t.Fatal(err)}
+ sr,err:=app.independenceReserve(sm);if err!=nil||sr.Available!=seed.Add(principal).Sub(cut).String(){t.Fatalf("nominal rather than actual principal credited: %v",err)}
+ sv,err=app.independenceSnapshot(sm);if err!=nil||sv.Treasury.LossOrRounding!=cut.String(){t.Fatalf("matured exit loss not reconciled: %v",err)}
  // Mature only through native staking EndBlock, then record and reconcile.
  mature:=cache.WithBlockHeight(cache.BlockHeight()+1).WithBlockTime(u.Entries[0].CompletionTime.Add(time.Second)).WithEventManager(sdk.NewEventManager())
  if _,err:=app.StakingKeeper.EndBlocker(mature);err!=nil{t.Fatal(err)}
@@ -155,6 +167,21 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  id:=strings.Repeat("c",64)
  amount,err:=app.independenceAdmissionAmount(mature,val);if err!=nil||amount!="99999000000000000000000"{t.Fatalf("wrong admission amount: %s %v",amount,err)}
  expiry:=strconv.FormatInt(mature.BlockTime().Add(time.Hour).Unix(),10)
+ // Expiry and revocation must not consume the funded reserve or create a
+ // delegation. Keep each test isolated from the successful admission.
+ for _,mode:=range []string{"expired","revoked"}{
+  rejected,_:=mature.CacheContext()
+  rid:=strings.Repeat("7",64);if mode=="revoked"{rid=strings.Repeat("8",64)}
+  command(rejected,owner,"consent:"+rid+":"+amount+":"+expiry,true)
+  if mode=="revoked"{
+   command(rejected,state.Treasury,"revoke:"+rid,false)
+   command(rejected,owner,"revoke:"+rid,true)
+   command(rejected,owner,"revoke:"+rid,false)
+  }else{rejected=rejected.WithBlockTime(mature.BlockTime().Add(time.Hour))}
+  command(rejected,state.Treasury,"admit:"+rid+":"+valName,false)
+  rr,err:=app.independenceReserve(rejected);if err!=nil||rr!=after{t.Fatalf("%s consent consumed reserve: %v",mode,err)}
+  if _,err:=app.StakingKeeper.GetDelegation(rejected,fund,val);!errors.Is(err,stakingtypes.ErrNoDelegation){t.Fatal("rejected consent created a delegation")}
+ }
  // Separately funded governance admission uses the real SDK legacy message
  // server with test-only governance authority; no actual voting is simulated.
  govCache,_:=mature.CacheContext()
