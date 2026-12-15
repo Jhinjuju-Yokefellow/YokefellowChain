@@ -24,6 +24,9 @@ import (
 // authenticated SDK MsgSend self-transfers; no EVM or authz wrapper path.
 const independencePrefix="yokefellow:independence:v1:"
 var independenceReserveKey=[]byte("yokefellow/independence/reserve/v1")
+var independenceGovReserveKey=[]byte("yokefellow/independence/gov-reserve/v1")
+const treasuryPool="treasury"
+const governancePool="governance"
 var independenceID=regexp.MustCompile("^[a-f0-9]{64}$")
 const maxObservationGap=int64(60)
 
@@ -44,6 +47,7 @@ type independenceConsent struct{
 type independenceOperator struct{
  Generation string `json:"generation"`
  Phase string `json:"phase"`
+ Pool string `json:"pool,omitempty"`
  Clock yespolicy.Inactivity `json:"clock"`
  LastTime int64 `json:"last_time"`
  LastHeight int64 `json:"last_height"`
@@ -57,11 +61,32 @@ func(app *EVMD) independenceRead(ctx sdk.Context,key []byte,out any)(bool,error)
 func(app *EVMD) independenceWrite(ctx sdk.Context,key []byte,value any)error{
  raw,err:=json.Marshal(value);if err!=nil{return err};ctx.KVStore(app.keys[minttypes.StoreKey]).Set(key,raw);return nil
 }
-func(app *EVMD) independenceReserve(ctx sdk.Context)(yespolicy.RevolvingReserve,error){
- r:=yespolicy.NewRevolvingReserve();_,err:=app.independenceRead(ctx,independenceReserveKey,&r);if err!=nil{return r,err};return r,r.Validate()
+func independencePoolKey(pool string)([]byte,error){
+ switch pool{case treasuryPool:return independenceReserveKey,nil;case governancePool:return independenceGovReserveKey,nil;default:return nil,fmt.Errorf("invalid independence pool")}
+}
+func(app *EVMD) independenceReserve(ctx sdk.Context)(yespolicy.RevolvingReserve,error){return app.independenceReserveFor(ctx,treasuryPool)}
+func(app *EVMD) independenceReserveFor(ctx sdk.Context,pool string)(yespolicy.RevolvingReserve,error){
+ r:=yespolicy.NewRevolvingReserve();key,err:=independencePoolKey(pool);if err!=nil{return r,err}
+ _,err=app.independenceRead(ctx,key,&r);if err!=nil{return r,err};return r,r.Validate()
+}
+// Both ledgers share physical module custody, not spending authority.
+func(app *EVMD) independenceAvailable(ctx sdk.Context)(sdkmath.Int,error){
+ total:=sdkmath.ZeroInt()
+ for _,pool:=range []string{treasuryPool,governancePool}{
+  reserve,err:=app.independenceReserveFor(ctx,pool);if err!=nil{return total,err}
+  n,ok:=sdkmath.NewIntFromString(reserve.Available);if !ok{return total,fmt.Errorf("invalid reserve balance")}
+  total=total.Add(n)
+ }
+ return total,nil
+}
+func(app *EVMD) checkIndependenceEscrow(ctx sdk.Context,fund sdk.AccAddress)error{
+ available,err:=app.independenceAvailable(ctx);if err!=nil{return err}
+ if app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(available){return fmt.Errorf("combined reserve exceeds liquid escrow")}
+ return nil
 }
 func(app *EVMD) independenceState(ctx sdk.Context,val string)(independenceOperator,error){
- s:=independenceOperator{Generation:"genesis",Phase:"active"};_,err:=app.independenceRead(ctx,independenceKey("operator",val),&s);if err!=nil{return s,err}
+ s:=independenceOperator{Generation:"genesis",Phase:"active",Pool:treasuryPool};_,err:=app.independenceRead(ctx,independenceKey("operator",val),&s);if err!=nil{return s,err}
+ if s.Pool==""{s.Pool=treasuryPool};if _,err:=independencePoolKey(s.Pool);err!=nil{return s,err}
  if s.Generation!="genesis"&&!independenceID.MatchString(s.Generation){return s,fmt.Errorf("invalid stored generation")};switch s.Phase{case "active","exit_requested","recovering","closed":default:return s,fmt.Errorf("invalid stored lifecycle phase")};return s,nil
 }
 func(app *EVMD) saveIndependenceState(ctx sdk.Context,val string,s independenceOperator)error{return app.independenceWrite(ctx,independenceKey("operator",val),s)}
@@ -84,10 +109,12 @@ func(app *EVMD) independenceAdmissionAmount(ctx sdk.Context,val sdk.ValAddress)(
  d,err:=app.StakingKeeper.GetDelegation(ctx,sdk.AccAddress(val),val);if err!=nil{return "",err}
  return yespolicy.AdmissionAmount(v.TokensFromShares(d.Shares).TruncateInt().String())
 }
-func(app *EVMD) fundIndependence(ctx sdk.Context,c *foundingGenesisConfig,treasury sdk.AccAddress,amount sdkmath.Int,id string)error{
+func(app *EVMD) fundIndependence(ctx sdk.Context,c *foundingGenesisConfig,treasury sdk.AccAddress,amount sdkmath.Int,id,pool string)error{
  if !independenceID.MatchString(id){return fmt.Errorf("invalid funding ID")}
  store:=ctx.KVStore(app.keys[minttypes.StoreKey]);key:=independenceKey("funding",id);if store.Has(key){return fmt.Errorf("funding ID already used")}
- reserve,err:=app.independenceReserve(ctx);if err!=nil{return err};if err:=reserve.Fund(amount.String());err!=nil{return err}
+ poolKey,err:=independencePoolKey(pool);if err!=nil{return err}
+ reserve,err:=app.independenceReserveFor(ctx,pool);if err!=nil{return err}
+ if pool==governancePool{err=reserve.FundGovernance(amount.String())}else{err=reserve.Fund(amount.String())};if err!=nil{return err}
  fund,err:=app.foundingFund(ctx,c.FundingAccount);if err!=nil{return err}
  before:=app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount
  supply:=app.BankKeeper.GetSupply(ctx,yesDenom).Amount
@@ -95,27 +122,26 @@ func(app *EVMD) fundIndependence(ctx sdk.Context,c *foundingGenesisConfig,treasu
  grant:=ctx.WithValue(independenceDepositKey{},independenceDeposit{treasury,amount})
  if err:=app.BankKeeper.SendCoins(grant,treasury,fund,sdk.NewCoins(sdk.NewCoin(yesDenom,amount)));err!=nil{return err}
  after:=app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount
- available,ok:=sdkmath.NewIntFromString(reserve.Available)
- if !ok||!after.Equal(before.Add(amount))||after.LT(available)||!app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){return fmt.Errorf("funding custody mismatch")}
- if err:=app.independenceWrite(ctx,independenceReserveKey,reserve);err!=nil{return err}
+ if !after.Equal(before.Add(amount))||!app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){return fmt.Errorf("funding custody mismatch")}
+ if err:=app.independenceWrite(ctx,poolKey,reserve);err!=nil{return err};if err:=app.checkIndependenceEscrow(ctx,fund);err!=nil{return err}
  store.Set(key,[]byte(amount.String()))
- ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_funded",sdk.NewAttribute("id",id),sdk.NewAttribute("amount_yoke",amount.String())))
+ ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_funded",sdk.NewAttribute("id",id),sdk.NewAttribute("pool",pool),sdk.NewAttribute("amount_yoke",amount.String())))
  return nil
 }
 
 // Called only on the existing verified EndBlock return ledger. Keep actual
 // recovered principal in the same no-signer module as a treasury-owned
 // revolving reserve. Other module balances are not available capital.
-func(app *EVMD) creditIndependenceReturn(ctx sdk.Context,c *foundingGenesisConfig,amount sdkmath.Int)error{
- reserve,err:=app.independenceReserve(ctx);if err!=nil{return err};if err:=reserve.Recover(amount.String());err!=nil{return err}
+func(app *EVMD) creditIndependenceReturn(ctx sdk.Context,c *foundingGenesisConfig,amount sdkmath.Int,pool string)error{
+ poolKey,err:=independencePoolKey(pool);if err!=nil{return err}
+ reserve,err:=app.independenceReserveFor(ctx,pool);if err!=nil{return err};if err:=reserve.Recover(amount.String());err!=nil{return err}
  fund,err:=app.foundingFund(ctx,c.FundingAccount);if err!=nil{return err}
- available,ok:=sdkmath.NewIntFromString(reserve.Available)
- if !ok||app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(available){return fmt.Errorf("recovered reserve exceeds actual liquid balance")}
- if err:=app.independenceWrite(ctx,independenceReserveKey,reserve);err!=nil{return err}
- ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_recovered",sdk.NewAttribute("amount_yoke",amount.String())))
+ if err:=app.independenceWrite(ctx,poolKey,reserve);err!=nil{return err};if err:=app.checkIndependenceEscrow(ctx,fund);err!=nil{return err}
+ ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_recovered",sdk.NewAttribute("pool",pool),sdk.NewAttribute("amount_yoke",amount.String())))
  return nil
 }
-func(app *EVMD) admitIndependence(ctx sdk.Context,c *foundingGenesisConfig,id,val string)error{
+func(app *EVMD) admitIndependence(ctx sdk.Context,c *foundingGenesisConfig,id,val,pool string)error{
+ poolKey,err:=independencePoolKey(pool);if err!=nil{return err}
  if !independenceID.MatchString(id){return fmt.Errorf("invalid admission ID")}
  if val==c.CompanyValidator||len(c.Delegations)>=yespolicy.MaxSupportedValidators{return fmt.Errorf("ineligible validator or supported registry full")}
  if _,ok:=independenceEntry(c,val);ok{return fmt.Errorf("validator already supported or awaiting closure")}
@@ -131,20 +157,19 @@ func(app *EVMD) admitIndependence(ctx sdk.Context,c *foundingGenesisConfig,id,va
  if _,err:=app.StakingKeeper.GetUnbondingDelegation(ctx,fund,raw);!errors.Is(err,stakingtypes.ErrNoUnbondingDelegation){return fmt.Errorf("existing pending program return or unavailable state: %v",err)}
  amount,err:=app.independenceAdmissionAmount(ctx,raw);if err!=nil||amount!=consent.Amount{return fmt.Errorf("self-bond changed; obtain new consent")}
  n,ok:=sdkmath.NewIntFromString(amount);if !ok||!n.IsPositive(){return fmt.Errorf("invalid admission amount")}
- reserve,err:=app.independenceReserve(ctx);if err!=nil{return err};if reserve.Funded=="0"{return fmt.Errorf("initial treasury reserve not funded")}
+ reserve,err:=app.independenceReserveFor(ctx,pool);if err!=nil{return err};if reserve.Funded=="0"{return fmt.Errorf("selected reserve not funded")}
  if err:=reserve.Deploy(amount);err!=nil{return err}
  before:=app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount;supply:=app.BankKeeper.GetSupply(ctx,yesDenom).Amount
  if before.LT(n){return fmt.Errorf("insufficient escrow")}
  if _,err:=stakingkeeper.NewMsgServerImpl(app.StakingKeeper).Delegate(ctx,&stakingtypes.MsgDelegate{DelegatorAddress:c.FundingAccount,ValidatorAddress:val,Amount:sdk.NewCoin(yesDenom,n)});err!=nil{return err}
  v,err:=app.StakingKeeper.GetValidator(ctx,raw);if err!=nil{return err}
  d,err:=app.StakingKeeper.GetDelegation(ctx,fund,raw);if err!=nil{return err}
- available,ok:=sdkmath.NewIntFromString(reserve.Available)
- if !ok||!v.TokensFromShares(d.Shares).TruncateInt().Equal(n)||!app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.Equal(before.Sub(n))||before.Sub(n).LT(available)||!app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){return fmt.Errorf("admission custody or delegation mismatch")}
+ if !v.TokensFromShares(d.Shares).TruncateInt().Equal(n)||!app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.Equal(before.Sub(n))||!app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){return fmt.Errorf("admission custody or delegation mismatch")}
  c.Delegations=append(c.Delegations,foundingGenesisEntry{ValidatorAddress:val,Amount:amount,Target:yespolicy.SupportedBond})
- if err:=app.saveIndependenceRegistry(ctx,c);err!=nil{return err};if err:=app.independenceWrite(ctx,independenceReserveKey,reserve);err!=nil{return err}
+ if err:=app.saveIndependenceRegistry(ctx,c);err!=nil{return err};if err:=app.independenceWrite(ctx,poolKey,reserve);err!=nil{return err};if err:=app.checkIndependenceEscrow(ctx,fund);err!=nil{return err}
  consent.Status="used";if err:=app.independenceWrite(ctx,independenceKey("consent",id),consent);err!=nil{return err}
- if err:=app.saveIndependenceState(ctx,val,independenceOperator{Generation:id,Phase:"active"});err!=nil{return err}
- ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_admitted",sdk.NewAttribute("validator",val),sdk.NewAttribute("generation",id),sdk.NewAttribute("amount_yoke",amount)))
+ if err:=app.saveIndependenceState(ctx,val,independenceOperator{Generation:id,Phase:"active",Pool:pool});err!=nil{return err}
+ ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_admitted",sdk.NewAttribute("validator",val),sdk.NewAttribute("generation",id),sdk.NewAttribute("pool",pool),sdk.NewAttribute("amount_yoke",amount)))
  return nil
 }
 func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error){
@@ -161,10 +186,11 @@ func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
  treasury:=msg.FromAddress==issuance.Treasury
  val,err:=app.StakingKeeper.ValidatorAddressCodec().BytesToString(owner);if err!=nil{return ctx,err}
  switch args[0]{
- case "fund":
+ case "fund","gov-fund":
   if !treasury||len(args)!=3{return ctx,fmt.Errorf("treasury funding authorization required")}
   n,ok:=sdkmath.NewIntFromString(args[2]);if !ok||!n.IsPositive()||n.String()!=args[2]{return ctx,fmt.Errorf("invalid atomic amount")}
-  if err:=app.fundIndependence(cache,c,owner,n,args[1]);err!=nil{return ctx,err}
+  pool:=treasuryPool;if args[0]=="gov-fund"{pool=governancePool}
+  if err:=app.fundIndependence(cache,c,owner,n,args[1],pool);err!=nil{return ctx,err}
  case "consent":
   if len(args)!=4||!independenceID.MatchString(args[1])||val==c.CompanyValidator{return ctx,fmt.Errorf("invalid consent")}
   if _,ok:=independenceEntry(c,val);ok{return ctx,fmt.Errorf("existing supported allocation")}
@@ -181,7 +207,7 @@ func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
   consent.Status="revoked";if err:=app.independenceWrite(cache,key,consent);err!=nil{return ctx,err}
  case "admit":
   if !treasury||len(args)!=3{return ctx,fmt.Errorf("treasury admission authorization required")}
-  if err:=app.admitIndependence(cache,c,args[1],args[2]);err!=nil{return ctx,err}
+  if err:=app.admitIndependence(cache,c,args[1],args[2],treasuryPool);err!=nil{return ctx,err}
  case "exit","notice","recover":
   action:=args[0];target:=val;generation:=""
   if action=="exit"{if len(args)!=2{return ctx,fmt.Errorf("invalid departure")};generation=args[1]}else{
@@ -236,8 +262,7 @@ func(app *EVMD) settleIndependenceExit(ctx sdk.Context,c *foundingGenesisConfig,
  _,released,err:=app.StakingKeeper.Undelegate(ctx,fund,val,d.Shares);if err!=nil{return err}
  if _,err:=app.StakingKeeper.GetDelegation(ctx,fund,val);!errors.Is(err,stakingtypes.ErrNoDelegation){return fmt.Errorf("module shares remain after exit")}
  if !app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){return fmt.Errorf("exit changed YES supply")}
- reserve,err:=app.independenceReserve(ctx);if err!=nil{return err};available,ok:=sdkmath.NewIntFromString(reserve.Available)
- if !ok||app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(available){return fmt.Errorf("exit consumed revolving escrow")}
+ if err:=app.checkIndependenceEscrow(ctx,fund);err!=nil{return err}
  s.Phase="recovering";if err:=app.saveIndependenceState(ctx,e.ValidatorAddress,s);err!=nil{return err}
  ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_exit_settled",sdk.NewAttribute("validator",e.ValidatorAddress),sdk.NewAttribute("generation",s.Generation),sdk.NewAttribute("net_yoke",net.String()),sdk.NewAttribute("replacement_yoke",replacement.String()),sdk.NewAttribute("unbonding_yoke",released.String())))
  return nil
