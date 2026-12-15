@@ -20,6 +20,10 @@ Normal commission applies first. The actual net YES rewards attributable to the 
 
 Protocol-owned program delegations have consensus and reward weight but are excluded from governance vote weight and quorum under rc.2. Operator-owned replacement and ordinary eligible bonded stake follow normal Cosmos rules. Initial governance concentration, including company-owned stake, must be disclosed; governance-controlled upgrades remain possible.
 
+### 3.1 Future platform Congress representation
+
+Validator and infrastructure service-provider roles are to receive qualification-based representation in the future platform Congress. See the [representation design](platform-congress-infrastructure-representation.md). This is separate from native consensus and bonded-YES governance, does not guarantee an individual appointment or election, and creates no present legislative authority. The existing bicameral chamber sizes, one-seat-one-vote rule, verified electorate, constitutional activation gates and qualification requirements remain applicable. No admission, delegation, buyout, infrastructure award or service contract automatically confers congressional office.
+
 ## 4. Slashing and operator duties
 
 The chain may slash bonded stake and applicable unbonding stake, and jail or tombstone validators under the staking and slashing rules. This can reduce both operator-owned stake and the program's principal; actual slash-adjusted balances govern settlement. Operators are responsible for secure key custody, independent signing, avoiding double-signing, uptime, monitoring, timely upgrades, incident notification and safe recovery. Never share a signing key or launch two signers using the same key. Yokefellow is responsible for accurate release coordination and its own infrastructure and custody.
