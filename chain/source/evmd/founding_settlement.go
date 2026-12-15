@@ -27,6 +27,7 @@ const buyoutMemoPrefix="yokefellow:buyout:v1:"
 const foundingInterval=7*24*time.Hour
 const personalInterval=24*time.Hour
 var foundingReturnsKey=[]byte("yokefellow/founding-returns/v1")
+var foundingGovReturnsKey=[]byte("yokefellow/founding-gov-returns/v1")
 var foundingReturnHeightKey=[]byte("yokefellow/founding-return-height/v1")
 var foundingLastKey=[]byte("yokefellow/founding-last/v1")
 var restakePrefix=[]byte("yokefellow/restake/v1/")
@@ -227,8 +228,9 @@ func restrictFoundingDeposits(ctx context.Context,from,to sdk.AccAddress,coins s
  return to,nil
 }
 
-func (app *EVMD) foundingReturns(ctx sdk.Context)(sdkmath.Int,error){
- raw:=ctx.KVStore(app.keys[minttypes.StoreKey]).Get(foundingReturnsKey)
+func (app *EVMD) foundingReturns(ctx sdk.Context)(sdkmath.Int,error){return app.foundingReturnsFor(ctx,foundingReturnsKey)}
+func (app *EVMD) foundingReturnsFor(ctx sdk.Context,key []byte)(sdkmath.Int,error){
+ raw:=ctx.KVStore(app.keys[minttypes.StoreKey]).Get(key)
  if raw==nil{return sdkmath.ZeroInt(),nil}
  amount,ok:=sdkmath.NewIntFromString(string(raw))
  if !ok||amount.IsNegative(){return sdkmath.ZeroInt(),fmt.Errorf("invalid founding return ledger")}
@@ -241,7 +243,7 @@ func (app *EVMD) foundingReturns(ctx sdk.Context)(sdkmath.Int,error){
 func (app *EVMD) recordFoundingReturns(ctx sdk.Context,events []abci.Event)error{
  config,err:=app.foundingConfig(ctx)
  if err!=nil||config==nil{return err}
- returned:=sdkmath.ZeroInt()
+ returned:=sdkmath.ZeroInt();govReturned:=sdkmath.ZeroInt()
  for _,event:=range events{
   if event.Type!=stakingtypes.EventTypeCompleteUnbonding{continue}
   var delegator,validator,amount string
@@ -259,19 +261,21 @@ func (app *EVMD) recordFoundingReturns(ctx sdk.Context,events []abci.Event)error
   if amount==""{continue}
   coins,err:=sdk.ParseCoinsNormalized(amount)
   if err!=nil{return err}
-  returned=returned.Add(coins.AmountOf(yesDenom))
+  lifecycle,err:=app.independenceState(ctx,validator);if err!=nil{return err}
+  if lifecycle.Pool==governancePool{govReturned=govReturned.Add(coins.AmountOf(yesDenom))}else{returned=returned.Add(coins.AmountOf(yesDenom))}
  }
- if !returned.IsPositive(){return nil}
+ if !returned.IsPositive()&&!govReturned.IsPositive(){return nil}
+ govPrior,err:=app.foundingReturnsFor(ctx,foundingGovReturnsKey);if err!=nil{return err}
+ govTotal:=govPrior.Add(govReturned)
  prior,err:=app.foundingReturns(ctx)
  if err!=nil{return err}
  fund,err:=app.foundingFund(ctx,config.FundingAccount)
  if err!=nil{return err}
  total:=prior.Add(returned)
- reserve,err:=app.independenceReserve(ctx);if err!=nil{return err}
- available,ok:=sdkmath.NewIntFromString(reserve.Available);if !ok{return fmt.Errorf("invalid reserve balance")}
- if app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(total.Add(available)){return fmt.Errorf("founding return ledger exceeds unreserved liquid principal")}
+ available,err:=app.independenceAvailable(ctx);if err!=nil{return err}
+ if app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(total.Add(govTotal).Add(available)){return fmt.Errorf("founding return ledger exceeds unreserved liquid principal")}
  store:=ctx.KVStore(app.keys[minttypes.StoreKey]);if raw:=store.Get(foundingReturnHeightKey);raw!=nil{height,err:=strconv.ParseInt(string(raw),10,64);if err!=nil||height>=ctx.BlockHeight(){return fmt.Errorf("duplicate or nonmonotonic return evidence")}}
- store.Set(foundingReturnsKey,[]byte(total.String()));store.Set(foundingReturnHeightKey,[]byte(strconv.FormatInt(ctx.BlockHeight(),10)))
+ store.Set(foundingReturnsKey,[]byte(total.String()));store.Set(foundingGovReturnsKey,[]byte(govTotal.String()));store.Set(foundingReturnHeightKey,[]byte(strconv.FormatInt(ctx.BlockHeight(),10)))
  return nil
 }
 
@@ -279,11 +283,11 @@ func (app *EVMD) recordFoundingReturns(ctx sdk.Context,events []abci.Event)error
 // reserve. Unrelated balances are never treated as a recovered bond. Keep
 // the return ledger until the reserve credit succeeds.
 func (app *EVMD) sweepFoundingReturns(ctx sdk.Context,config *foundingGenesisConfig)error{
- amount,err:=app.foundingReturns(ctx)
- if err!=nil{return err}
- if !amount.IsPositive(){return nil}
- if err:=app.creditIndependenceReturn(ctx,config,amount);err!=nil{return err}
- ctx.KVStore(app.keys[minttypes.StoreKey]).Delete(foundingReturnsKey)
+ for _,entry:=range []struct{pool string;key []byte}{{treasuryPool,foundingReturnsKey},{governancePool,foundingGovReturnsKey}}{
+  amount,err:=app.foundingReturnsFor(ctx,entry.key);if err!=nil{return err}
+  if amount.IsPositive(){if err:=app.creditIndependenceReturn(ctx,config,amount,entry.pool);err!=nil{return err}}
+  ctx.KVStore(app.keys[minttypes.StoreKey]).Delete(entry.key)
+ }
  return nil
 }
 
