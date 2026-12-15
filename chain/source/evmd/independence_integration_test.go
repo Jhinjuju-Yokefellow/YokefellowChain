@@ -15,6 +15,7 @@ import (
  stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
  codectypes "github.com/cosmos/cosmos-sdk/codec/types"
  govkeeper "github.com/cosmos/cosmos-sdk/x/gov/keeper"
+ distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
  "github.com/cosmos/evm/evmd/yespolicy"
 )
 
@@ -57,6 +58,74 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  command(cache,state.Treasury,"fund:"+fundingID+":"+seed.String(),false)
  reserve,err:=app.independenceReserve(cache);if err!=nil||reserve.Available!=seed.String(){t.Fatalf("seed mismatch: %v",err)}
  if !app.BankKeeper.GetBalance(cache,fund,yesDenom).Amount.Equal(seed){t.Fatal("seed not escrowed")}
+ view,err:=app.independenceSnapshot(cache)
+ if err!=nil||view.Treasury.Available!=seed.String()||view.Treasury.LossOrRounding!="0"||view.Governance.Available!="0"{t.Fatalf("initial snapshot mismatch: %v",err)}
+ // Exercise jailed and permanently disqualified exit paths with actual
+ // allocated distribution rewards in independent, discarded caches.
+ for _,permanent:=range []bool{false,true}{
+  jailCache,_:=cache.CacheContext()
+  jailCfg,err:=app.foundingConfig(jailCache);if err!=nil{t.Fatal(err)}
+  jv,err:=app.StakingKeeper.GetValidator(jailCache,val);if err!=nil{t.Fatal(err)}
+  gross:=atom.MulRaw(10)
+  rewardCoins:=sdk.NewCoins(sdk.NewCoin(yesDenom,gross))
+  if err:=app.BankKeeper.SendCoinsFromAccountToModule(jailCache,treasury,distrtypes.ModuleName,rewardCoins);err!=nil{t.Fatal(err)}
+  if err:=app.DistrKeeper.AllocateTokensToValidator(jailCache,jv,sdk.NewDecCoinsFromCoins(rewardCoins...));err!=nil{t.Fatal(err)}
+  cons,err:=jv.GetConsAddr();if err!=nil{t.Fatal(err)}
+  if err:=app.StakingKeeper.Jail(jailCache,cons);err!=nil{t.Fatal(err)}
+  net:=gross.MulRaw(9).QuoRaw(10).MulRaw(999999).QuoRaw(1000000)
+  expectedOwned:=atom.Add(net.QuoRaw(2))
+  if permanent{
+   if err:=app.SlashingKeeper.Tombstone(jailCache,cons);err!=nil{t.Fatal(err)}
+   expectedOwned=atom
+   // Select first registry entry for its bounded automatic exit attempt.
+   height:=jailCache.BlockHeight()+int64(len(jailCfg.Delegations))
+   height-=height%int64(len(jailCfg.Delegations))
+   jailCache=jailCache.WithBlockHeight(height)
+   if err:=app.runIndependenceLifecycle(jailCache,jailCfg);err!=nil{t.Fatal(err)}
+  }else{
+   command(jailCache,owner,"exit:genesis",true)
+   js,err:=app.independenceState(jailCache,valName);if err!=nil{t.Fatal(err)}
+   if err:=app.settleIndependenceExit(jailCache,jailCfg,jailCfg.Delegations[0],js);err!=nil{t.Fatal(err)}
+  }
+  js,err:=app.independenceState(jailCache,valName);if err!=nil||js.Phase!="recovering"{t.Fatalf("jailed/tombstone exit did not settle: %v",err)}
+  jv,err=app.StakingKeeper.GetValidator(jailCache,val);if err!=nil{t.Fatal(err)}
+  jo,err:=app.StakingKeeper.GetDelegation(jailCache,operator,val);if err!=nil||!jv.TokensFromShares(jo.Shares).TruncateInt().Equal(expectedOwned){t.Fatalf("wrong final reward replacement permanent=%t: %v",permanent,err)}
+  jr,err:=app.independenceReserve(jailCache);if err!=nil||jr!=reserve{t.Fatal("exit spent revolving escrow or credited immature capital")}
+ }
+ // Actual state transitions around the notice threshold; seed the clock just
+ // below fourteen days rather than fabricate two weeks of block production.
+ noticeCache,_:=cache.CacheContext()
+ nc,err:=app.foundingConfig(noticeCache);if err!=nil{t.Fatal(err)}
+ nv,err:=app.StakingKeeper.GetValidator(noticeCache,val);if err!=nil{t.Fatal(err)}
+ cons,err:=nv.GetConsAddr();if err!=nil{t.Fatal(err)}
+ if err:=app.StakingKeeper.Jail(noticeCache,cons);err!=nil{t.Fatal(err)}
+ ns,err:=app.independenceState(noticeCache,valName);if err!=nil{t.Fatal(err)}
+ ns.Clock.ElapsedSeconds=int64(yespolicy.InactivityPeriod/time.Second)-1
+ ns.LastTime=noticeCache.BlockTime().Unix();ns.LastHeight=noticeCache.BlockHeight();ns.WasInactive=true
+ if err:=app.saveIndependenceState(noticeCache,valName,ns);err!=nil{t.Fatal(err)}
+ noticeID:=strings.Repeat("9",64)
+ noticeMemo:="notice:"+valName+":genesis:"+noticeID
+ recoverMemo:="recover:"+valName+":genesis"
+ command(noticeCache,state.Treasury,noticeMemo,false)
+ // A long consensus-time gap cannot advance the clock.
+ noticeCache=noticeCache.WithBlockHeight(noticeCache.BlockHeight()+1).WithBlockTime(noticeCache.BlockTime().Add(2*time.Minute))
+ if err:=app.runIndependenceLifecycle(noticeCache,nc);err!=nil{t.Fatal(err)}
+ command(noticeCache,state.Treasury,noticeMemo,false)
+ noticeCache=noticeCache.WithBlockHeight(noticeCache.BlockHeight()+1).WithBlockTime(noticeCache.BlockTime().Add(time.Second))
+ if err:=app.runIndependenceLifecycle(noticeCache,nc);err!=nil{t.Fatal(err)}
+ command(noticeCache,state.Treasury,noticeMemo,true)
+ command(noticeCache,state.Treasury,recoverMemo,false)
+ ns,err=app.independenceState(noticeCache,valName);if err!=nil{t.Fatal(err)}
+ ns.Clock.NoticeSeconds=int64(yespolicy.CurePeriod/time.Second)-1
+ if err:=app.saveIndependenceState(noticeCache,valName,ns);err!=nil{t.Fatal(err)}
+ noticeCache=noticeCache.WithBlockHeight(noticeCache.BlockHeight()+1).WithBlockTime(noticeCache.BlockTime().Add(time.Second))
+ if err:=app.runIndependenceLifecycle(noticeCache,nc);err!=nil{t.Fatal(err)}
+ cured,_:=noticeCache.CacheContext()
+ if err:=app.StakingKeeper.Unjail(cured,cons);err!=nil{t.Fatal(err)}
+ if err:=app.runIndependenceLifecycle(cured,nc);err!=nil{t.Fatal(err)}
+ command(cured,state.Treasury,recoverMemo,false)
+ ns,err=app.independenceState(cured,valName);if err!=nil||ns.Clock.NoticeID!=""{t.Fatal("verified recovery did not clear notice")}
+ command(noticeCache,state.Treasury,recoverMemo,true)
  // A voluntary exit is restricted to the operator's current generation.
  command(cache,owner,"exit:"+strings.Repeat("b",64),false)
  command(cache,owner,"exit:genesis",true)
@@ -70,6 +139,7 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  u,err:=app.StakingKeeper.GetUnbondingDelegation(cache,fund,val);if err!=nil||len(u.Entries)!=1{t.Fatalf("missing pending exit: %v",err)}
  principal:=atom.MulRaw(999999)
  if !u.Entries[0].Balance.Equal(principal){t.Fatal("unexpected principal")}
+ view,err=app.independenceSnapshot(cache);if err!=nil||view.Treasury.PendingUnbonding!=principal.String()||view.Treasury.Available!=seed.String()||view.Treasury.LossOrRounding!="0"{t.Fatalf("pending snapshot mismatch: %v",err)}
  before,err:=app.independenceReserve(cache);if err!=nil||before!=reserve{t.Fatal("pending unbonding became spendable")}
  // Mature only through native staking EndBlock, then record and reconcile.
  mature:=cache.WithBlockHeight(cache.BlockHeight()+1).WithBlockTime(u.Entries[0].CompletionTime.Add(time.Second)).WithEventManager(sdk.NewEventManager())
@@ -130,6 +200,7 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  n,_:=sdkmath.NewIntFromString(amount)
  after,err=app.independenceReserve(mature);if err!=nil||after.Available!=seed.Add(principal).Sub(n).String()||after.Deployed!=amount{t.Fatalf("recycled budget mismatch: %v",err)}
  if !app.BankKeeper.GetSupply(mature,yesDenom).Amount.Equal(supply){t.Fatal("independence changed total supply")}
+ view,err=app.independenceSnapshot(mature);if err!=nil||view.Treasury.Available!=after.Available||view.Treasury.LossOrRounding!="0"{t.Fatalf("readmitted snapshot mismatch: %v",err)}
  // New module delegation must not contribute to legislative chain tally.
  // When bonded, the operator has only its own 1 YES of eligible power.
  if v.IsBonded(){
