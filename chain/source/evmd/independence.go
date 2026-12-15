@@ -43,6 +43,7 @@ type independenceConsent struct{
  Expires int64 `json:"expires"`
  Status string `json:"status"`
  PriorGeneration string `json:"prior_generation"`
+ Pool string `json:"pool"`
 }
 type independenceOperator struct{
  Generation string `json:"generation"`
@@ -147,7 +148,7 @@ func(app *EVMD) admitIndependence(ctx sdk.Context,c *foundingGenesisConfig,id,va
  if _,ok:=independenceEntry(c,val);ok{return fmt.Errorf("validator already supported or awaiting closure")}
  var consent independenceConsent
  found,err:=app.independenceRead(ctx,independenceKey("consent",id),&consent);if err!=nil{return err}
- if !found||consent.Status!="pending"||consent.Validator!=val||ctx.BlockTime().Unix()>=consent.Expires{return fmt.Errorf("missing or expired operator consent")}
+ if !found||consent.Status!="pending"||consent.Validator!=val||consent.Pool!=pool||ctx.BlockTime().Unix()>=consent.Expires{return fmt.Errorf("missing or expired operator consent")}
  previous,err:=app.independenceState(ctx,val);if err!=nil{return err};if previous.Generation!=consent.PriorGeneration{return fmt.Errorf("consent predates previous program participation")}
  raw,err:=app.independenceValidator(ctx,val);if err!=nil{return err}
  owner,err:=app.AccountKeeper.AddressCodec().BytesToString(raw);if err!=nil||owner!=consent.Owner{return fmt.Errorf("operator consent mismatch")}
@@ -191,7 +192,7 @@ func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
   n,ok:=sdkmath.NewIntFromString(args[2]);if !ok||!n.IsPositive()||n.String()!=args[2]{return ctx,fmt.Errorf("invalid atomic amount")}
   pool:=treasuryPool;if args[0]=="gov-fund"{pool=governancePool}
   if err:=app.fundIndependence(cache,c,owner,n,args[1],pool);err!=nil{return ctx,err}
- case "consent":
+ case "consent","gov-consent":
   if len(args)!=4||!independenceID.MatchString(args[1])||val==c.CompanyValidator{return ctx,fmt.Errorf("invalid consent")}
   if _,ok:=independenceEntry(c,val);ok{return ctx,fmt.Errorf("existing supported allocation")}
   key:=independenceKey("consent",args[1]);if cache.KVStore(app.keys[minttypes.StoreKey]).Has(key){return ctx,fmt.Errorf("consent ID already used")}
@@ -199,7 +200,8 @@ func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
   if err!=nil||strconv.FormatInt(expiry,10)!=args[3]||expiry<=now||expiry-now>int64(30*24*time.Hour/time.Second){return ctx,fmt.Errorf("invalid consent expiry")}
   n,err:=app.independenceAdmissionAmount(cache,sdk.ValAddress(owner));if err!=nil||n!=args[2]{return ctx,fmt.Errorf("consent amount must match live self-bond")}
   previous,err:=app.independenceState(cache,val);if err!=nil{return ctx,err}
-  if err:=app.independenceWrite(cache,key,independenceConsent{msg.FromAddress,val,n,expiry,"pending",previous.Generation});err!=nil{return ctx,err}
+  pool:=treasuryPool;if args[0]=="gov-consent"{pool=governancePool}
+  if err:=app.independenceWrite(cache,key,independenceConsent{Owner:msg.FromAddress,Validator:val,Amount:n,Expires:expiry,Status:"pending",PriorGeneration:previous.Generation,Pool:pool});err!=nil{return ctx,err}
  case "revoke":
   if len(args)!=2||!independenceID.MatchString(args[1]){return ctx,fmt.Errorf("invalid revocation")}
   var consent independenceConsent;key:=independenceKey("consent",args[1]);found,err:=app.independenceRead(cache,key,&consent);if err!=nil{return ctx,err}
