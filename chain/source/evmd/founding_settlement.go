@@ -27,6 +27,7 @@ const buyoutMemoPrefix="yokefellow:buyout:v1:"
 const foundingInterval=7*24*time.Hour
 const personalInterval=24*time.Hour
 var foundingReturnsKey=[]byte("yokefellow/founding-returns/v1")
+var foundingReturnHeightKey=[]byte("yokefellow/founding-return-height/v1")
 var foundingLastKey=[]byte("yokefellow/founding-last/v1")
 var restakePrefix=[]byte("yokefellow/restake/v1/")
 var restakeEnd=[]byte("yokefellow/restake/v10")
@@ -101,6 +102,8 @@ func (app *EVMD) setPersonalRestake(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
 }
 
 func (app *EVMD) settleFoundingValidator(ctx sdk.Context,config *foundingGenesisConfig,e foundingGenesisEntry)error{
+ lifecycle,err:=app.independenceState(ctx,e.ValidatorAddress)
+ if err!=nil{return err};if lifecycle.Phase!="active"{return nil}
  fund,err:=app.foundingFund(ctx,config.FundingAccount)
  if err!=nil{return err}
  raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(e.ValidatorAddress)
@@ -185,6 +188,7 @@ func (app *EVMD) voluntaryFoundingBuyout(ctx sdk.Context,owner string,amount sdk
  if err!=nil{return err}
  for _,entry:=range config.Delegations{
   if entry.ValidatorAddress!=val{continue}
+  lifecycle,err:=app.independenceState(ctx,val);if err!=nil{return err};if lifecycle.Phase!="active"{return fmt.Errorf("program allocation is exiting")}
   cache,write:=ctx.CacheContext()
   if err:=app.settleFoundingValidator(cache,config,entry);err!=nil{return err}
   released,err:=app.replaceFoundingPrincipal(cache,config,entry,owner,amount)
@@ -213,10 +217,11 @@ func (app *EVMD) setVoluntaryBuyout(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
 // Ordinary transfers to the program account are not a funding operation.
 // Distribution must still be able to pay rewards, and staking's native
 // undelegation path releases principal directly from its not-bonded pool.
-func restrictFoundingDeposits(_ context.Context,from,to sdk.AccAddress,_ sdk.Coins)(sdk.AccAddress,error){
+func restrictFoundingDeposits(ctx context.Context,from,to sdk.AccAddress,coins sdk.Coins)(sdk.AccAddress,error){
  if to.Equals(authtypes.NewModuleAddress(foundingModuleName)) &&
   !from.Equals(authtypes.NewModuleAddress(distrtypes.ModuleName)) &&
-  !from.Equals(authtypes.NewModuleAddress(stakingtypes.NotBondedPoolName)){
+  !from.Equals(authtypes.NewModuleAddress(stakingtypes.NotBondedPoolName)) &&
+  !allowedIndependenceDeposit(ctx,from,coins){
   return nil,fmt.Errorf("founding module does not accept ordinary deposits")
  }
  return to,nil
@@ -262,25 +267,22 @@ func (app *EVMD) recordFoundingReturns(ctx sdk.Context,events []abci.Event)error
  fund,err:=app.foundingFund(ctx,config.FundingAccount)
  if err!=nil{return err}
  total:=prior.Add(returned)
- if app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(total){return fmt.Errorf("founding return ledger exceeds liquid principal")}
- ctx.KVStore(app.keys[minttypes.StoreKey]).Set(foundingReturnsKey,[]byte(total.String()))
+ reserve,err:=app.independenceReserve(ctx);if err!=nil{return err}
+ available,ok:=sdkmath.NewIntFromString(reserve.Available);if !ok{return fmt.Errorf("invalid reserve balance")}
+ if app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(total.Add(available)){return fmt.Errorf("founding return ledger exceeds unreserved liquid principal")}
+ store:=ctx.KVStore(app.keys[minttypes.StoreKey]);if raw:=store.Get(foundingReturnHeightKey);raw!=nil{height,err:=strconv.ParseInt(string(raw),10,64);if err!=nil||height>=ctx.BlockHeight(){return fmt.Errorf("duplicate or nonmonotonic return evidence")}}
+ store.Set(foundingReturnsKey,[]byte(total.String()));store.Set(foundingReturnHeightKey,[]byte(strconv.FormatInt(ctx.BlockHeight(),10)))
  return nil
 }
 
-// Return only recorded matured principal. Unrelated balances are never
-// treated as a recovered bond. Keep the ledger until the transfer succeeds.
+// Credit only recorded matured principal to the treasury-owned revolving
+// reserve. Unrelated balances are never treated as a recovered bond. Keep
+// the return ledger until the reserve credit succeeds.
 func (app *EVMD) sweepFoundingReturns(ctx sdk.Context,config *foundingGenesisConfig)error{
- fund,err:=app.foundingFund(ctx,config.FundingAccount)
- if err!=nil{return err}
- state,err:=app.readYESIssuance(ctx)
- if err!=nil{return err}
- if state==nil{return fmt.Errorf("missing issuance state")}
- treasury,err:=app.yesTreasury(ctx,state.Treasury)
- if err!=nil{return err}
  amount,err:=app.foundingReturns(ctx)
  if err!=nil{return err}
  if !amount.IsPositive(){return nil}
- if err:=app.BankKeeper.SendCoins(ctx,fund,treasury,sdk.NewCoins(sdk.NewCoin(yesDenom,amount)));err!=nil{return err}
+ if err:=app.creditIndependenceReturn(ctx,config,amount);err!=nil{return err}
  ctx.KVStore(app.keys[minttypes.StoreKey]).Delete(foundingReturnsKey)
  return nil
 }
@@ -332,6 +334,8 @@ func (app *EVMD) runRewardSettlement(ctx sdk.Context)error{
  // Matured unbondings arrive after staking EndBlock; return on the next block.
  cache,write:=ctx.CacheContext()
  if err:=app.sweepFoundingReturns(cache,config);err==nil{write()}else{ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_founding_return_skipped"))}
+ lifecycleCache,lifecycleWrite:=ctx.CacheContext()
+ if err:=app.runIndependenceLifecycle(lifecycleCache,config);err!=nil{return err};lifecycleWrite()
  store:=ctx.KVStore(app.keys[minttypes.StoreKey])
  last:=time.Time{}
  if raw:=store.Get(foundingLastKey);raw!=nil{
@@ -384,5 +388,6 @@ func (app *EVMD) rewardSettlementPostHandler(ctx sdk.Context,tx sdk.Tx,simulate,
  memo,ok:=tx.(sdk.TxWithMemo)
  if ok&&strings.HasPrefix(memo.GetMemo(),restakeMemoPrefix){return app.setPersonalRestake(ctx,tx)}
  if ok&&strings.HasPrefix(memo.GetMemo(),buyoutMemoPrefix){return app.setVoluntaryBuyout(ctx,tx)}
+ if ok&&strings.HasPrefix(memo.GetMemo(),independencePrefix){return app.independenceCommand(ctx,tx)}
  return app.yesIssuancePostHandler(ctx,tx,simulate,success)
 }
