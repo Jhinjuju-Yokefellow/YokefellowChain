@@ -1,0 +1,49 @@
+name: Publish verified governance candidate
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-governance-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-governance-rc2
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CANDIDATE_SHA: 6c60d930526fb76cbb058cf6362c10dd2120df4f
+      CANDIDATE_RUN: '49483949218'
+      ARCHIVE_SHA: 0480b91e97b5b3e64c775140c6c6435d90d90db01ee89191de7f0366103e016c
+      BINARY_SHA: 03749d8478164ea56b435af05acc4ca7a244186276a70b5daf3ba1a115e94a71
+    steps:
+      - name: Verify and publish existing artifact (no rebuild)
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$CANDIDATE_RUN" | jq -e --arg sha "$CANDIDATE_SHA" '.head_sha == $sha and .conclusion == "success" and .status == "completed" and .path == ".github/workflows/mainnet-candidate.yml"'
+          gh api "repos/$GH_REPO/compare/$CANDIDATE_SHA...main" | jq -e '.status == "ahead" or .status == "identical"'
+          mkdir -p "$RUNNER_TEMP/candidate"
+          cd "$RUNNER_TEMP/candidate"
+          gh run download "$CANDIDATE_RUN" -n "yokefellow-mainnet-linux-amd64-$CANDIDATE_SHA"
+          printf '%s  %s\n' "$ARCHIVE_SHA" yokefellow-mainnet-linux-amd64.tar.gz | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          tar -xzf yokefellow-mainnet-linux-amd64.tar.gz
+          (
+            cd yokefellow-mainnet-linux-amd64
+            sha256sum -c SHA256SUMS
+            printf '%s  evmd\n' "$BINARY_SHA" | sha256sum -c -
+            jq -e --arg sha "$CANDIDATE_SHA" --arg binary "$BINARY_SHA" '.source_commit == $sha and .binary_sha256 == $binary and .status == "CANDIDATE_NOT_LAUNCH_APPROVAL"' manifest.json
+          )
+          if gh release view v1.0.0-rc.2 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 1
+          fi
+          printf '%s\n' 'Verified pre-genesis release candidate, not launch authorization.' '' 'Excludes protocol-owned founding stake from governance votes and quorum without changing consensus, issuance, rewards or buyout.' 'Supports reviewed secure validator networking alternatives to the recommended two-sentry architecture.' '' "Source: $CANDIDATE_SHA" "Verification: https://github.com/$GH_REPO/actions/runs/$CANDIDATE_RUN" "Archive SHA-256: $ARCHIVE_SHA" "Binary SHA-256: $BINARY_SHA" '' 'All eight founding-set sizes passed offline InitChain and governance regression checks. Live consensus, independent security review, final operator agreements and permanent genesis remain pending. Do not start a permanent node.' > notes.md
+          gh release create v1.0.0-rc.2 yokefellow-mainnet-linux-amd64.tar.gz SHA256SUMS --target "$CANDIDATE_SHA" --title 'Yokefellow mainnet v1.0.0-rc.2' --notes-file notes.md --prerelease --latest=false
