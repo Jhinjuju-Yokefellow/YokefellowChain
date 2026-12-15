@@ -1,0 +1,282 @@
+package evmd
+
+import (
+ "bytes"
+ "context"
+ "encoding/json"
+ "errors"
+ "fmt"
+ "regexp"
+ "strconv"
+ "strings"
+ "time"
+
+ sdkmath "cosmossdk.io/math"
+ sdk "github.com/cosmos/cosmos-sdk/types"
+ banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+ minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
+ stakingkeeper "github.com/cosmos/cosmos-sdk/x/staking/keeper"
+ stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
+ "github.com/cosmos/evm/evmd/yespolicy"
+)
+
+// Native protocol candidate. All operations are authorized by successfully
+// authenticated SDK MsgSend self-transfers; no EVM or authz wrapper path.
+const independencePrefix="yokefellow:independence:v1:"
+var independenceReserveKey=[]byte("yokefellow/independence/reserve/v1")
+var independenceID=regexp.MustCompile("^[a-f0-9]{64}$")
+const maxObservationGap=int64(60)
+
+type independenceDepositKey struct{}
+type independenceDeposit struct{ Sender sdk.AccAddress; Amount sdkmath.Int }
+func allowedIndependenceDeposit(ctx context.Context,from sdk.AccAddress,coins sdk.Coins)bool{
+ grant,ok:=ctx.Value(independenceDepositKey{}).(independenceDeposit)
+ return ok&&from.Equals(grant.Sender)&&len(coins)==1&&coins[0].Denom==yesDenom&&coins[0].Amount.Equal(grant.Amount)
+}
+type independenceConsent struct{
+ Owner string `json:"owner"`
+ Validator string `json:"validator"`
+ Amount string `json:"amount"`
+ Expires int64 `json:"expires"`
+ Status string `json:"status"`
+}
+type independenceOperator struct{
+ Generation string `json:"generation"`
+ Phase string `json:"phase"`
+ Clock yespolicy.Inactivity `json:"clock"`
+ LastTime int64 `json:"last_time"`
+ LastHeight int64 `json:"last_height"`
+ WasInactive bool `json:"was_inactive"`
+}
+func independenceKey(kind,id string)[]byte{return []byte("yokefellow/independence/v1/"+kind+"/"+id)}
+func(app *EVMD) independenceRead(ctx sdk.Context,key []byte,out any)(bool,error){
+ raw:=ctx.KVStore(app.keys[minttypes.StoreKey]).Get(key);if raw==nil{return false,nil}
+ return true,json.Unmarshal(raw,out)
+}
+func(app *EVMD) independenceWrite(ctx sdk.Context,key []byte,value any)error{
+ raw,err:=json.Marshal(value);if err!=nil{return err};ctx.KVStore(app.keys[minttypes.StoreKey]).Set(key,raw);return nil
+}
+func(app *EVMD) independenceReserve(ctx sdk.Context)(yespolicy.RevolvingReserve,error){
+ r:=yespolicy.NewRevolvingReserve();_,err:=app.independenceRead(ctx,independenceReserveKey,&r);if err!=nil{return r,err};return r,r.Validate()
+}
+func(app *EVMD) independenceState(ctx sdk.Context,val string)(independenceOperator,error){
+ s:=independenceOperator{Generation:"genesis",Phase:"active"};_,err:=app.independenceRead(ctx,independenceKey("operator",val),&s);return s,err
+}
+func(app *EVMD) saveIndependenceState(ctx sdk.Context,val string,s independenceOperator)error{return app.independenceWrite(ctx,independenceKey("operator",val),s)}
+func independenceEntry(config *foundingGenesisConfig,val string)(int,bool){
+ for i,e:=range config.Delegations{if e.ValidatorAddress==val{return i,true}};return 0,false
+}
+func(app *EVMD) saveIndependenceRegistry(ctx sdk.Context,c *foundingGenesisConfig)error{return app.independenceWrite(ctx,foundingRegistryKey,c)}
+func(app *EVMD) independenceValidator(ctx sdk.Context,val string)(sdk.ValAddress,error){
+ raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(val);if err!=nil{return nil,err}
+ canonical,err:=app.StakingKeeper.ValidatorAddressCodec().BytesToString(raw);if err!=nil||canonical!=val{return nil,fmt.Errorf("noncanonical validator")}
+ return sdk.ValAddress(raw),nil
+}
+func(app *EVMD) independenceTombstoned(ctx sdk.Context,v stakingtypes.Validator)(bool,error){
+ addr,err:=v.GetConsAddr();if err!=nil{return false,err};return app.SlashingKeeper.IsTombstoned(ctx,addr),nil
+}
+func(app *EVMD) independenceAdmissionAmount(ctx sdk.Context,val sdk.ValAddress)(string,error){
+ v,err:=app.StakingKeeper.GetValidator(ctx,val);if err!=nil{return "",err}
+ tombstone,err:=app.independenceTombstoned(ctx,v);if err!=nil{return "",err}
+ if v.Jailed||tombstone{return "",fmt.Errorf("jailed or tombstoned validator cannot be admitted")}
+ d,err:=app.StakingKeeper.GetDelegation(ctx,sdk.AccAddress(val),val);if err!=nil{return "",err}
+ return yespolicy.AdmissionAmount(v.TokensFromShares(d.Shares).TruncateInt().String())
+}
+func(app *EVMD) fundIndependence(ctx sdk.Context,c *foundingGenesisConfig,treasury sdk.AccAddress,amount sdkmath.Int,id string)error{
+ if !independenceID.MatchString(id){return fmt.Errorf("invalid funding ID")}
+ store:=ctx.KVStore(app.keys[minttypes.StoreKey]);key:=independenceKey("funding",id);if store.Has(key){return fmt.Errorf("funding ID already used")}
+ reserve,err:=app.independenceReserve(ctx);if err!=nil{return err};if err:=reserve.Fund(amount.String());err!=nil{return err}
+ fund,err:=app.foundingFund(ctx,c.FundingAccount);if err!=nil{return err}
+ before:=app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount
+ supply:=app.BankKeeper.GetSupply(ctx,yesDenom).Amount
+ // Narrow, in-process capability; cannot be passed by a user transaction.
+ grant:=ctx.WithValue(independenceDepositKey{},independenceDeposit{treasury,amount})
+ if err:=app.BankKeeper.SendCoins(grant,treasury,fund,sdk.NewCoins(sdk.NewCoin(yesDenom,amount)));err!=nil{return err}
+ after:=app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount
+ available,ok:=sdkmath.NewIntFromString(reserve.Available)
+ if !ok||!after.Equal(before.Add(amount))||after.LT(available)||!app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){return fmt.Errorf("funding custody mismatch")}
+ if err:=app.independenceWrite(ctx,independenceReserveKey,reserve);err!=nil{return err}
+ store.Set(key,[]byte(amount.String()))
+ ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_funded",sdk.NewAttribute("id",id),sdk.NewAttribute("amount_yoke",amount.String())))
+ return nil
+}
+
+// Called only on the existing verified EndBlock return ledger. Keep actual
+// recovered principal in the same no-signer module as a treasury-owned
+// revolving reserve. Other module balances are not available capital.
+func(app *EVMD) creditIndependenceReturn(ctx sdk.Context,c *foundingGenesisConfig,amount sdkmath.Int)error{
+ reserve,err:=app.independenceReserve(ctx);if err!=nil{return err};if err:=reserve.Recover(amount.String());err!=nil{return err}
+ fund,err:=app.foundingFund(ctx,c.FundingAccount);if err!=nil{return err}
+ available,ok:=sdkmath.NewIntFromString(reserve.Available)
+ if !ok||app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(available){return fmt.Errorf("recovered reserve exceeds actual liquid balance")}
+ if err:=app.independenceWrite(ctx,independenceReserveKey,reserve);err!=nil{return err}
+ ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_recovered",sdk.NewAttribute("amount_yoke",amount.String())))
+ return nil
+}
+func(app *EVMD) admitIndependence(ctx sdk.Context,c *foundingGenesisConfig,id,val string)error{
+ if !independenceID.MatchString(id){return fmt.Errorf("invalid admission ID")}
+ if val==c.CompanyValidator||len(c.Delegations)>=yespolicy.MaxSupportedValidators{return fmt.Errorf("ineligible validator or supported registry full")}
+ if _,ok:=independenceEntry(c,val);ok{return fmt.Errorf("validator already supported or awaiting closure")}
+ var consent independenceConsent
+ found,err:=app.independenceRead(ctx,independenceKey("consent",id),&consent);if err!=nil{return err}
+ if !found||consent.Status!="pending"||consent.Validator!=val||ctx.BlockTime().Unix()>=consent.Expires{return fmt.Errorf("missing or expired operator consent")}
+ raw,err:=app.independenceValidator(ctx,val);if err!=nil{return err}
+ owner,err:=app.AccountKeeper.AddressCodec().BytesToString(raw);if err!=nil||owner!=consent.Owner{return fmt.Errorf("operator consent mismatch")}
+ fund,err:=app.foundingFund(ctx,c.FundingAccount);if err!=nil{return err}
+ if fund.Equals(sdk.AccAddress(raw)){return fmt.Errorf("invalid module operator")}
+ if _,err:=app.StakingKeeper.GetDelegation(ctx,fund,raw);!errors.Is(err,stakingtypes.ErrNoDelegation){return fmt.Errorf("existing module delegation or unavailable state: %v",err)}
+ if _,err:=app.StakingKeeper.GetUnbondingDelegation(ctx,fund,raw);!errors.Is(err,stakingtypes.ErrNoUnbondingDelegation){return fmt.Errorf("existing pending program return or unavailable state: %v",err)}
+ amount,err:=app.independenceAdmissionAmount(ctx,raw);if err!=nil||amount!=consent.Amount{return fmt.Errorf("self-bond changed; obtain new consent")}
+ n,ok:=sdkmath.NewIntFromString(amount);if !ok||!n.IsPositive(){return fmt.Errorf("invalid admission amount")}
+ reserve,err:=app.independenceReserve(ctx);if err!=nil{return err};if reserve.Funded=="0"{return fmt.Errorf("initial treasury reserve not funded")}
+ if err:=reserve.Deploy(amount);err!=nil{return err}
+ before:=app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount;supply:=app.BankKeeper.GetSupply(ctx,yesDenom).Amount
+ if before.LT(n){return fmt.Errorf("insufficient escrow")}
+ if _,err:=stakingkeeper.NewMsgServerImpl(app.StakingKeeper).Delegate(ctx,&stakingtypes.MsgDelegate{DelegatorAddress:c.FundingAccount,ValidatorAddress:val,Amount:sdk.NewCoin(yesDenom,n)});err!=nil{return err}
+ v,err:=app.StakingKeeper.GetValidator(ctx,raw);if err!=nil{return err}
+ d,err:=app.StakingKeeper.GetDelegation(ctx,fund,raw);if err!=nil{return err}
+ available,ok:=sdkmath.NewIntFromString(reserve.Available)
+ if !ok||!v.TokensFromShares(d.Shares).TruncateInt().Equal(n)||!app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.Equal(before.Sub(n))||before.Sub(n).LT(available)||!app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){return fmt.Errorf("admission custody or delegation mismatch")}
+ c.Delegations=append(c.Delegations,foundingGenesisEntry{ValidatorAddress:val,Amount:amount,Target:yespolicy.SupportedBond})
+ if err:=app.saveIndependenceRegistry(ctx,c);err!=nil{return err};if err:=app.independenceWrite(ctx,independenceReserveKey,reserve);err!=nil{return err}
+ consent.Status="used";if err:=app.independenceWrite(ctx,independenceKey("consent",id),consent);err!=nil{return err}
+ if err:=app.saveIndependenceState(ctx,val,independenceOperator{Generation:id,Phase:"active"});err!=nil{return err}
+ ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_admitted",sdk.NewAttribute("validator",val),sdk.NewAttribute("generation",id),sdk.NewAttribute("amount_yoke",amount)))
+ return nil
+}
+func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error){
+ if ctx.ChainID()!="yokefellow-1"{return ctx,fmt.Errorf("independence unavailable")}
+ memo,ok:=tx.(sdk.TxWithMemo);if !ok{return ctx,fmt.Errorf("missing memo")}
+ args:=strings.Split(strings.TrimPrefix(memo.GetMemo(),independencePrefix),":")
+ msgs:=tx.GetMsgs();if len(msgs)!=1{return ctx,fmt.Errorf("one signed self-transfer required")}
+ msg,ok:=msgs[0].(*banktypes.MsgSend)
+ if !ok||msg.FromAddress!=msg.ToAddress||len(msg.Amount)!=1||msg.Amount[0].Denom!=yesDenom||!msg.Amount[0].Amount.Equal(sdkmath.OneInt()){return ctx,fmt.Errorf("invalid independence authorization")}
+ cache,write:=ctx.CacheContext()
+ c,err:=app.foundingConfig(cache);if err!=nil{return ctx,err};if c==nil{return ctx,fmt.Errorf("missing founding configuration")}
+ owner,err:=app.yesTreasury(cache,msg.FromAddress);if err!=nil{return ctx,err}
+ issuance,err:=app.readYESIssuance(cache);if err!=nil{return ctx,err};if issuance==nil{return ctx,fmt.Errorf("missing issuance state")}
+ treasury:=msg.FromAddress==issuance.Treasury
+ val,err:=app.StakingKeeper.ValidatorAddressCodec().BytesToString(owner);if err!=nil{return ctx,err}
+ switch args[0]{
+ case "fund":
+  if !treasury||len(args)!=3{return ctx,fmt.Errorf("treasury funding authorization required")}
+  n,ok:=sdkmath.NewIntFromString(args[2]);if !ok||!n.IsPositive()||n.String()!=args[2]{return ctx,fmt.Errorf("invalid atomic amount")}
+  if err:=app.fundIndependence(cache,c,owner,n,args[1]);err!=nil{return ctx,err}
+ case "consent":
+  if len(args)!=4||!independenceID.MatchString(args[1])||val==c.CompanyValidator{return ctx,fmt.Errorf("invalid consent")}
+  if _,ok:=independenceEntry(c,val);ok{return ctx,fmt.Errorf("existing supported allocation")}
+  key:=independenceKey("consent",args[1]);if cache.KVStore(app.keys[minttypes.StoreKey]).Has(key){return ctx,fmt.Errorf("consent ID already used")}
+  expiry,err:=strconv.ParseInt(args[3],10,64);now:=cache.BlockTime().Unix()
+  if err!=nil||strconv.FormatInt(expiry,10)!=args[3]||expiry<=now||expiry-now>int64(30*24*time.Hour/time.Second){return ctx,fmt.Errorf("invalid consent expiry")}
+  n,err:=app.independenceAdmissionAmount(cache,sdk.ValAddress(owner));if err!=nil||n!=args[2]{return ctx,fmt.Errorf("consent amount must match live self-bond")}
+  if err:=app.independenceWrite(cache,key,independenceConsent{msg.FromAddress,val,n,expiry,"pending"});err!=nil{return ctx,err}
+ case "revoke":
+  if len(args)!=2||!independenceID.MatchString(args[1]){return ctx,fmt.Errorf("invalid revocation")}
+  var consent independenceConsent;key:=independenceKey("consent",args[1]);found,err:=app.independenceRead(cache,key,&consent);if err!=nil{return ctx,err}
+  if !found||consent.Owner!=msg.FromAddress||consent.Status!="pending"{return ctx,fmt.Errorf("consent not revocable")}
+  consent.Status="revoked";if err:=app.independenceWrite(cache,key,consent);err!=nil{return ctx,err}
+ case "admit":
+  if !treasury||len(args)!=3{return ctx,fmt.Errorf("treasury admission authorization required")}
+  if err:=app.admitIndependence(cache,c,args[1],args[2]);err!=nil{return ctx,err}
+ case "exit","notice","recover":
+  action:=args[0];target:=val;generation:=""
+  if action=="exit"{if len(args)!=2{return ctx,fmt.Errorf("invalid departure")};generation=args[1]}else{
+   if !treasury||(action=="notice"&&len(args)!=4)||(action=="recover"&&len(args)!=3){return ctx,fmt.Errorf("treasury review authorization required")}
+   target=args[1];generation=args[2]
+  }
+  if _,ok:=independenceEntry(c,target);!ok{return ctx,fmt.Errorf("not a supported operator")}
+  s,err:=app.independenceState(cache,target);if err!=nil{return ctx,err};if s.Generation!=generation||s.Phase!="active"{return ctx,fmt.Errorf("stale generation or departure already requested")}
+  if action!="exit"{
+   raw,err:=app.independenceValidator(cache,target);if err!=nil{return ctx,err};v,err:=app.StakingKeeper.GetValidator(cache,raw);if err!=nil{return ctx,err}
+   if v.IsBonded()&&!v.Jailed{return ctx,fmt.Errorf("validator is currently active")}
+  }
+  if action=="notice"{if !independenceID.MatchString(args[3]){return ctx,fmt.Errorf("notice evidence digest required")};if err:=s.Clock.Notice(args[3]);err!=nil{return ctx,err}}else{
+   if action=="recover"&&!s.Clock.Recoverable(){return ctx,fmt.Errorf("inactivity and cure period incomplete")}
+   s.Phase="exit_requested"
+  }
+  if err:=app.saveIndependenceState(cache,target,s);err!=nil{return ctx,err}
+  cache.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_"+action,sdk.NewAttribute("validator",target),sdk.NewAttribute("generation",generation)))
+ default:return ctx,fmt.Errorf("unknown independence command")
+ }
+ write();return ctx,nil
+}
+
+// Exit only the module's shares. Final rewards use the existing split. The
+// replacement portion is liquid only on verified permanent disqualification.
+// For temporary jail/inactivity, the normal staking keeper must accept the
+// replacement or the whole cached exit retries later without partial payment.
+func(app *EVMD) settleIndependenceExit(ctx sdk.Context,c *foundingGenesisConfig,e foundingGenesisEntry,s independenceOperator)error{
+ fund,err:=app.foundingFund(ctx,c.FundingAccount);if err!=nil{return err}
+ val,err:=app.independenceValidator(ctx,e.ValidatorAddress);if err!=nil{return err}
+ d,err:=app.StakingKeeper.GetDelegation(ctx,fund,val)
+ if errors.Is(err,stakingtypes.ErrNoDelegation){s.Phase="recovering";return app.saveIndependenceState(ctx,e.ValidatorAddress,s)};if err!=nil{return err}
+ v,err:=app.StakingKeeper.GetValidator(ctx,val);if err!=nil{return err}
+ tombstone,err:=app.independenceTombstoned(ctx,v);if err!=nil{return err}
+ operator:=sdk.AccAddress(val);owner,err:=app.AccountKeeper.AddressCodec().BytesToString(operator);if err!=nil{return err}
+ withdraw,err:=app.DistrKeeper.GetDelegatorWithdrawAddr(ctx,fund);if err!=nil{return err};if !bytes.Equal(withdraw,fund){return fmt.Errorf("funding withdrawal address changed")}
+ supply:=app.BankKeeper.GetSupply(ctx,yesDenom).Amount
+ principal:=v.TokensFromShares(d.Shares).TruncateInt()
+ rewards,err:=app.DistrKeeper.WithdrawDelegationRewards(ctx,fund,val);if err!=nil{return err}
+ net:=rewards.AmountOf(yesDenom)
+ replacement:=sdkmath.ZeroInt()
+ if net.IsPositive(){
+  plan,err:=yespolicy.PlanFoundingBuyout(net.BigInt(),principal.BigInt());if err!=nil{return err}
+  if !tombstone{replacement=sdkmath.NewIntFromBigInt(plan.ReplacementBond)}
+  if err:=app.BankKeeper.SendCoins(ctx,fund,operator,sdk.NewCoins(sdk.NewCoin(yesDenom,net)));err!=nil{return err}
+  if replacement.IsPositive(){
+   if _,err:=stakingkeeper.NewMsgServerImpl(app.StakingKeeper).Delegate(ctx,&stakingtypes.MsgDelegate{DelegatorAddress:owner,ValidatorAddress:e.ValidatorAddress,Amount:sdk.NewCoin(yesDenom,replacement)});err!=nil{return err}
+  }
+ }
+ // Re-read module delegation after the reward/replacement hooks.
+ d,err=app.StakingKeeper.GetDelegation(ctx,fund,val);if err!=nil{return err}
+ _,released,err:=app.StakingKeeper.Undelegate(ctx,fund,val,d.Shares);if err!=nil{return err}
+ if _,err:=app.StakingKeeper.GetDelegation(ctx,fund,val);!errors.Is(err,stakingtypes.ErrNoDelegation){return fmt.Errorf("module shares remain after exit")}
+ if !app.BankKeeper.GetSupply(ctx,yesDenom).Amount.Equal(supply){return fmt.Errorf("exit changed YES supply")}
+ reserve,err:=app.independenceReserve(ctx);if err!=nil{return err};available,ok:=sdkmath.NewIntFromString(reserve.Available)
+ if !ok||app.BankKeeper.GetBalance(ctx,fund,yesDenom).Amount.LT(available){return fmt.Errorf("exit consumed revolving escrow")}
+ s.Phase="recovering";if err:=app.saveIndependenceState(ctx,e.ValidatorAddress,s);err!=nil{return err}
+ ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_exit_settled",sdk.NewAttribute("validator",e.ValidatorAddress),sdk.NewAttribute("generation",s.Generation),sdk.NewAttribute("net_yoke",net.String()),sdk.NewAttribute("replacement_yoke",replacement.String()),sdk.NewAttribute("unbonding_yoke",released.String())))
+ return nil
+}
+
+// The registry is capped at 100 live or recovering allocations. Each block
+// observes each entry, but attempts at most one expensive exit, round-robin.
+// Closure occurs only once no module shares or pending unbondings remain.
+// Historical generation records are retained, allowing fresh reapplication.
+func(app *EVMD) runIndependenceLifecycle(ctx sdk.Context,c *foundingGenesisConfig)error{
+ if len(c.Delegations)>yespolicy.MaxSupportedValidators{return fmt.Errorf("supported registry exceeds cap")}
+ fund,err:=app.foundingFund(ctx,c.FundingAccount);if err!=nil{return err}
+ kept:=make([]foundingGenesisEntry,0,len(c.Delegations))
+ selected:=-1;if len(c.Delegations)>0{selected=int(ctx.BlockHeight()%int64(len(c.Delegations)))}
+ for i,e:=range c.Delegations{
+  s,err:=app.independenceState(ctx,e.ValidatorAddress);if err!=nil{return err}
+  val,err:=app.independenceValidator(ctx,e.ValidatorAddress);if err!=nil{return err}
+  _,dErr:=app.StakingKeeper.GetDelegation(ctx,fund,val);if dErr!=nil&&!errors.Is(dErr,stakingtypes.ErrNoDelegation){return dErr}
+  if errors.Is(dErr,stakingtypes.ErrNoDelegation){
+   _,uErr:=app.StakingKeeper.GetUnbondingDelegation(ctx,fund,val)
+   if errors.Is(uErr,stakingtypes.ErrNoUnbondingDelegation){
+    s.Phase="closed";if err:=app.independenceWrite(ctx,independenceKey("history",e.ValidatorAddress+"/"+s.Generation),s);err!=nil{return err}
+    if err:=app.saveIndependenceState(ctx,e.ValidatorAddress,s);err!=nil{return err}
+    continue
+   }
+   if uErr!=nil{return uErr};s.Phase="recovering"
+  }
+  if s.Phase=="active"{
+   v,err:=app.StakingKeeper.GetValidator(ctx,val);if err!=nil{return err}
+   inactive:=v.Jailed||!v.IsBonded()
+   delta:=int64(0);now:=ctx.BlockTime().Unix()
+   if inactive&&s.WasInactive&&ctx.BlockHeight()==s.LastHeight+1&&now>=s.LastTime&&now-s.LastTime<=maxObservationGap{delta=now-s.LastTime}
+   if err:=s.Clock.Observe(inactive,delta);err!=nil{return err}
+   s.LastTime=now;s.LastHeight=ctx.BlockHeight();s.WasInactive=inactive
+   tombstone,err:=app.independenceTombstoned(ctx,v);if err!=nil{return err};if tombstone{s.Phase="exit_requested"}
+  }
+  if err:=app.saveIndependenceState(ctx,e.ValidatorAddress,s);err!=nil{return err}
+  if s.Phase=="exit_requested"&&i==selected{
+   cache,write:=ctx.CacheContext()
+   if err:=app.settleIndependenceExit(cache,c,e,s);err==nil{write()}else{ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_exit_pending",sdk.NewAttribute("validator",e.ValidatorAddress)))}
+  }
+  kept=append(kept,e)
+ }
+ if len(kept)!=len(c.Delegations){c.Delegations=kept;return app.saveIndependenceRegistry(ctx,c)}
+ return nil
+}
