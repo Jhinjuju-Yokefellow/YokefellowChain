@@ -49,6 +49,7 @@ func TestYokefellowFoundingInit(t *testing.T){
  if totalPower!=int64(expected)*1_000_000{t.Fatalf("unexpected total voting power: %d",totalPower)}
  t.Logf("verified %d distinct validators, %d total voting power",expected,totalPower)
  ctx:=app.NewContextLegacy(false,cmtproto.Header{ChainID:g.ChainID,Height:1,Time:g.GenesisTime})
+ app.CheckFoundingGovernanceFixture(t,ctx)
  app.CheckFoundingReplacementFixture(t,ctx)
  app.CheckFoundingRewardFixture(t,ctx)
  if expected==5{app.CheckFoundingSignedFixture(t,ctx)}

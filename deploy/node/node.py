@@ -135,10 +135,13 @@ def configure(home, a, genesis):
         raise ValueError("Invalid private peer ID.")
     is_validator = a.role == "validator"
     local=getattr(a,"bootstrap_local",False)
+    reviewed=getattr(a,"validator_network","sentries")=="reviewed"
+    if reviewed and (not is_validator or local):
+        raise ValueError("Reviewed validator networking is only for non-bootstrap validators.")
     if local and is_validator:
         if not ids or any(p.split("@",1)[1].rsplit(":",1)[0]!="127.0.0.1" for p in a.peer) or a.sentry_ip!=["127.0.0.1"]:
             raise ValueError("Local bootstrap validators must use loopback peers only.")
-    elif is_validator and (len(ids) < 2 or len(set(a.sentry_ip)) < 2):
+    elif is_validator and not reviewed and (len(ids) < 2 or len(set(a.sentry_ip)) < 2):
         raise ValueError("Validators require at least two sentry peers and distinct source IPv4 addresses.")
     if a.role != "sentry" and hidden:
         raise ValueError("Only sentries accept --private-peer-id.")
@@ -153,7 +156,7 @@ def configure(home, a, genesis):
     set_toml(home/"config/config.toml", {
         ("rpc","laddr"):f"tcp://127.0.0.1:{port(26657)}", ("rpc","unsafe"):False,
         ("rpc","cors_allowed_origins"):[],
-        ("p2p","laddr"):f"tcp://{'127.0.0.1' if local and is_validator else '0.0.0.0'}:{port(26656)}",
+        ("p2p","laddr"):f"tcp://{'127.0.0.1' if is_validator and (local or (reviewed and not a.sentry_ip)) else '0.0.0.0'}:{port(26656)}",
         ("p2p","allow_duplicate_ip"):local,
         ("rpc","pprof_laddr"):"",
         ("p2p","external_address"):a.external_address or "",
@@ -208,7 +211,7 @@ def firewall(a):
     allowed = ""
     if a.role=="validator":
         ips = ", ".join(str(ipaddress.IPv4Address(ip)) for ip in a.sentry_ip)
-        allowed = f"    ip saddr {{ {ips} }} tcp dport {port(26656)} accept\n    tcp dport {port(26656)} drop\n"
+        allowed = (f"    ip saddr {{ {ips} }} tcp dport {port(26656)} accept\n" if ips else "") + f"    tcp dport {port(26656)} drop\n"
     table="yokefellow" if INSTANCE is None else "yf_"+INSTANCE.replace("-","_")
     blocked=", ".join(str(port(n)) for n in (26657,26658,26660,8545,8546,1317,9090,9091,8100,6060))
     return (f"table inet {table} {{\n  chain input {{\n    type filter hook input priority -10; policy accept;\n"
@@ -337,7 +340,7 @@ def install(a):
     run("runuser","-u",USER,"--",binary,"genesis","validate-genesis","--home",staging)
     os.rename(staging,HOME)
     CONF.mkdir(mode=0o755,parents=True,exist_ok=True)
-    settings={"role":a.role,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,"bootstrap_local":a.bootstrap_local,
+    settings={"role":a.role,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,"bootstrap_local":a.bootstrap_local,"validator_network":getattr(a,"validator_network","sentries"),
               "genesis_sha":a.genesis_sha.lower(),"binary":str(binary),"binary_sha":a.binary_sha.lower(),
               "min_gas_prices":a.min_gas_prices,"approved_upgrade":None}
     put_json(CONF/"node.json",settings)
@@ -538,6 +541,7 @@ def main():
     i.add_argument("--peer",action="append",default=[])
     i.add_argument("--private-peer-id",action="append",default=[])
     i.add_argument("--sentry-ip",action="append",default=[])
+    i.add_argument("--validator-network",choices=["sentries","reviewed"],default="sentries",help="Reviewed alternative: trusted persistent peers, optional inbound IPv4 allowlist; no inbound P2P without allowlist")
     i.add_argument("--external-address")
     sp=sub.add_parser("sentry-peers");sp.add_argument("--peer",action="append",required=True);sp.add_argument("--private-peer-id",action="append",required=True)
     sub.add_parser("run")

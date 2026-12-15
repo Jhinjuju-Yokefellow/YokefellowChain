@@ -54,5 +54,11 @@
     "target_bond_yoke": "1000000000000000000000000"
   },
   "total_validators": 12,
-  "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a"
+  "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a",
+  "governance": {
+    "status": "CANDIDATE_PENDING_VERIFICATION",
+    "funding_module_delegations": "Excluded from governance votes and quorum; full consensus power and staking rewards retained.",
+    "other_bonded_stake": "Standard Cosmos governance, including company self-bond and public delegator overrides.",
+    "initial_governance_concentration": "Company holds 1,000,000 eligible YES; each supported operator holds 1 eligible YES at genesis."
+  }
 }

@@ -65,5 +65,34 @@ class BootstrapTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"distinct"):
             node.configure(Path("/unused"),a,{})
 
+class ReviewedNetworkTests(unittest.TestCase):
+    def test_outbound_only_keeps_rpc_and_p2p_private(self):
+        from unittest.mock import patch
+        a=SimpleNamespace(role="validator",peer=["a"*40+"@example.org:26656"],private_peer_id=[],sentry_ip=[],bootstrap_local=False,validator_network="reviewed",external_address=None,min_gas_prices="0.000006yoke",evm_chain_id=9653)
+        with patch.object(node,"set_toml") as update:
+            node.configure(Path("/unused"),a,{})
+            config=update.call_args_list[0].args[1]
+            self.assertEqual(config[("p2p","laddr")],"tcp://127.0.0.1:26656")
+            self.assertFalse(config[("p2p","pex")])
+            self.assertEqual(config[("rpc","laddr")],"tcp://127.0.0.1:26657")
+            self.assertFalse(update.call_args_list[1].args[1][("json-rpc","enable")])
+        self.assertIn("tcp dport 26656 drop",node.firewall(a))
+        self.assertNotIn("ip saddr {  }",node.firewall(a))
+        a.peer=[]
+        with self.assertRaisesRegex(ValueError,"persistent peers"):
+            node.configure(Path("/unused"),a,{})
+    def test_reviewed_does_not_allow_public_validator_advertisement(self):
+        a=SimpleNamespace(role="validator",peer=["a"*40+"@example.org:26656"],private_peer_id=[],sentry_ip=[],bootstrap_local=False,validator_network="reviewed",external_address="example.org:26656")
+        with self.assertRaisesRegex(ValueError,"Only public peers"):
+            node.configure(Path("/unused"),a,{})
+    def test_reviewed_single_inbound_peer(self):
+        from unittest.mock import patch
+        a=SimpleNamespace(role="validator",peer=["a"*40+"@example.org:26656"],private_peer_id=[],sentry_ip=["10.1.0.1"],bootstrap_local=False,validator_network="reviewed",external_address=None,min_gas_prices="0.000006yoke",evm_chain_id=9653)
+        with patch.object(node,"set_toml") as update:
+            node.configure(Path("/unused"),a,{})
+            self.assertEqual(update.call_args_list[0].args[1][("p2p","laddr")],"tcp://0.0.0.0:26656")
+        self.assertIn("ip saddr { 10.1.0.1 } tcp dport 26656 accept",node.firewall(a))
+        self.assertIn("tcp dport 26656 drop",node.firewall(a))
+
 if __name__=="__main__":
     unittest.main()

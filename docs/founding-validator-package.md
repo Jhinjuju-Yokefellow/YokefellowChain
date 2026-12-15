@@ -2,7 +2,7 @@
 
 **Conditional genesis execution target: December 16, 2026.** Founding enrollment and signing must finish before the launch window. This is a coordination package, not a signed allocation agreement or authorization to launch. Final UTC time and release digest remain unset.
 
-Public coordination: https://discord.gg/ykr5cbcfej or email validators@yokefellow.io. Do not post sensitive operational network details in public channels. The official chain source is https://github.com/Jhinjuju-Yokefellow/YokefellowChain.
+Public coordination: https://discord.gg/ykr5cbcfej or email jhinjuju@yokefellow.io. Do not post sensitive operational network details in public channels. The official chain source is https://github.com/Jhinjuju-Yokefellow/YokefellowChain.
 
 ## 1. Confirm participation and terms
 
@@ -11,6 +11,8 @@ Read the [founding independence program](founding-independence-program.md). Subm
 The new plan targets up to 11 independent supported operators plus one separately owned Yokefellow validator with a 1,000,000 YES self-bond, excluded from the buyout. Standard stake-weighted consensus, top 100 eligible validators, no reserved seats. Proposed per operator: 1 YES self-bond, 999,999 YES separate treasury delegation, 10 YES liquid operating balance. Proposed commission 10% initial, 20% maximum, 1 percentage point daily change; 1 YES minimum self-delegation. Net program-delegation rewards after commission are split 50/50 into operator compensation and operator-owned replacement stake. Matching treasury principal may only be released after successful replacement bonding. The production candidate implements automatic reward settlement and voluntary replacement; the keeper-level tests passed. Signed transaction verification and final release approval are separate gates. All capital comes from the first-year treasury share; no additional issuance.
 
 The assembler requires `treasury_delegation_buyout_v3` and the fixed protocol module account declared in the genesis-input schema. This account has no wallet signer or mint/burn privileges. The signed self-bonds and the protocol's InitChain funding hook establish 1,000,000 YES total bonded per founding validator. The maximum twelve-validator configuration has 12,000,320 YES total genesis supply and 12,000,000 YES bonded. All eight supported configurations passed offline InitChain and settlement tests. The actual agreed genesis and independent quorum still require verification.
+
+Proposed governance rule for the next candidate: protocol-owned `yokefellow_founding` delegations retain full consensus and reward weight but are excluded from governance votes (including inherited votes) and quorum. All other eligible bonded YES, including the company's own stake, operator-owned replacement stake and ordinary public delegations, follows standard Cosmos voting and delegation override rules. With four independent operators and one company validator at genesis, the company has 20% of consensus power and approximately 99.9996% of eligible governance weight; with eleven, about 8.33% and 99.9989%, respectively. This is initial governance concentration, not a permanent veto or voting multiplier. Governance power changes as eligible ownership and bonds change. Software upgrades remain governance-controlled; these rules do not make economic policy immutable. Verification and release approval are pending.
 
 ## 2. Candidate binary and node preparation
 
@@ -27,7 +29,7 @@ sha256sum -c SHA256SUMS
 ./evmd version --long
 ```
 
-Use Ubuntu 24.04 or compatible Linux with systemd, Python 3.11+, SSD, reliable connectivity and protected sentries. The candidate is amd64; other architectures require a reviewed build. Read [Linux node operations](../deploy/node/README.md). Prepare only on the intended validator host after slot and binary approval. Install needed system packages according to the guide. The command does not start consensus:
+Use Ubuntu 24.04 or compatible Linux with systemd, Python 3.11+, SSD, reliable connectivity and reviewed secure networking. Two trusted sentries across independent failure domains are strongly recommended, not mandatory. Shared sentries or a reviewed alternative are acceptable; public RPC is optional. The candidate is amd64; other architectures require a reviewed build. Read [Linux node operations](../deploy/node/README.md). Prepare only on the intended validator host after slot and binary approval. Install needed system packages according to the guide. The command does not start consensus:
 
 ```bash
 # Set MONIKER to the assigned unique operator moniker.
@@ -37,7 +39,7 @@ sudo python3 deploy/node/node.py prepare --role validator \
 sudo cat /etc/yokefellow/prepared.json
 ```
 
-Send only the public enrollment JSON to the coordinator. Its consensus_public_key.value is the base64 public key, not a private key. Separately create or select a secure staking wallet on an operator-controlled signer machine; never use the validator's consensus key as a wallet. Report its public EVM 0x address (required by the assembler), equivalent yoke account address and yokevaloper address. The coordinator checks equivalence. Provide the public sentry endpoints through the restricted coordination channel. Do not transmit a validator's private IP, mnemonic, keyring, node key, consensus private key or signing state.
+Send only the public enrollment JSON to the coordinator. Its consensus_public_key.value is the base64 public key, not a private key. Separately create or select a secure staking wallet on an operator-controlled signer machine; never use the validator's consensus key as a wallet. Report its public EVM 0x address (required by the assembler), equivalent yoke account address and yokevaloper address. The coordinator checks equivalence. Provide the proposed secure peer configuration through the restricted coordination channel. Do not transmit a validator's private IP, mnemonic, keyring, node key, consensus private key or signing state.
 
 If you already have a prepared identity, preserve it. Do not rerun prepare or replace its binary hash record just to match a new candidate. Coordinate a reviewed binary transition without regenerating or copying live signing keys.
 

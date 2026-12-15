@@ -4,7 +4,7 @@ This is executable deployment infrastructure, not a replacement consensus protoc
 
 ## Roles and network
 
-- Validator: signs consensus using its unique generated Ed25519 key. Only two or more trusted sentries connect to validator P2P; peer discovery off. No EVM JSON-RPC, API or gRPC listener. Private network address, never advertise it publicly. Ideally run sentries across independent failure domains and connect over private links or WireGuard.
+- Validator: signs consensus using its unique generated Ed25519 key. Two or more trusted sentries across independent failure domains are the recommended default; peer discovery off. Reviewed alternatives may use trusted shared peers or outbound-only connectivity. No EVM JSON-RPC, API or gRPC listener. Private network address, never advertise it publicly. Ideally run sentries across independent failure domains and connect over private links or WireGuard.
 - Sentry: non-voting full node; public P2P, persistent links to protected validator(s) and other network peers. Hide validator node IDs using private_peer_ids. No public RPC. Firewall and cloud security group must restrict SSH to administrators.
 - RPC: non-voting full node with EVM HTTP on loopback; nginx TLS proxy is the only public query/transaction endpoint. Only eth,net,web3 namespaces, no personal/debug/admin/txpool, no websocket access in initial proxy. Explicitly configure website CORS for the approved origins if cross-origin access is required. Do not expose Comet RPC or gRPC for public use. Operator CLI can reach loopback via an authenticated SSH tunnel.
 - Consensus voting power, not machine count, governs safety and liveness. Keep each independent operator below one third; this is a deployment policy, not an enforced staking cap.
@@ -19,7 +19,7 @@ Prepare a founding validator on its final host (does not start a service):
 sudo python3 deploy/node/node.py prepare --role validator --moniker my-validator --binary /tmp/evmd --binary-sha "$BINARY_SHA"
 ~~~
 
-Share only `/etc/yokefellow/prepared.json` (public enrollment); preserve the prepared directory. Use `install --prepared` with that same role and moniker. For independent validators use the sentry requirements below. Example on a new RPC host after final release approval (replace placeholders with verified values):
+Share only `/etc/yokefellow/prepared.json` (public enrollment); preserve the prepared directory. Use `install --prepared` with that same role and moniker. For independent validators use the recommended sentry configuration or the reviewed alternative below. Example on a new RPC host after final release approval (replace placeholders with verified values):
 
 ~~~bash
 sudo apt-get update
@@ -34,7 +34,7 @@ sudo python3 node.py install \
   --peer "$PEER_ID@$PEER_HOST:26656"
 ~~~
 
-Validator variant: --role validator, two or more --peer arguments pointing to its sentries, and corresponding --sentry-ip arguments containing the actual IPv4 source addresses seen by the validator. Sentry variant: --role sentry, --peer for trusted connectivity, and --private-peer-id for each already known protected validator ID. For a newly installed validator, update each sentry before bringing that validator online:
+Validator variant: --role validator, two or more --peer arguments pointing to its sentries, and corresponding --sentry-ip arguments containing the actual IPv4 source addresses seen by the validator. Reviewed alternative: `--validator-network reviewed` with at least one trusted `--peer`, optional `--sentry-ip` for explicitly allowlisted inbound sources, and no public external address. Without an inbound allowlist the validator binds P2P to loopback and rejects external inbound P2P; it initiates outbound persistent connections. The operator must demonstrate connectivity, DDoS protection, monitoring and recovery before genesis. No public RPC is required. Sentry variant: --role sentry, --peer for trusted connectivity, and --private-peer-id for each already known protected validator ID. For a newly installed validator, update each sentry before bringing that validator online:
 
 ~~~bash
 sudo systemctl stop yokefellow-node.service
