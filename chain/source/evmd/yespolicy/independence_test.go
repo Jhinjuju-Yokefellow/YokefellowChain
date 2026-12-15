@@ -21,3 +21,16 @@ func TestIndependenceNotice(t *testing.T){
  if e:=i.Observe(true,days(1));e!=nil{t.Fatal(e)};if !i.Recoverable(){t.Fatal("cure not completed")}
  if e:=i.Observe(false,0);e!=nil{t.Fatal(e)};if i.Recoverable()||i.NoticeID!=""||i.ElapsedSeconds!=0{t.Fatal("recovery did not reset")}
 }
+
+func TestIndependentFundingPools(t *testing.T){
+ company,governance:=NewRevolvingReserve(),NewRevolvingReserve()
+ if e:=company.Fund(InitialRevolvingFunding);e!=nil{t.Fatal(e)}
+ if e:=governance.FundGovernance("1000");e!=nil{t.Fatal(e)}
+ before:=company
+ if e:=governance.Deploy("1001");e==nil||company!=before{t.Fatal("unfunded governance allocation accepted or company affected")}
+ if e:=governance.Deploy("1000");e!=nil{t.Fatal(e)}
+ if e:=governance.Recover("900");e!=nil{t.Fatal(e)}
+ if governance.Available!="900"||company!=before{t.Fatal("recovery attributed to wrong pool")}
+ if e:=governance.Deploy("900");e!=nil{t.Fatal(e)}
+ if e:=governance.Validate();e!=nil{t.Fatal(e)}
+}
