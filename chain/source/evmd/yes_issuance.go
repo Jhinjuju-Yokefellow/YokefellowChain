@@ -30,6 +30,8 @@ type yesIssuanceState struct {
  ReserveStarts []time.Time `json:"reserve_starts,omitempty"`
  ReserveReleased string `json:"reserve_released,omitempty"`
  FeeRemainder int64 `json:"fee_remainder,omitempty"`
+ InfrastructureCollected string `json:"infrastructure_collected,omitempty"`
+ InfrastructurePaid string `json:"infrastructure_paid,omitempty"`
  Supply yespolicy.SupplyLedger `json:"supply"`
 }
 
