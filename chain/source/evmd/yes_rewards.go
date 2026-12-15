@@ -39,10 +39,8 @@ func (app *EVMD) prepareYESRewards(ctx sdk.Context) error {
  var power int64
  for _,vote:=range ctx.VoteInfos(){power+=vote.Validator.Power}
  if power<=0{return nil}
- treasury,err:=app.yesTreasury(ctx,s.Treasury)
- if err!=nil{return err}
- // The approved company cut is an actual transfer, not a community tax.
- // Prevent any second tax on the 80% reward share or the 5% issuance reserve.
+ // The approved fee allocations are transfers, not a community tax.
+ // Prevent a second tax on validator fee rewards or the separate issuance reserve.
  params,err:=app.DistrKeeper.Params.Get(ctx)
  if err!=nil{return err}
  if !params.CommunityTax.IsZero(){
@@ -51,11 +49,8 @@ func (app *EVMD) prepareYESRewards(ctx sdk.Context) error {
  }
  collector:=app.AccountKeeper.GetModuleAddress(authtypes.FeeCollectorName)
  fees:=app.BankKeeper.GetBalance(ctx,collector,yesDenom).Amount.BigInt()
- cut,_,carry,err:=yespolicy.FeeSplit(fees,s.FeeRemainder)
+ cut,infra,validatorFees,err:=app.routeYESNativeFees(ctx,s,fees)
  if err!=nil{return err}
- if cut.Sign()>0 {
-  if err:=app.BankKeeper.SendCoinsFromModuleToAccount(ctx,authtypes.FeeCollectorName,treasury,sdk.NewCoins(sdk.NewCoin(yesDenom,sdkmath.NewIntFromBigInt(cut))));err!=nil{return err}
- }
  _,vested,err:=yespolicy.ReserveTotals(s.ReserveStarts,ctx.BlockTime())
  if err!=nil{return err}
  paid,_:=new(big.Int).SetString(s.ReserveReleased,10)
@@ -64,13 +59,13 @@ func (app *EVMD) prepareYESRewards(ctx sdk.Context) error {
   if err:=app.MintKeeper.AddCollectedFees(ctx,sdk.NewCoins(sdk.NewCoin(yesDenom,sdkmath.NewIntFromBigInt(release))));err!=nil{return err}
   s.ReserveReleased=vested.String()
  }
- s.FeeRemainder=carry
  if err:=app.saveYESIssuance(ctx,s);err!=nil{return err}
  if fees.Sign()>0 || release.Sign()>0 {
   ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_native_rewards",
    sdk.NewAttribute("fees_yoke",fees.String()),
    sdk.NewAttribute("treasury_yoke",cut.String()),
-   sdk.NewAttribute("validator_fee_yoke",new(big.Int).Sub(fees,cut).String()),
+   sdk.NewAttribute("infrastructure_fee_yoke",infra.String()),
+   sdk.NewAttribute("validator_fee_yoke",validatorFees.String()),
    sdk.NewAttribute("reserve_release_yoke",release.String())))
  }
  return nil
