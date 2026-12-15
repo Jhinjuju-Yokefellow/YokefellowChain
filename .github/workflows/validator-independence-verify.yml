@@ -62,7 +62,7 @@ jobs:
           python3 - <<'PY'
           import hashlib, json, os, pathlib
           p=pathlib.Path(os.environ["PACKAGE_DIR"])
-          manifest={"status":"OFFLINE_VERIFIED_REHEARSAL_ONLY_NOT_GENESIS_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"verification":"Offline build, policy, typed governance codec, disposable keeper and signed regression fixtures for all eight founding configurations, installer tests. Independent-node rehearsal and release approval pending. No private keys or final genesis included."}
+          manifest={"status":"OFFLINE_VERIFIED_REHEARSAL_ONLY_NOT_GENESIS_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"verification":"Offline build, 60/20/20 fee and reward policy, typed governance codec, disposable keeper and signed award/independence regression fixtures for all eight founding configurations, installer tests. Independent-node rehearsal and release approval pending. No private keys or final genesis included."}
           (p/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
           print(json.dumps(manifest,indent=2))
           PY
