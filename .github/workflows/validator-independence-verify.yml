@@ -44,3 +44,39 @@ jobs:
         run: python3 scripts/verify_mainnet_candidate.py .sandbox/yokefellow-mainnet/build/evmd
       - name: Installer regression tests
         run: python3 -m unittest discover -s deploy/node -p 'test_*.py' -v
+      - name: Package offline-verified rehearsal candidate only
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/yf-independence"
+          pkg="$out/yokefellow-independence-rehearsal-linux-amd64"
+          mkdir -p "$pkg/deploy" "$pkg/docs" "$pkg/chain/mainnet" "$pkg/scripts"
+          install -m 755 .sandbox/yokefellow-mainnet/build/evmd "$pkg/evmd"
+          cp -r deploy/node "$pkg/deploy/node"
+          find "$pkg/deploy/node" -name __pycache__ -type d -prune -exec rm -rf {} +
+          cp LICENSE NOTICE "$pkg/"
+          cp docs/validator-independence-native-candidate.md docs/validator-independence-rehearsal.md docs/founding-operator-agreement-draft.md docs/founding-validator-package.md docs/founding-validators.md docs/founding-independence-program.md docs/mainnet-release.md docs/ibc-asset-registration.md docs/infrastructure-contribution-budget.md docs/infrastructure-service-agreement-template.md docs/platform-congress-infrastructure-representation.md docs/validator-independence-lifecycle.md "$pkg/docs/"
+          cp chain/mainnet/profile.json chain/mainnet/founding-terms.proposed.json chain/mainnet/genesis-input.example.json "$pkg/chain/mainnet/"
+          cp scripts/mainnet_genesis.py scripts/verify-localnet.py "$pkg/scripts/"
+          export PACKAGE_DIR="$pkg"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          p=pathlib.Path(os.environ["PACKAGE_DIR"])
+          manifest={"status":"OFFLINE_VERIFIED_REHEARSAL_ONLY_NOT_GENESIS_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"verification":"Offline build, policy, typed governance codec, disposable keeper and signed regression fixtures for all eight founding configurations, installer tests. Independent-node rehearsal and release approval pending. No private keys or final genesis included."}
+          (p/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          print(json.dumps(manifest,indent=2))
+          PY
+          cd "$pkg"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cd "$out"
+          tar -czf yokefellow-independence-rehearsal-linux-amd64.tar.gz yokefellow-independence-rehearsal-linux-amd64
+          sha256sum yokefellow-independence-rehearsal-linux-amd64.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: independence-rehearsal-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/yf-independence/yokefellow-independence-rehearsal-linux-amd64.tar.gz
+            ${{ runner.temp }}/yf-independence/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
