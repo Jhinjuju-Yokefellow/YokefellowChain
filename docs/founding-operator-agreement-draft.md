@@ -1,5 +1,7 @@
 # Founding operator agreement and onboarding — working draft (2026-12-15)
 
+**Operator review packet:** Use the [consolidated Founding Operator Agreement and schedules](founding-operator-agreement.md) for the complete current agreement. This working record is retained for provenance and technical review.
+
 **For review only. Not an offer, signed agreement, funding commitment, final allocation, or authorization to launch.** The release candidate, actual genesis, executed agreement, and agreed service schedules must match before permanent network startup. Private operator information and negotiated costs do not belong in this public repository.
 
 ## 1. Parties and scope
