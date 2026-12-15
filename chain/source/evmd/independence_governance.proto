@@ -1,0 +1,13 @@
+syntax = "proto3";
+package yokefellow.independence.v1;
+option go_package = "github.com/cosmos/evm/evmd";
+
+// Execute only via SDK governance, using an existing funded governance pool.
+// The proposal has no ability to transfer funds from the company treasury.
+message AdmitIndependentValidatorProposal {
+  string title = 1;
+  string description = 2;
+  string validator = 3;
+  string consent_id = 4;
+  string amount_yoke = 5;
+}
