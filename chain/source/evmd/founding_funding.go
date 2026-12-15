@@ -143,6 +143,7 @@ func (app *EVMD) initFoundingFunding(ctx sdk.Context, raw json.RawMessage)([]abc
  encoded,err:=json.Marshal(config)
  if err!=nil{return nil,err}
  cache.KVStore(app.keys[minttypes.StoreKey]).Set(foundingRegistryKey,encoded)
+ cache.KVStore(app.keys[minttypes.StoreKey]).Set(independenceGenesisPrincipalKey,[]byte(expected.String()))
  write()
  return updates,nil
 }
