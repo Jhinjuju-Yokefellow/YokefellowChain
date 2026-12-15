@@ -108,6 +108,7 @@ def fork(upstream: Path, target: Path, resume: bool = False):
             "evmd/yespolicy/plan_test.go",
             "evmd/yes_issuance.go",
             "evmd/yes_rewards.go",
+            "evmd/infrastructure_fees.go",
             "evmd/yespolicy/rewards.go",
             "evmd/yespolicy/founding_buyout.go",
             "evmd/yespolicy/founding_buyout_test.go",
@@ -338,7 +339,7 @@ def configure_test_rewards(genesis: dict, treasury: str):
     if not known_genesis_account(state, treasury):
         raise ValueError("Reward treasury must be a funded genesis account or an explicit auth account")
     state["yokefellow_yes"] = {"treasury": treasury}
-    # The native BeginBlock hook already sends the 20% fee share directly to
+    # The native BeginBlock hook already sends the 20% treasury fee share directly to
     # treasury. Standard Cosmos community tax must not charge it a second time.
     state["distribution"]["params"]["community_tax"] = "0.000000000000000000"
 
