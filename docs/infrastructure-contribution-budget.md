@@ -38,7 +38,7 @@ First 90-day ceiling is a proposed authorization envelope, not an obligation. Th
 3. Verify service against agreed evidence from independent probes or milestone acceptance; record service period, approved YES amount and decision. Prorate or withhold for unmet criteria only as agreed. No payment merely for promises or duplicate claims.
 4. Pay verified earned awards from authorized treasury holdings and record transaction hash, finalized confirmation and balance reconciliation. Keep manual approval at launch; no new automatic payout authority implied.
 5. Providers may retain earned YES or independently sign voluntary buyout where eligible. Actual protocol-owned principal returns only after normal unbonding and slash-adjusted recovery; recovered capital is not new giveaway issuance.
-6. When fee-funded operating compensation becomes viable, separately approve fee-routing rules inside the existing 80% distribution share, disclose effects on validator/delegator rewards and reconcile overlapping periods. Do not charge the same service twice. The 20% treasury fee share and 5% annual validator reserve are unchanged by this plan.
+6. Selected transaction-fee policy: 60% validators and delegators, 20% infrastructure, 20% treasury. The 20% infrastructure share comes from the previous 80% validator/delegator share. The separate 5% annual validator issuance reserve and 2% platform service fee remain unchanged. Fee-funded service compensation requires implemented, verified routing and approved payment mechanics; reconcile overlapping periods with the giveaway-funded budget and never compensate the same work twice. This policy does not change the current release's fee routing or authorize an unfunded service.
 
 ## Outstanding
 
