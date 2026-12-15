@@ -43,7 +43,7 @@ def prepare_source(upstream, target):
         subprocess.run(["protoc","--plugin=protoc-gen-gogo="+str(plugin),"-I",str(proto_root),"--gogo_out=paths=source_relative:"+str(generated),str(proto_file)],check=True)
         shutil.copyfile(generated/relative.with_suffix(".pb.go"),target/"evmd/independence_governance.pb.go")
     app=target/"evmd/app.go"
-    replace_once(app,"clientCtx := apiSvr.ClientCtx","apiSvr.Router.HandleFunc(\\"/yokefellow/independence/v1/status\\", app.independenceStatusHTTP).Methods(\\"GET\\")\\nclientCtx := apiSvr.ClientCtx")
+    replace_once(app,"clientCtx := apiSvr.ClientCtx",'apiSvr.Router.HandleFunc("/yokefellow/independence/v1/status", app.independenceStatusHTTP).Methods("GET")\nclientCtx := apiSvr.ClientCtx')
     replace_once(app,"govkeeper.NewDefaultCalculateVoteResultsAndVotingPower(app.StakingKeeper)","foundingGovernanceTally(app.StakingKeeper)")
     replace_once(app,"app.BasicModuleManager.RegisterInterfaces(interfaceRegistry)","app.BasicModuleManager.RegisterInterfaces(interfaceRegistry)\nregisterIBCAssetCodec(interfaceRegistry, legacyAmino)\nregisterIndependenceCodec(interfaceRegistry, legacyAmino)")
     replace_once(app,"app.GovKeeper = *govKeeper.SetHooks(","govKeeper.SetLegacyRouter( govlegacy.NewRouter().AddRoute(govtypes.RouterKey,govlegacy.ProposalHandler).AddRoute(ibcAssetRoute, app.ibcAssetGovHandler).AddRoute(independenceGovRoute, app.independenceGovHandler))\napp.GovKeeper = *govKeeper.SetHooks(")
