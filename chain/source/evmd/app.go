@@ -296,8 +296,10 @@ func NewExampleApp(
 	// add keepers
 	maccPerms := evmconfig.GetMaccPerms()
 	maccPerms[exchangeModule] = nil // custody only; no mint or burn permissions
+	maccPerms[infrastructureModule] = nil // fee custody only; no signer/mint/burn privileges
 	blocked := evmconfig.BlockedAddresses()
 	blocked[authtypes.NewModuleAddress(exchangeModule).String()] = true
+	blocked[authtypes.NewModuleAddress(infrastructureModule).String()] = true
 	blocked[sdk.AccAddress(exchangeAddress.Bytes()).String()] = true
 	app.AccountKeeper = authkeeper.NewAccountKeeper(
 		appCodec, runtime.NewKVStoreService(keys[authtypes.StoreKey]),
@@ -316,6 +318,7 @@ func NewExampleApp(
 		logger,
 	)
 	app.BankKeeper = app.BankKeeper.WithObjStoreKey(oKeys[banktypes.ObjectStoreKey])
+	app.BankKeeper.AppendSendRestriction(restrictInfrastructureDeposits)
 
 	// optional: enable sign mode textual by overwriting the default tx config (after setting the bank keeper)
 	enabledSignModes := append(authtx.DefaultSignModes, signingtypes.SignMode_SIGN_MODE_TEXTUAL) //nolint:gocritic
