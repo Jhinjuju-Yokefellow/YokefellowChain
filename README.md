@@ -4,9 +4,9 @@ Yokefellow is an independent EVM-compatible Layer 1 built with Cosmos SDK, Cosmo
 
 ## Start here
 - [Founding validator independence program](docs/founding-independence-program.md): up to eleven treasury-supported operators, proposed 50/50 buyout, verification and staged genesis safety gates.
-- [Latest verified candidate — IBC registration](docs/mainnet-candidate-ibc-2026-12-09.md): actual build evidence, artifact and SHA-256 fingerprints.
+- [RC3 pre-release](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/releases/tag/v1.0.0-rc.3): Linux amd64, verified binary and technical documentation for isolated rehearsal; [verification](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/49672449314).
 - [Explorer and production operations](deploy/explorer/README.md): read-only explorer, monitoring and infrastructure preparation.
-- [Founding validator onboarding package](docs/founding-validator-package.md): proposed terms, operator enrollment, offline gentx instructions, and December 16 collection target.
+- [Founding validator onboarding package](docs/founding-validator-package.md): proposed terms, operator enrollment, offline gentx instructions, and tentative rehearsal and launch coordination.
 - [Founding validator brief](docs/founding-validators.md): network purpose, specifications, incentives, expectations and enrollment.
 - [Mainnet release and genesis](docs/mainnet-release.md): source, builds, candidate status, genesis assembly and launch sequence.
 - [Linux node operations](deploy/node/README.md): installer, sentries, RPC, upgrades, monitoring and recovery.

@@ -28,7 +28,7 @@
   "year_one_treasury_cap_yoke": "62577465270806572493660265",
   "year_one_treasury_remaining_yoke": "50577145270806572493660265",
   "participation": "One funded position per independently controlled operator; verified identity, affiliations, wallet, independent signing, infrastructure and rehearsal. Country and hosting concentration assessed. No guaranteed fiat value or reimbursement.",
-  "genesis_execution_target": "2026-12-16",
+  "genesis_execution_target": null,
   "min_candidate_validators": 4,
   "max_active_validators": 100,
   "funding_model": "treasury_delegation_buyout_v3",
@@ -38,7 +38,7 @@
     "operator_compensation_bps": 5000,
     "replacement_stake_bps": 5000,
     "matching_principal_release": "Only after verified operator-owned replacement bonding; standard unbonding and slashing",
-    "status": "CANDIDATE_MODULE_CUSTODY_AND_VOLUNTARY_REPLACEMENT_PENDING_VERIFICATION"
+    "status": "RC3_OFFLINE_VERIFIED_REHEARSAL_ONLY"
   },
   "company_validator": {
     "self_bond_yoke": "1000000000000000000000000",
@@ -56,7 +56,7 @@
   "total_validators": 12,
   "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a",
   "governance": {
-    "status": "CANDIDATE_PENDING_VERIFICATION",
+    "status": "RC3_OFFLINE_VERIFIED_REHEARSAL_ONLY",
     "funding_module_delegations": "Excluded from governance votes and quorum; full consensus power and staking rewards retained.",
     "other_bonded_stake": "Standard Cosmos governance, including company self-bond and public delegator overrides.",
     "initial_governance_concentration": "Company holds 1,000,000 eligible YES; each supported operator holds 1 eligible YES at genesis."

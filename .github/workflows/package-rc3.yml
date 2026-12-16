@@ -1,0 +1,71 @@
+name: Package Yokefellow RC3
+on:
+  push:
+    branches: [validator-independence-native]
+    paths:
+      - '.github/workflows/package-rc3.yml'
+      - 'scripts/package_rc3.sh'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: package-yokefellow-rc3
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm exact successful build and artifact
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49672449314" --jq '[.head_sha,.conclusion,.status]|@tsv' | grep -Fx "$(printf 'b0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92\tsuccess\tcompleted')"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16943260501" --jq '[.name,.expired,.workflow_run.head_sha,.digest]|@tsv' | grep -Fx "$(printf 'independence-rehearsal-b0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92\tfalse\tb0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92\tsha256:1c1bef949bceb6232e57b466142a92c7d23afe321ea1d4634ed4b9643ebfcb6f')"
+      - uses: actions/download-artifact@v4
+        with:
+          name: independence-rehearsal-b0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92
+          run-id: 49672449314
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/rc3-input
+      - name: Assemble and verify RC3
+        run: bash scripts/package_rc3.sh
+      - name: Publish pre-release with verified archive and checksums
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rc3-output"
+          tag=v1.0.0-rc.3
+          name=yokefellow-mainnet-rc3-linux-amd64.tar.gz
+          # Never replace an existing release or move a published tag.
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "RC3 already exists; refusing to replace it" >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "RC3 tag already exists; refusing to replace it" >&2
+            exit 1
+          fi
+          gh release create "$tag" "$out/$name" "$out/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Yokefellow mainnet v1.0.0-rc.3" --notes-file "$out/release-notes.md"
+          dest="$RUNNER_TEMP/rc3-published"
+          mkdir -p "$dest"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$name" --pattern SHA256SUMS --dir "$dest"
+          cmp "$out/$name" "$dest/$name"
+          cmp "$out/SHA256SUMS" "$dest/SHA256SUMS"
+          (cd "$dest" && sha256sum -c SHA256SUMS)
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isPrerelease,assets
+      - name: Retain clean package only if publication fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yokefellow-rc3-package-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/rc3-output/yokefellow-mainnet-rc3-linux-amd64.tar.gz
+            ${{ runner.temp }}/rc3-output/SHA256SUMS
+          if-no-files-found: ignore
+          retention-days: 14

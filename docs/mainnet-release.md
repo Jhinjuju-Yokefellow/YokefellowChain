@@ -4,7 +4,7 @@
 
 ## Source and evidence
 
-Latest reviewed evidence: [December 14 production candidate verification](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/49404477795). All eight initial validator configurations passed genesis funding, voluntary replacement and keeper-level reward settlement, including matured and slash-adjusted principal recovery. This candidate is not a final approved release.
+RC3 packages the exact Linux amd64 binary from [RC3 offline verification](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/49672449314) (source `b0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92`). All eight supported genesis configurations, keeper and signed transaction regressions, fee policy, governance codec, build and installer tests passed. The release is for isolated rehearsal, not permanent genesis. Download the archive and checksums from the [RC3 pre-release](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/releases/tag/v1.0.0-rc.3); follow the [onboarding guide](founding-validator-package.md).
 
 Production source overlays: `chain/source/evmd/`. Upstream pin: `b700a9e3c674efde774304da7528bc75c6652582`. Build:
 ```bash
@@ -21,23 +21,23 @@ This builds an isolated production worktree; no chain starts.
 
 Keep existing prepared identities and signing state intact. Independent operators generate their own identities on their own hosts. Changing a genesis validator requires an updated agreed specification and affected gentxs, then reassembly and validation; do not copy founder keys.
 
-Use [profile.json](../chain/mainnet/profile.json) and [genesis-input.example.json](../chain/mainnet/genesis-input.example.json) as schemas, not final allocations. The December 14 [founding independence program](founding-independence-program.md) supersedes the four direct self-bond candidate. Complete the verified identities, fixed protocol funding module account, explicit allocations, 1 YES supported self-bonds, 1M YES company self-bond and 1M YES total initial stake per validator, approved commissions and UTC time. The assembler produces a candidate and public funding plan. The production binary executes the treasury delegations during InitChain; all eight supported sizes passed this check. No public launch until fully funded initialization, voting power and independent quorum are verified. No test USD or USDC at genesis.
+Use [profile.json](../chain/mainnet/profile.json) and [genesis-input.example.json](../chain/mainnet/genesis-input.example.json) as schemas, not final allocations. The [founding independence program](founding-independence-program.md) defines the candidate allocations. Complete the verified identities, fixed protocol funding module account, explicit allocations, 1 YES supported self-bonds, 1M YES company self-bond and 1M YES total initial stake per validator, approved commissions and UTC time. The assembler produces a candidate and public funding plan. The production binary executes the treasury delegations during InitChain; all eight supported sizes passed this check. No public launch until fully funded initialization, voting power and independent quorum are verified. No test USD or USDC at genesis.
 
-On an already prepared host export only its public empty genesis template:
+For isolated rehearsal use a freshly prepared disposable host and export only its public empty genesis template:
 ```bash
 sudo cat /var/lib/yokefellow/.prepared/config/genesis.json > mainnet-empty-template.json
 python3 scripts/mainnet_genesis.py template --template mainnet-empty-template.json --spec genesis-input.json --funding-plan unsigned-funding-plan.json --output unsigned-genesis.json
 ```
 Each operator signs its own create-validator gentx with a separate staking wallet against that template. Collect only signed public transactions. Set the bash array GENTX_ARGS to one --gentx path pair per approved operator (no wildcard or unreviewed files). Assemble:
 ```bash
-python3 scripts/mainnet_genesis.py assemble --template mainnet-empty-template.json --spec genesis-input.json --binary .sandbox/yokefellow-mainnet/build/evmd ${GENTX_ARGS[@]} --funding-plan candidate-funding-plan.json --output genesis-candidate.json
+python3 scripts/mainnet_genesis.py assemble --template mainnet-empty-template.json --spec genesis-input.json --binary ./evmd ${GENTX_ARGS[@]} --funding-plan candidate-funding-plan.json --output genesis-candidate.json
 sha256sum genesis-candidate.json
 ```
 The assembler checks identities, bonds, commission, allocations and module validation; independent agreement on the final digest and successful InitChain/consensus are separate. Do not start from an unsigned or unapproved candidate.
 
 ## Recovery and state preservation
 
-The founding program requires state-preserving node backups, including application state, the original genesis and separately secured signing state. Genesis export and zero-height restart are disabled for initialized founding-program state until a complete export/import implementation is reviewed. Do not use genesis export as a disaster recovery procedure. Ordinary wallet transfers to the founding module are not supported; only recorded matured principal is returned to the treasury.
+The founding program requires state-preserving node backups, including application state, the original genesis and separately secured signing state. Genesis export and zero-height restart are disabled for initialized founding-program state until a complete export/import implementation is reviewed. Do not use genesis export as a disaster recovery procedure. Ordinary wallet transfers to the founding module are not supported; actual matured program principal is reconciled and credited into its originating restricted revolving reserve.
 
 ## Infrastructure and release coordination
 
@@ -51,4 +51,4 @@ Track unresolved items in [genesis readiness issue #1](https://github.com/Jhinju
 
 The latest verified build candidate includes a typed governance-controlled IBC asset metadata path. See [IBC asset registration](ibc-asset-registration.md). Use the current approved release rather than earlier preparation binaries. The new candidate passed build and offline validation; live rehearsal and independent approval remain necessary before validators adopt it. USDC is not required for genesis and is never minted in the genesis template.
 
-See [explorer and production operations](../deploy/explorer/README.md) for the separate read-only service and off-host monitoring probes. No public endpoint is provisioned.
+See [explorer and production operations](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/blob/validator-independence-native/deploy/explorer/README.md) for the separate read-only service and off-host monitoring probes. No public endpoint is provisioned.
