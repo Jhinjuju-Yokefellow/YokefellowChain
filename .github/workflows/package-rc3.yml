@@ -23,20 +23,45 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Preserve published RC3 and normalize release-page links
+        id: existing
+        run: |
+          set -euo pipefail
+          tag=v1.0.0-rc.3
+          body="$RUNNER_TEMP/rc3-body.md"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$body" 2>/dev/null; then
+            # Published archive is immutable. Only normalize documentation links.
+            test "$(git rev-list -n1 "$tag")" = "3477e839c0a68e1de371fd971b08c91fc2088fa8"
+            base="https://github.com/$GITHUB_REPOSITORY/blob/$tag"
+            sed -e "s|(founding-validator-package.md)|($base/docs/founding-validator-package.md)|g" \
+                -e "s|(../deploy/node/README.md)|($base/deploy/node/README.md)|g" \
+                -e "s|(validator-independence-rehearsal.md)|($base/docs/validator-independence-rehearsal.md)|g" "$body" > "$body.corrected"
+            if ! cmp -s "$body" "$body.corrected"; then
+              gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$body.corrected"
+            fi
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body,isPrerelease,assets,url
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Confirm exact successful build and artifact
+        if: steps.existing.outputs.exists == 'false'
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/49672449314" --jq '[.head_sha,.conclusion,.status]|@tsv' | grep -Fx "$(printf 'b0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92\tsuccess\tcompleted')"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16943260501" --jq '[.name,.expired,.workflow_run.head_sha,.digest]|@tsv' | grep -Fx "$(printf 'independence-rehearsal-b0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92\tfalse\tb0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92\tsha256:1c1bef949bceb6232e57b466142a92c7d23afe321ea1d4634ed4b9643ebfcb6f')"
       - uses: actions/download-artifact@v4
+        if: steps.existing.outputs.exists == 'false'
         with:
           name: independence-rehearsal-b0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92
           run-id: 49672449314
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/rc3-input
       - name: Assemble and verify RC3
+        if: steps.existing.outputs.exists == 'false'
         run: bash scripts/package_rc3.sh
       - name: Publish pre-release with verified archive and checksums
+        if: steps.existing.outputs.exists == 'false'
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/rc3-output"
