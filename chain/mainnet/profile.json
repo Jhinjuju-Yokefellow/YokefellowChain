@@ -121,5 +121,19 @@
     "initial_sentry_count": null,
     "second_sentry": "two trusted sentries per protected validator",
     "reward_policy": "standard_cosmos_with_proposed_founding_buyout"
+  },
+  "gas_policy": {
+    "status": "CANDIDATE_REQUIRES_LIVE_BENCHMARK_AND_APPROVAL",
+    "min_gas_price_atomic_yoke": "100000000000",
+    "node_min_gas_prices": "100000000000yoke",
+    "no_base_fee": true,
+    "native_fee_split_bps": {
+      "validators_delegators": 6000,
+      "infrastructure": 2000,
+      "treasury": 2000
+    },
+    "gentx_gas_limit": 2000000,
+    "gentx_fee_yoke": "200000000000000000",
+    "gentx_fee_source": "deducted from genesis operating allocation"
   }
 }

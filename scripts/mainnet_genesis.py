@@ -14,9 +14,10 @@ import re
 import subprocess
 import tempfile
 import native_yes_devnet as prior
+from network_profile import NETWORKS, network_for, MIN_GAS_PRICE_DEC, GENTX_GAS, GENTX_FEE
 
-CHAIN="yokefellow-1"
-EVM=9653
+CHAIN=NETWORKS["mainnet"].chain_id
+EVM=NETWORKS["mainnet"].evm_id
 DENOM="yoke"
 YEAR_ONE=65871016074533234203852910
 TREASURY_CAP=YEAR_ONE-YEAR_ONE*5//100
@@ -60,10 +61,10 @@ def address(value,hrp="yoke"):
             if (top>>i)&1:check^=g
     return hrp+"1"+"".join(alphabet[v] for v in data+[((check^1)>>i)&31 for i in range(25,-1,-5)])
 
-def build(template,spec):
+def build(template,spec,network=NETWORKS["mainnet"]):
     g=copy.deepcopy(template)
-    if g["chain_id"]!=CHAIN or spec["chain_id"]!=CHAIN or spec["evm_chain_id"]!=EVM:
-        raise ValueError("Wrong mainnet chain identity")
+    if g["chain_id"]!=network.chain_id or network_for(spec["chain_id"], spec["evm_chain_id"])!=network:
+        raise ValueError("Wrong genesis network identity")
     if not isinstance(spec["genesis_time"],str):
         raise ValueError("Approve an explicit UTC genesis time")
     when=dt.datetime.fromisoformat(spec["genesis_time"].replace("Z","+00:00"))
@@ -88,12 +89,16 @@ def build(template,spec):
     for k in ("inflation","annual_provisions"):
         if k in s["mint"]["minter"]:s["mint"]["minter"][k]="0.000000000000000000"
     s["feemarket"]["params"]["no_base_fee"]=True
+    s["feemarket"]["params"]["min_gas_price"]=MIN_GAS_PRICE_DEC
     s["distribution"]["params"]["community_tax"]="0.000000000000000000"
     for section in ("params","deposit_params"):
         for key in ("min_deposit","expedited_min_deposit"):
             for coin in (s["gov"].get(section) or {}).get(key,[]):coin["denom"]=DENOM
     meta=prior.native_yes_metadata()
     meta.update(description="Native YES of Yokefellow Chain",name="Yokefellow Empowerment System")
+    if network.name=="testnet":
+        meta.update(description="Testnet-only YES; not redeemable or transferable to mainnet",name="Yokefellow Test YES",symbol="TYES")
+        meta["uri"]=""
     s["bank"]["denom_metadata"]=[meta]
     s["erc20"]["native_precompiles"]=[prior.NATIVE_ERC20]
     s["erc20"]["token_pairs"]=[{"contract_owner":1,"erc20_address":prior.NATIVE_ERC20,"denom":DENOM,"enabled":True}]
@@ -157,11 +162,11 @@ def build(template,spec):
             raise ValueError("Operator balance must equal self-bond plus approved operating balance; no direct million-YES grants")
     if set(balances)!=operators|{treasury,authority,fund}:
         raise ValueError("Unexpected genesis allocation outside approved accounts")
-    plan=funding_plan(spec)
+    plan=funding_plan(spec,network)
     s["yokefellow_founding"]={"version":3,"funding_account":plan["funding_account"],"delegations":plan["delegations"],"company_validator":plan["company_validator"]}
     return g
 
-def funding_plan(spec):
+def funding_plan(spec,network=NETWORKS["mainnet"]):
     """Public genesis funding instructions; applied only by the new initialization hook."""
     supported=[v for v in spec["validators"] if v["funding_role"]=="supported"]
     company=[v for v in spec["validators"] if v["funding_role"]=="company"]
@@ -169,14 +174,16 @@ def funding_plan(spec):
     return {
         "company_validator":address(company[0]["operator_address"],"yokevaloper"),
         "status":"INITCHAIN_FUNDING_CANDIDATE_NOT_LAUNCH_APPROVAL",
-        "chain_id":CHAIN,
+        "chain_id":network.chain_id,
         "funding_account":address(spec["funding_account"]),
         "total_treasury_delegation_yoke":str(len(supported)*(FOUNDING_BOND-SELF_BOND)),
         "delegations":[{"validator_address":address(v["operator_address"],"yokevaloper"),"amount_yoke":str(FOUNDING_BOND-SELF_BOND),"target_total_bond_yoke":str(FOUNDING_BOND)} for v in sorted(supported,key=lambda v:v["moniker"])],
         "activation_gate":"New binary must apply and verify all treasury delegations during InitChain. No public launch until this path and operator quorum pass rehearsal. Settlement and custody require separate end-to-end verification."
     }
 
-def attach(g,spec,files):
+def attach(g,spec,files,network=NETWORKS["mainnet"]):
+    if g["chain_id"]!=network.chain_id or network_for(spec["chain_id"],spec["evm_chain_id"])!=network:
+        raise ValueError("Gentx assembly network mismatch")
     result=copy.deepcopy(g)
     by_addr={address(v["operator_address"],"yokevaloper"):v for v in spec["validators"]}
     seen=set();txs=[]
@@ -196,6 +203,9 @@ def attach(g,spec,files):
             raise ValueError("Gentx memo does not match node ID")
         if len(tx["signatures"])!=1 or not base64.b64decode(tx["signatures"][0],validate=True):
             raise ValueError("Missing signed gentx")
+        fee=tx["auth_info"]["fee"]
+        if fee["gas_limit"]!=str(GENTX_GAS) or fee["amount"]!=[{"denom":DENOM,"amount":str(GENTX_FEE)}] or fee.get("payer") or fee.get("granter"):
+            raise ValueError("Gentx must use the fixed reviewed gas limit and native fee")
         if len(tx["auth_info"]["signer_infos"])!=1:
             raise ValueError("Expected exactly one signer per genesis transaction")
         txs.append((v["moniker"],tx))
@@ -206,6 +216,7 @@ def attach(g,spec,files):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("stage",choices=["template","assemble"])
+    p.add_argument("--network",choices=NETWORKS,default="mainnet",help="Explicitly choose testnet for test-only keys and state")
     p.add_argument("--template",type=Path,required=True,help="Public genesis JSON from an empty prepared node")
     p.add_argument("--spec",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
@@ -214,16 +225,17 @@ def main():
     p.add_argument("--funding-plan",type=Path,required=True,help="Separate public unsigned founding delegation plan; not a launch authorization")
     a=p.parse_args()
     if a.output.exists() or a.funding_plan.exists() or a.output.resolve()==a.funding_plan.resolve():raise ValueError("Use distinct new output paths")
-    spec=read(a.spec);g=build(read(a.template),spec)
+    network=NETWORKS[a.network]
+    spec=read(a.spec);g=build(read(a.template),spec,network)
     if a.stage=="assemble":
         if not a.binary:raise ValueError("Supply the reviewed mainnet binary for module validation")
-        g=attach(g,spec,a.gentx)
+        g=attach(g,spec,a.gentx,network)
         with tempfile.TemporaryDirectory(prefix="yf-genesis-check-") as home:
             cfg=Path(home)/"config";cfg.mkdir()
             write_new(cfg/"genesis.json",g)
             subprocess.run([str(a.binary.resolve()),"genesis","validate-genesis","--home",home],check=True)
     elif a.gentx:raise ValueError("The unsigned template stage does not accept gentxs")
-    write_new(a.funding_plan,funding_plan(spec))
+    write_new(a.funding_plan,funding_plan(spec,network))
     write_new(a.output,g)
     print(json.dumps({"stage":a.stage,"sha256":hashlib.sha256(a.output.read_bytes()).hexdigest(),"genesis_supply_yoke":g["app_state"]["bank"]["supply"][0]["amount"],"signed_gentxs":len(g["app_state"]["genutil"]["gen_txs"]),"funding_plan":str(a.funding_plan),"fully_bonded":False,"started":False},indent=2))
     if a.stage=="assemble":print("Candidate only: funding specified in genesis, not executed by offline assembly. No public launch until actual InitChain passes.")

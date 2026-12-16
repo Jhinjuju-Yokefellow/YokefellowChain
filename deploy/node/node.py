@@ -28,6 +28,43 @@ LOCAL_RPC = "http://127.0.0.1:26657"
 HERE = Path(__file__).resolve().parent
 INSTANCE = None
 OFFSET = 0
+MAINNET_IDENTITY = ("yokefellow-1", 9653)
+TESTNET_IDENTITY = ("yokefellow-testnet-1", 9653001)
+GAS_PRICE = "100000000000yoke"
+
+def check_network(chain_id, evm_id, bootstrap_local=False):
+    identity=(chain_id,evm_id)
+    if identity not in {MAINNET_IDENTITY,TESTNET_IDENTITY,("yokefellow-dev-1",84532026)}:
+        raise ValueError("Unrecognized or mismatched Yokefellow chain identity.")
+    if identity==TESTNET_IDENTITY:
+        if INSTANCE is None or not INSTANCE.startswith("testnet-") or bootstrap_local:
+            raise ValueError("Testnet requires a separate testnet-* instance and port slot; no mainnet bootstrap mode.")
+    elif INSTANCE is not None and INSTANCE.startswith("testnet-"):
+        raise ValueError("Testnet instance names cannot be used for another network.")
+    return identity
+
+def check_binary_identity(home, evm_id):
+    cfg=tomllib.loads((home/"config/app.toml").read_text())
+    if int(cfg["evm"]["evm-chain-id"])!=evm_id:
+        raise ValueError("Binary-generated EVM identity does not match selected network.")
+
+def check_launch_profile(a,g):
+    identity=check_network(a.chain_id,a.evm_chain_id,a.bootstrap_local)
+    if g["chain_id"]!=a.chain_id or g["app_state"]["staking"]["params"]["bond_denom"]!="yoke":
+        raise ValueError("Genesis chain or bond denom mismatch.")
+    if g["app_state"]["evm"]["params"]["evm_denom"]!="yoke":
+        raise ValueError("Genesis EVM denom mismatch.")
+    if identity in {MAINNET_IDENTITY,TESTNET_IDENTITY}:
+        consensus=g.get("consensus_params") or g.get("consensus",{}).get("params",{})
+        if str(consensus.get("block",{}).get("max_gas"))!="30000000":
+            raise ValueError("Candidate genesis gas limit must be 30,000,000.")
+        if any(c.get("denom")!="yoke" for c in g["app_state"]["bank"].get("supply",[])):
+            raise ValueError("Candidate initial bank supply must contain only native YES.")
+        fee=g["app_state"]["feemarket"]["params"]
+        if fee.get("min_gas_price")!="100000000000.000000000000000000" or fee.get("no_base_fee") is not True or a.min_gas_prices!=GAS_PRICE:
+            raise ValueError("Candidate requires the reviewed consensus/local gas floor and no base fee.")
+    return identity
+
 
 def port(base):
     return base + OFFSET
@@ -245,9 +282,10 @@ def public_identity(binary,home):
     return {"node_id":node_id,"consensus_public_key":{"type":key["type"],"value":key["value"]}}
 
 def prepare(a):
-    """Initialize a mainnet identity on its final host without starting consensus."""
+    """Initialize a separate network identity without starting consensus."""
     root()
-    if INSTANCE is not None and a.role=="validator" and not a.bootstrap_local:
+    identity=check_network(*(TESTNET_IDENTITY if a.network=="testnet" else MAINNET_IDENTITY),a.bootstrap_local)
+    if INSTANCE is not None and a.role=="validator" and not a.bootstrap_local and identity!=TESTNET_IDENTITY:
         raise ValueError("Named validators require explicit --bootstrap-local acknowledgement.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}",a.moniker):
         raise ValueError("Invalid node moniker.")
@@ -261,8 +299,9 @@ def prepare(a):
     shutil.chown(HOME.parent,USER,USER)
     staging.mkdir(mode=0o700)
     shutil.chown(staging,USER,USER)
-    run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id","yokefellow-1","--home",staging)
-    identity={"role":a.role,"moniker":a.moniker,"chain_id":"yokefellow-1","evm_chain_id":9653,
+    run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id",identity[0],"--home",staging)
+    check_binary_identity(staging,identity[1])
+    identity={"role":a.role,"moniker":a.moniker,"chain_id":identity[0],"evm_chain_id":identity[1],
               "binary_sha":a.binary_sha.lower(),**public_identity(binary,staging)}
     CONF.mkdir(mode=0o755,parents=True,exist_ok=True)
     put_json(CONF/"prepared.json",identity)
@@ -273,7 +312,7 @@ def prepare(a):
 
 def install(a):
     root()
-    if INSTANCE is not None and a.role=="validator" and not a.bootstrap_local:
+    if INSTANCE is not None and a.role=="validator" and not a.bootstrap_local and (a.chain_id,a.evm_chain_id)!=TESTNET_IDENTITY:
         raise ValueError("Named validators require explicit --bootstrap-local acknowledgement.")
     if a.bootstrap_local and (not a.prepared or a.chain_id!="yokefellow-1" or a.evm_chain_id!=9653):
         raise ValueError("Local bootstrap requires a prepared mainnet identity.")
@@ -283,18 +322,7 @@ def install(a):
         raise ValueError("Existing node found; refusing overwrite or consensus-key reuse.")
     require_hash(a.genesis,a.genesis_sha)
     g=read_json(a.genesis)
-    if g["chain_id"]!=a.chain_id or g["app_state"]["staking"]["params"]["bond_denom"]!="yoke":
-        raise ValueError("Genesis chain or bond denom mismatch.")
-    if g["app_state"]["evm"]["params"]["evm_denom"]!="yoke":
-        raise ValueError("Genesis EVM denom mismatch.")
-    if (a.chain_id, a.evm_chain_id) not in {("yokefellow-dev-1", 84532026), ("yokefellow-1", 9653)}:
-        raise ValueError("Unrecognized Yokefellow chain identity.")
-    if a.evm_chain_id==9653:
-        consensus=g.get("consensus_params") or g.get("consensus",{}).get("params",{})
-        if str(consensus.get("block",{}).get("max_gas"))!="30000000":
-            raise ValueError("Mainnet genesis gas limit must be 30,000,000.")
-        if any(c.get("denom")!="yoke" for c in g["app_state"]["bank"].get("supply",[])):
-            raise ValueError("Initial mainnet bank supply must contain only native YES.")
+    check_launch_profile(a,g)
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?yoke",a.min_gas_prices):
         raise ValueError("Set the reviewed minimum gas price in yoke.")
     from decimal import Decimal
@@ -329,6 +357,7 @@ def install(a):
         staging.mkdir(mode=0o700)
         shutil.chown(staging,USER,USER)
         run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id",a.chain_id,"--home",staging)
+    check_binary_identity(staging,a.evm_chain_id)
     shutil.copyfile(a.genesis,staging/"config/genesis.json")
     require_hash(staging/"config/genesis.json",a.genesis_sha)
     configure(staging,a,g)
@@ -395,6 +424,8 @@ def launch():
         require_hash(HOME/"config/genesis.json",s["genesis_sha"])
         require_hash(s["binary"],s["binary_sha"])
         check_marker(s)
+        check_network(s["chain_id"],s["evm_chain_id"],s.get("bootstrap_local",False))
+        check_binary_identity(HOME,s["evm_chain_id"])
     except (ValueError,OSError) as e:
         print(str(e),file=sys.stderr)
         sys.exit(78)
@@ -521,7 +552,8 @@ def main():
     p.add_argument("--instance",help="Separate node instance on the same host")
     p.add_argument("--slot",type=int,help="Unique port slot (1-9) on this host")
     sub=p.add_subparsers(dest="cmd",required=True)
-    pre=sub.add_parser("prepare",help="Prepare permanent mainnet keys on the final host; no genesis or service startup")
+    pre=sub.add_parser("prepare",help="Prepare isolated network keys on the final host; no genesis or service startup")
+    pre.add_argument("--network",choices=["mainnet","testnet"],default="mainnet")
     pre.add_argument("--bootstrap-local",action="store_true",help="Explicitly permit temporary co-hosted genesis validators")
     pre.add_argument("--role",choices=["validator","sentry","rpc"],required=True)
     pre.add_argument("--moniker",required=True)

@@ -7,11 +7,12 @@ import subprocess
 import shutil
 import tempfile
 from native_yes_devnet import fork, replace_once
+from network_profile import NETWORKS, MIN_GAS_PRICE
 
 ROOT=Path(__file__).resolve().parents[1]
 PROFILE=ROOT/"chain/mainnet/profile.json"
 
-def prepare_source(upstream, target):
+def prepare_source(upstream, target, network=NETWORKS["mainnet"]):
     profile=json.loads(PROFILE.read_text())
     if profile["evm_chain_id"]!=9653 or profile["cosmos_chain_id"]!="yokefellow-1":
         raise ValueError("Unexpected mainnet identity")
@@ -67,15 +68,47 @@ def prepare_source(upstream, target):
     replace_once(root, 'config.InitAppConfig("yoke", 84532026)', 'config.InitAppConfig("yoke", 9653)')
     replace_once(testnet, 'evm.EVMChainID = 84532026', 'evm.EVMChainID = 9653')
     subprocess.run(["gofmt","-w",str(root),str(testnet)],check=True)
-    (target/".yokefellow-mainnet-profile").write_text(PROFILE.read_text())
+    # Testnet uses the same source, with an explicit separate identity compiled in.
+    # Do not broaden the production runtime gates to arbitrary chain IDs.
+    if network.name=="testnet":
+        gate_counts={
+            "founding_funding.go":1, "founding_settlement.go":3,
+            "founding_funding_init_test.go":1, "independence.go":1,
+            "independence_governance.go":1, "independence_query.go":1,
+            "infrastructure_fees.go":3, "spot_exchange.go":1,
+            # Keep the production self-chain exclusion and also reject testnet self.
+            "ibc_asset_registration.go":1,
+        }
+        for filename,count in gate_counts.items():
+            path=target/"evmd"/filename
+            if filename=="ibc_asset_registration.go":
+                replace_once(path, 'ctx.ChainID() != "yokefellow-1"', f'ctx.ChainID() != "{network.chain_id}"')
+                replace_once(path, 'p.SourceChainId == "yokefellow-1"', f'p.SourceChainId == "yokefellow-1" || p.SourceChainId == "{network.chain_id}"')
+            else:
+                replace_once(path, '"yokefellow-1"', f'"{network.chain_id}"', count=count)
+        replace_once(target/"evmd/founding_funding_init_test.go", "g.ChainID, 9653", f"g.ChainID, {network.evm_id}")
+        replace_once(root, 'config.InitAppConfig("yoke", 9653)', f'config.InitAppConfig("yoke", {network.evm_id})')
+        replace_once(testnet, 'evm.EVMChainID = 9653', f'evm.EVMChainID = {network.evm_id}')
+    # Fail closed on a wrong chain at genesis, and on a mismatched EVM ID at app creation.
+    replace_once(root, 'chainID, err := getChainIDFromOpts(appOpts)\n\tif err != nil {\n\t\tpanic(err)\n\t}',
+         f'chainID, err := getChainIDFromOpts(appOpts)\nif err != nil {{ panic(err) }}\nif chainID != "{network.chain_id}" || cast.ToUint64(appOpts.Get(srvflags.EVMChainID)) != {network.evm_id} {{ panic("wrong network identity for this build") }}')
+    replace_once(app, 'func (app *EVMD) InitChainer(ctx sdk.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {',
+         f'func (app *EVMD) InitChainer(ctx sdk.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {{\nif req.ChainId != "{network.chain_id}" {{ return nil, fmt.Errorf("wrong Cosmos chain ID for this build") }}')
+    # CLI-generated testnet config also uses the reviewed node gas admission price.
+    replace_once(testnet, 'fmt.Sprintf("0.000006%s", TEST_DENOM)', f'fmt.Sprintf("{MIN_GAS_PRICE}%s", TEST_DENOM)')
+    subprocess.run(["gofmt","-w",str(app),str(root),str(testnet),*[str(target/"evmd"/name) for name in (gate_counts if network.name=="testnet" else {})]],check=True)
+    profile.update(cosmos_chain_id=network.chain_id,evm_chain_id=network.evm_id)
+    (target/".yokefellow-mainnet-profile").write_text(json.dumps(profile,indent=2)+"\n")
     print("Production source prepared. No genesis created; no node started.")
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--upstream",type=Path,default=ROOT/".sandbox/cosmos-evm")
-    p.add_argument("--target",type=Path,default=ROOT/".sandbox/yokefellow-mainnet")
+    p.add_argument("--network",choices=NETWORKS,default="mainnet")
+    p.add_argument("--target",type=Path)
     a=p.parse_args()
-    prepare_source(a.upstream.resolve(),a.target.resolve())
+    target=a.target or ROOT/".sandbox"/f"yokefellow-{a.network}"
+    prepare_source(a.upstream.resolve(),target.resolve(),NETWORKS[a.network])
 
 if __name__=="__main__":
     main()

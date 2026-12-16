@@ -185,7 +185,7 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
  val:=sdk.ValAddress(raw)
  atom:=sdkmath.NewInt(1_000_000_000_000_000_000)
  txConfig:=app.GetTxConfig()
- buildSigned:=func(from,to,signerHome,memo string)[]byte{
+ buildSignedWithFee:=func(from,to,signerHome,memo string, fee sdkmath.Int)[]byte{
   t.Helper()
   addr,err:=app.AccountKeeper.AddressCodec().StringToBytes(from)
   if err!=nil{t.Fatal(err)}
@@ -195,7 +195,7 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
   if err:=builder.SetMsgs(&banktypes.MsgSend{FromAddress:from,ToAddress:to,Amount:sdk.NewCoins(sdk.NewCoin(yesDenom,sdkmath.OneInt()))});err!=nil{t.Fatal(err)}
   builder.SetMemo(memo)
   builder.SetGasLimit(2_000_000)
-  builder.SetFeeAmount(sdk.NewCoins(sdk.NewCoin(yesDenom,atom.QuoRaw(100))))
+  builder.SetFeeAmount(sdk.NewCoins(sdk.NewCoin(yesDenom,fee)))
   unsigned,err:=txConfig.TxJSONEncoder()(builder.GetTx())
   if err!=nil{t.Fatal(err)}
   path:=filepath.Join(t.TempDir(),"unsigned.json")
@@ -205,6 +205,9 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
   if err!=nil{t.Fatalf("disposable offline signing failed: %v",err)}
   return signed
  }
+ fee:=sdkmath.NewInt(200_000_000_000_000_000) // 2M gas x 100 Gwei
+ buildSigned:=func(from,to,signerHome,memo string)[]byte{return buildSignedWithFee(from,to,signerHome,memo,fee)}
+ lowFee:=buildSignedWithFee(owner,owner,home,buyoutMemoPrefix+atom.String(),fee.SubRaw(1))
  valid:=buildSigned(owner,owner,home,buyoutMemoPrefix+atom.String())
  wrongSender:=buildSigned(other,owner,otherHome,buyoutMemoPrefix+atom.String())
  var altered map[string]json.RawMessage
@@ -234,6 +237,7 @@ func (app *EVMD) CheckFoundingSignedFixture(t *testing.T,ctx sdk.Context){
  }
  before:=principal()
  supply:=app.BankKeeper.GetSupply(ctx,yesDenom).Amount
+ deliver(lowFee,false)
  deliver(tampered,false)
  deliver(wrongSender,false)
  if !principal().Equal(before){t.Fatal("rejected transaction changed founding principal")}

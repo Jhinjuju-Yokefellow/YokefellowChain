@@ -1,0 +1,192 @@
+{
+  "chain_id": "yokefellow-testnet-1",
+  "evm_chain_id": 9653001,
+  "genesis_time": null,
+  "treasury": null,
+  "exchange_authority": null,
+  "allocations": [],
+  "validators": [
+    {
+      "moniker": "yf-validator-1",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-2",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-3",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-4",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-5",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-6",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-7",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-8",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-9",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-10",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-validator-11",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "supported"
+    },
+    {
+      "moniker": "yf-company-validator",
+      "node_id": null,
+      "consensus_public_key": null,
+      "operator_address": null,
+      "bond_yoke": "1000000000000000000000000",
+      "commission": {
+        "rate": "0.100000000000000000",
+        "max_rate": "0.200000000000000000",
+        "max_change_rate": "0.010000000000000000"
+      },
+      "min_self_delegation": "1000000000000000000",
+      "target_bond_yoke": "1000000000000000000000000",
+      "funding_role": "company"
+    }
+  ],
+  "funding_model": "treasury_delegation_buyout_v3",
+  "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a"
+}

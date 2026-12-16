@@ -94,5 +94,41 @@ class ReviewedNetworkTests(unittest.TestCase):
         self.assertIn("ip saddr { 10.1.0.1 } tcp dport 26656 accept",node.firewall(a))
         self.assertIn("tcp dport 26656 drop",node.firewall(a))
 
+class TestnetIsolationTests(unittest.TestCase):
+    def test_testnet_requires_isolated_instance(self):
+        from unittest.mock import patch
+        with patch.object(node,"INSTANCE",None):
+            with self.assertRaisesRegex(ValueError,"separate testnet"):
+                node.check_network(*node.TESTNET_IDENTITY)
+        with patch.object(node,"INSTANCE","testnet-operator"):
+            self.assertEqual(node.check_network(*node.TESTNET_IDENTITY),node.TESTNET_IDENTITY)
+            with self.assertRaises(ValueError):
+                node.check_network(*node.MAINNET_IDENTITY)
+            with self.assertRaises(ValueError):
+                node.check_network(*node.TESTNET_IDENTITY,True)
+            with self.assertRaises(ValueError):
+                node.check_network(node.TESTNET_IDENTITY[0],node.MAINNET_IDENTITY[1])
+
+    def test_launch_rejects_old_floor_and_no_base_fee_drift(self):
+        from unittest.mock import patch
+        g={"chain_id":node.TESTNET_IDENTITY[0],"consensus_params":{"block":{"max_gas":"30000000"}},
+           "app_state":{"staking":{"params":{"bond_denom":"yoke"}},"evm":{"params":{"evm_denom":"yoke"}},
+           "bank":{"supply":[]},"feemarket":{"params":{"min_gas_price":"100000000000.000000000000000000","no_base_fee":True}}}}
+        a=SimpleNamespace(chain_id=node.TESTNET_IDENTITY[0],evm_chain_id=node.TESTNET_IDENTITY[1],bootstrap_local=False,min_gas_prices=node.GAS_PRICE)
+        with patch.object(node,"INSTANCE","testnet-operator"):
+            node.check_launch_profile(a,g)
+            a.min_gas_prices="0.000006yoke"
+            with self.assertRaises(ValueError):node.check_launch_profile(a,g)
+            a.min_gas_prices=node.GAS_PRICE
+            g["app_state"]["feemarket"]["params"]["no_base_fee"]=False
+            with self.assertRaises(ValueError):node.check_launch_profile(a,g)
+
+    def test_wrong_binary_evm_identity_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            home=Path(d);(home/"config").mkdir()
+            (home/"config/app.toml").write_text("[evm]\nevm-chain-id = 9653\n")
+            with self.assertRaisesRegex(ValueError,"Binary-generated EVM identity"):
+                node.check_binary_identity(home,node.TESTNET_IDENTITY[1])
+
 if __name__=="__main__":
     unittest.main()

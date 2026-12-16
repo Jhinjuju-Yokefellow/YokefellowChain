@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import mainnet_genesis as mg
+from network_profile import NETWORKS, GENTX_GAS, GENTX_FEE, MIN_GAS_PRICE_DEC
 
 def run(binary, *args):
     p = subprocess.run([str(binary), *map(str, args)], capture_output=True, text=True)
@@ -34,6 +35,7 @@ def hex_address(bech):
 
 def main():
     binary = Path(sys.argv[1]).resolve()
+    network=NETWORKS[sys.argv[2] if len(sys.argv)>2 else "mainnet"]
     terms = mg.read(Path(__file__).resolve().parents[1]/"chain/mainnet/founding-terms.proposed.json")
     t = terms["validator"]
     assert terms["validators"]*int(t["total_yoke"]) + int(terms["company_validator"]["total_yoke"]) + int(terms["funding_account_reserve_yoke"]) + int(terms["treasury_liquid_yoke"]) + int(terms["exchange_authority_liquid_yoke"]) == int(terms["total_genesis_yoke"])
@@ -47,8 +49,8 @@ def main():
             vterms=terms["company_validator"] if company else t
             node = root / f"node-{i}"
             signer = root / f"signer-{i}"
-            run(binary, "init", moniker, "--chain-id", mg.CHAIN, "--home", node)
-            run(binary, "init", f"signer-{i}", "--chain-id", mg.CHAIN, "--home", signer)
+            run(binary, "init", moniker, "--chain-id", network.chain_id, "--home", node)
+            run(binary, "init", f"signer-{i}", "--chain-id", network.chain_id, "--home", signer)
             pub = mg.read(node/"config/priv_validator_key.json")["pub_key"]
             assert pub["type"] == "tendermint/PubKeyEd25519" and len(base64.b64decode(pub["value"], validate=True)) == 32
             node_id = run(binary, "comet", "show-node-id", "--home", node)
@@ -62,7 +64,7 @@ def main():
         # Disposable independent treasury signer for the signed infrastructure
         # payout regression. Never ship any fixture genesis or signer home.
         treasury_home=root/"treasury-signer"
-        run(binary,"init","treasury-signer","--chain-id",mg.CHAIN,"--home",treasury_home)
+        run(binary,"init","treasury-signer","--chain-id",network.chain_id,"--home",treasury_home)
         run(binary,"keys","add","fixture","--algo","eth_secp256k1","--keyring-backend","test","--home",treasury_home,"--output","json")
         treasury=hex_address(run(binary,"keys","show","fixture","--address","--keyring-backend","test","--home",treasury_home))
         authority="0x"+"22"*20
@@ -70,14 +72,14 @@ def main():
         # Reuse disposable identities only across isolated offline fixtures.
         all_validators, all_allocations, all_homes = validators, allocations, homes
         template=mg.read(root/"node-1/config/genesis.json")
-        source=Path(__file__).resolve().parents[1]/".sandbox/yokefellow-mainnet/evmd"
+        source=Path(__file__).resolve().parents[1]/f".sandbox/yokefellow-{network.name}/evmd"
         atom=10**18
         company_total=int(terms["company_validator"]["total_yoke"])
         assert terms["validators"]==mg.MAX_SUPPORTED_VALIDATORS
         assert terms["min_candidate_validators"]==mg.MIN_CANDIDATE_VALIDATORS
         def rejected(spec, reason):
             try:
-                mg.build(template,spec)
+                mg.build(template,spec,network)
             except ValueError:
                 return
             raise AssertionError("Unsafe candidate accepted: "+reason)
@@ -92,15 +94,18 @@ def main():
             total=n*(mg.FOUNDING_BOND+mg.OPERATING_BALANCE)+company_total+int(terms["treasury_liquid_yoke"])+int(terms["exchange_authority_liquid_yoke"])
             remaining=mg.TREASURY_CAP-total
             assert remaining==int(terms["year_one_treasury_remaining_yoke"])+(mg.MAX_SUPPORTED_VALIDATORS-n)*(mg.FOUNDING_BOND+mg.OPERATING_BALANCE)
-            spec=dict(chain_id=mg.CHAIN,evm_chain_id=mg.EVM,genesis_time="2035-01-01T00:00:00Z",treasury=treasury,exchange_authority=authority,funding_account=fund,funding_model=mg.FUNDING_MODEL,allocations=allocations,validators=validators)
-            unsigned=mg.build(template,spec)
+            spec=dict(chain_id=network.chain_id,evm_chain_id=network.evm_id,genesis_time="2035-01-01T00:00:00Z",treasury=treasury,exchange_authority=authority,funding_account=fund,funding_model=mg.FUNDING_MODEL,allocations=allocations,validators=validators)
+            unsigned=mg.build(template,spec,network)
             assert unsigned["app_state"]["bank"]["supply"]==[{"denom":"yoke","amount":str(total)}]
-            plan=mg.funding_plan(spec)
+            plan=mg.funding_plan(spec,network)
             assert len(plan["delegations"])==n
             assert sum(int(d["amount_yoke"]) for d in plan["delegations"])==reserve
             assert plan["company_validator"] not in {d["validator_address"] for d in plan["delegations"]}
             assert plan["company_validator"]==mg.address(validators[-1]["operator_address"],"yokevaloper")
             assert unsigned["app_state"]["staking"]["params"]["max_validators"]==100
+            assert unsigned["app_state"]["feemarket"]["params"]["min_gas_price"]==MIN_GAS_PRICE_DEC
+            bad=copy.deepcopy(spec); bad["evm_chain_id"]=NETWORKS["mainnet" if network.name=="testnet" else "testnet"].evm_id
+            rejected(bad,"cross-network EVM ID")
             bad=copy.deepcopy(spec)
             bad["funding_account"]="0x"+"33"*20
             bad["allocations"][-1]["address"]=bad["funding_account"]
@@ -131,9 +136,9 @@ def main():
                 (signer/"config/genesis.json").write_text(json.dumps(unsigned))
                 out=fixture/f"gentx-{i}.json"
                 pk=json.dumps({"@type":"/cosmos.crypto.ed25519.PubKey","key":v["consensus_public_key"]})
-                run(binary,"genesis","gentx","fixture",v["bond_yoke"]+"yoke","--home",signer,"--keyring-backend","test","--chain-id",mg.CHAIN,"--moniker",v["moniker"],"--node-id",v["node_id"],"--pubkey",pk,"--ip","192.0.2.1","--p2p-port","26656","--commission-rate","0.10","--commission-max-rate","0.20","--commission-max-change-rate","0.01","--min-self-delegation",v["min_self_delegation"],"--output-document",out)
+                run(binary,"genesis","gentx","fixture",v["bond_yoke"]+"yoke","--home",signer,"--keyring-backend","test","--chain-id",network.chain_id,"--moniker",v["moniker"],"--node-id",v["node_id"],"--pubkey",pk,"--ip","192.0.2.1","--p2p-port","26656","--commission-rate","0.10","--commission-max-rate","0.20","--commission-max-change-rate","0.01","--min-self-delegation",v["min_self_delegation"],"--gas",str(GENTX_GAS),"--fees",str(GENTX_FEE)+"yoke","--output-document",out)
                 gentxs.append(out)
-            final=mg.attach(unsigned,spec,gentxs)
+            final=mg.attach(unsigned,spec,gentxs,network)
             check=fixture/"check";(check/"config").mkdir(parents=True)
             mg.write_new(check/"config/genesis.json",final)
             run(binary,"genesis","validate-genesis","--home",check)
@@ -144,7 +149,7 @@ def main():
         # Assert actual production CLI-generated config and genesis EVM identity where represented.
         import tomllib
         app=tomllib.loads((root/"node-1/config/app.toml").read_text())
-        assert int(app["evm"]["evm-chain-id"])==9653, "Production EVM chain ID mismatch"
+        assert int(app["evm"]["evm-chain-id"])==network.evm_id, "Production EVM chain ID mismatch"
         print("PASS: all eight founding sizes (5 through 12 total validators), disposable gentxs, funding and supply checks, rejected unsafe specs, and in-memory InitChain. No node started; no keys or fixture genesis packaged.")
 
 if __name__=="__main__":

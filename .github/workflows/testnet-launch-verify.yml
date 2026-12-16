@@ -1,0 +1,98 @@
+name: Testnet launch candidate verification
+on:
+  push:
+    branches: [work/testnet-launch-readiness]
+    paths: ['.github/workflows/testnet-launch-verify.yml']
+  workflow_dispatch:
+    inputs:
+      network:
+        description: 'Verify candidate build: testnet first, mainnet after fee acceptance'
+        required: true
+        default: testnet
+        type: choice
+        options: [testnet, mainnet]
+permissions:
+  contents: read
+concurrency:
+  group: launch-verification-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  NETWORK: ${{ inputs.network || 'testnet' }}
+jobs:
+  verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.10'
+          cache: false
+      - name: Python profile and installer tests
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_network_profile.py' -v
+          python3 -m unittest discover -s deploy/node -p 'test_*.py' -v
+      - name: Fetch pinned upstream
+        run: bash scripts/bootstrap-upstream.sh
+      - name: Install compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Prepare selected chain identity
+        run: python3 scripts/mainnet_prepare.py --network "$NETWORK"
+      - name: Test policies and build
+        run: |
+          set -euo pipefail
+          cd ".sandbox/yokefellow-$NETWORK/evmd"
+          go test ./yespolicy ./exchange ./randomness
+          go test . -run '^TestYokefellow(IBCAsset|IndependenceGovernanceCodec)' -count=1 -v
+          cd ..
+          make build
+      - name: Verify eight founding sizes, signed gas fees and native keeper regressions
+        run: python3 scripts/verify_mainnet_candidate.py ".sandbox/yokefellow-$NETWORK/build/evmd" "$NETWORK"
+      - name: Package verified candidate without keys, private agreements or final genesis
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/yf-launch"
+          name="yokefellow-$NETWORK-candidate-linux-amd64"
+          pkg="$out/$name"
+          mkdir -p "$pkg/deploy" "$pkg/docs" "$pkg/chain/$NETWORK" "$pkg/scripts"
+          install -m 755 ".sandbox/yokefellow-$NETWORK/build/evmd" "$pkg/evmd"
+          mkdir -p "$pkg/deploy/node"
+          cp deploy/node/node.py deploy/node/preflight.py deploy/node/nginx-rpc.conf deploy/node/yokefellow-node.service deploy/node/yokefellow-health.service deploy/node/yokefellow-health.timer "$pkg/deploy/node/"
+          cp LICENSE NOTICE "$pkg/"
+          cp docs/testnet-launch.md "$pkg/docs/"
+          cp "chain/$NETWORK/profile.json" "chain/$NETWORK/genesis-input.example.json" "$pkg/chain/$NETWORK/"
+          cp scripts/mainnet_genesis.py scripts/native_yes_devnet.py scripts/network_profile.py scripts/verify-localnet.py "$pkg/scripts/"
+          export PACKAGE_DIR="$pkg"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,sys
+          sys.path.insert(0,'scripts')
+          from network_profile import NETWORKS, MIN_GAS_PRICE
+          p=pathlib.Path(os.environ['PACKAGE_DIR'])
+          n=NETWORKS[os.environ['NETWORK']]
+          print(n)
+          manifest={'status':'OFFLINE_VERIFIED_CANDIDATE_NOT_LAUNCH_APPROVAL','network':n.name,'chain_id':n.chain_id,'evm_chain_id':n.evm_id,'architecture':'linux-amd64','source_commit':os.environ['GITHUB_SHA'],'workflow_run':os.environ['GITHUB_RUN_ID'],'binary_sha256':hashlib.sha256((p/'evmd').read_bytes()).hexdigest(),'min_gas_price_atomic_yoke':str(MIN_GAS_PRICE)}
+          (p/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          for f in p.rglob('*'):
+              assert not f.is_symlink(),f
+              assert not any(x in f.name.lower() for x in ('priv_validator_key','priv_validator_state','node_key','keyring','.pem','.env','.docx','.pdf','agreement')),f
+              assert f.name!='genesis.json',f
+          PY
+          "$pkg/evmd" version --long
+          PYTHONDONTWRITEBYTECODE=1 python3 "$pkg/scripts/mainnet_genesis.py" --help
+          PYTHONDONTWRITEBYTECODE=1 python3 "$pkg/deploy/node/node.py" --help
+          (cd "$pkg" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
+          (cd "$out" && tar --sort=name --owner=0 --group=0 --numeric-owner -czf "$name.tar.gz" "$name" && sha256sum "$name.tar.gz" > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launch-candidate-${{ env.NETWORK }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/yf-launch/*.tar.gz
+            ${{ runner.temp }}/yf-launch/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

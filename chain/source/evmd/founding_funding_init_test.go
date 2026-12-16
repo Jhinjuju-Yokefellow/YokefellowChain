@@ -10,6 +10,8 @@ import (
  abci "github.com/cometbft/cometbft/abci/types"
  cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
  sdk "github.com/cosmos/cosmos-sdk/types"
+ sdkmath "cosmossdk.io/math"
+ evmante "github.com/cosmos/evm/ante/evm"
  "github.com/cosmos/evm/evmd"
  "github.com/cosmos/evm/evmd/config"
  "github.com/cosmos/evm/evmd/tests/integration"
@@ -49,6 +51,13 @@ func TestYokefellowFoundingInit(t *testing.T){
  if totalPower!=int64(expected)*1_000_000{t.Fatalf("unexpected total voting power: %d",totalPower)}
  t.Logf("verified %d distinct validators, %d total voting power",expected,totalPower)
  ctx:=app.NewContextLegacy(false,cmtproto.Header{ChainID:g.ChainID,Height:1,Time:g.GenesisTime})
+ feeParams:=app.FeeMarketKeeper.GetParams(ctx)
+ price:=sdkmath.LegacyNewDec(100_000_000_000)
+ if !feeParams.NoBaseFee || !feeParams.MinGasPrice.Equal(price){t.Fatal("candidate global gas floor/no-base-fee mismatch")}
+ gas:=sdkmath.LegacyNewDec(21_000)
+ exact:=gas.Mul(price)
+ if err:=evmante.CheckGlobalFee(exact.Sub(sdkmath.LegacyOneDec()),feeParams.MinGasPrice,gas);err==nil{t.Fatal("EVM below-floor fee accepted")}
+ if err:=evmante.CheckGlobalFee(exact,feeParams.MinGasPrice,gas);err!=nil{t.Fatal("EVM exact-floor fee rejected",err)}
  app.CheckFoundingGovernanceFixture(t,ctx)
  app.CheckFoundingReplacementFixture(t,ctx)
  app.CheckFoundingRewardFixture(t,ctx)

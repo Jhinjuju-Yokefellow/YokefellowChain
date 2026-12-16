@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "status": "TESTNET_CANDIDATE_NOT_LAUNCHED",
+  "evm_chain_id": 9653001,
+  "cosmos_chain_id": "yokefellow-testnet-1",
+  "cosmos_chain_id_status": "candidate_pending_approval",
+  "bech32_prefix": "yoke",
+  "native_asset": {
+    "name": "Yokefellow Test YES",
+    "symbol": "TYES",
+    "base_denom": "yoke",
+    "decimals": 18
+  },
+  "block_profile": {
+    "timeout_commit": "5s",
+    "max_gas": 30000000,
+    "create_empty_blocks": true
+  },
+  "nodes": [
+    {
+      "moniker": "yf-company-validator",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-1",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-2",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-3",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-4",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-5",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-6",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-7",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-8",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-9",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-10",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-11",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-sentry-1",
+      "role": "sentry",
+      "host": null
+    },
+    {
+      "moniker": "yf-sentry-2",
+      "role": "sentry",
+      "host": null
+    },
+    {
+      "moniker": "yf-rpc-1",
+      "role": "rpc",
+      "host": null
+    }
+  ],
+  "genesis": {
+    "time": null,
+    "allocations": null,
+    "validator_bond": "1000000000000000000",
+    "treasury": null,
+    "exchange_authority": null,
+    "supported_target_bond": "1000000000000000000000000",
+    "funding_model": "treasury_delegation_buyout_v3",
+    "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a",
+    "maximum_supported_validators": 11,
+    "maximum_active_validators": 100,
+    "company_validator_bond": "1000000000000000000000000",
+    "maximum_initial_validators": 12
+  },
+  "quote_asset": {
+    "symbol": null,
+    "canonical_denom": null,
+    "erc20_address": null
+  },
+  "rpc_url": null,
+  "explorer_url": null,
+  "bootstrap": {
+    "mode": "testnet_independent_operator_enrollment_pending",
+    "independent_failure_domains": null,
+    "external_onboarding_requires_public_connectivity": true,
+    "initial_sentry_count": null,
+    "second_sentry": "two trusted sentries per protected validator",
+    "reward_policy": "standard_cosmos_with_proposed_founding_buyout"
+  },
+  "gas_policy": {
+    "status": "CANDIDATE_REQUIRES_LIVE_BENCHMARK_AND_APPROVAL",
+    "min_gas_price_atomic_yoke": "100000000000",
+    "node_min_gas_prices": "100000000000yoke",
+    "no_base_fee": true,
+    "native_fee_split_bps": {
+      "validators_delegators": 6000,
+      "infrastructure": 2000,
+      "treasury": 2000
+    },
+    "gentx_gas_limit": 2000000,
+    "gentx_fee_yoke": "200000000000000000",
+    "gentx_fee_source": "deducted from genesis operating allocation"
+  }
+}

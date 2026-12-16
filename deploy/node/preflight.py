@@ -24,7 +24,7 @@ def audit(conf, parent):
     try:
         record = json.loads(meta.read_text())
         role = record['role']
-        check('mainnet identity', record['chain_id'] == 'yokefellow-1' and record['evm_chain_id'] == 9653)
+        check('network identity and separate testnet instance', ((record['chain_id'],record['evm_chain_id']) == ('yokefellow-1',9653) and not conf.name.startswith('testnet-')) or ((record['chain_id'],record['evm_chain_id']) == ('yokefellow-testnet-1',9653001) and conf.name.startswith('testnet-')))
         check('recognized role', role in ('validator', 'sentry', 'rpc'))
         check('node home private', home.is_dir() and not home.is_symlink() and not (home.stat().st_mode & 0o077))
         for rel in ('config/priv_validator_key.json', 'config/node_key.json', 'data/priv_validator_state.json'):
@@ -36,6 +36,8 @@ def audit(conf, parent):
             check('genesis hash', sha256(home / 'config/genesis.json') == record['genesis_sha'])
             c = tomllib.loads((home / 'config/config.toml').read_text())
             a = tomllib.loads((home / 'config/app.toml').read_text())
+            check('EVM identity', int(a['evm']['evm-chain-id']) == record['evm_chain_id'])
+            check('gas configuration', a['minimum-gas-prices'] == record['min_gas_prices'] == '100000000000yoke')
             check('Comet RPC local and safe', c['rpc']['laddr'].startswith('tcp://127.0.0.1:') and c['rpc']['unsafe'] is False and not c['rpc']['pprof_laddr'])
             check('API and gRPC disabled', a['api']['enable'] is False and a['grpc']['enable'] is False and a['grpc-web']['enable'] is False)
             j = a['json-rpc']
