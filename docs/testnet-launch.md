@@ -12,7 +12,7 @@ This is an independently identified, persistent technical test network candidate
 | Gas fee routing | 60% validators/delegators; 20% infrastructure; 20% treasury | same |
 | EIP-1559 base fee | disabled | disabled |
 
-The global minimum is enforced through the fee-market genesis parameter, not just a validator's local mempool settings. The installer requires the matching local price. The existing native issuance and founding independence mechanisms are exercised with disposable assets only. There is no exchange, redemption, bridge or state migration from testnet to mainnet. Do not connect production IBC channels, use real USDC or reuse any mainnet signer, node key, wallet or state. The chain IDs are candidates until release approval and registry collision review.
+The global minimum is enforced through the fee-market genesis parameter, not just a validator's local mempool settings. The installer requires the matching local price. The existing native issuance and founding independence mechanisms are exercised with disposable assets only. There is no exchange, redemption, bridge or state migration from testnet to mainnet. Do not connect production IBC channels, use real USDC or reuse any mainnet signer, node key, wallet or state. The EVM registry file for 9653001 and the expected Cosmos testnet registry path were not found on December 16, 2026. Registry absence does not establish global uniqueness. Confirm identity again before final genesis.
 
 ## Node enrollment and transition
 
@@ -30,3 +30,21 @@ The global minimum is enforced through the fee-market genesis parameter, not jus
 ## Release gate
 
 A passing offline build is not a live testnet launch. Verify independent validators and network capacity, custody, public and private connectivity, genesis and chain IDs, and the actual block/fee behavior. Publish the exact schedule and give participants seven days of provisioning notice. Do not ask operators to provision permanent hosts before confirmation. Dates and financial participation terms are agreed separately with operators; no private agreements or keys belong in release artifacts.
+
+## Rolling testnet onboarding after genesis
+
+Operators beyond the initial founding cohort may join the running testnet using a fresh disposable validator identity, funded testnet wallet and the ordinary staking create-validator transaction (at least 1 test YES self-bond, plus fees). Review public node identity and confirm custody before provisioning. Use the node installer with the published testnet genesis and approved peers. Once synchronized, create the validator, confirm its active status, and begin observing its signatures. Active-set capacity applies; registration alone is not service. No new gentx or genesis reset is required.
+
+For controlled funding, the coordinator may fund a dedicated disposable wallet named testnet-faucet. Keep its signer home named testnet-faucet* with permissions 0700 and never import mainnet keys. The included testnet_faucet.py checks the testnet home, synchronized local RPC, approved height-one block hash and binary checksum; it sends 5 test YES per verified account per UTC day, capped at 100 claims/day. It records submission, not confirmation. Confirm the finalized transaction before reporting funding. No faucet is exposed to the public by default.
+
+## Evidence and admission
+
+Use two independently operated archival Comet RPC nodes through separate local tunnels. Record the approved canonical height-one block hash from the finalized network. Collect contiguous ranges (up to 2,000 heights per file), using the operator's public Ed25519 consensus key:
+
+    python3 scripts/testnet_qualification.py collect --rpc http://127.0.0.1:26657 --rpc http://127.0.0.1:36657 --anchor BLOCK_ONE_HASH --consensus-key PUBLIC_KEY --first 2 --last 2001 --output chunk-2.json
+
+Repeat for successive heights. Summarize the entire continuous range with `summarize --days 7 --output report.json chunk-*.json` for the founding service milestone or `--days 30` for rolling qualification. Use `--excused reviewed-windows.json` only for previously approved tests/maintenance; that file is an array of first/last height and reason objects. Save all raw evidence and independent RPC provenance privately. Missing signatures count as missed blocks, including inactive time. Extended chain halts (more than an hour between blocks) require a new continuous service observation. Reports require at least 95% eligible signatures. The coordinator independently verifies the report and ownership of the two separate testnet/mainnet identities.
+
+The independent founding cohort must successfully rehearse before mainnet genesis; the initial supported target total bond is 1,000,000 YES including the operator's self-bond. Rolling operators can qualify for a 100,000 YES supported total bond after at least 30 days of observed service. Support is protocol-controlled delegation, not a liquid award. Admission still requires eligibility, actual self-bond, funding and the established independence consent and approval process.
+
+On the mainnet candidate, submit the operator's signed admission consent first. The treasury reviewer uses `testnet_qualification.py memo --consent-id CONSENT_ID report.json` to generate the exact qualification memo. The treasury may submit this as an authenticated native one-atomic-yoke self-transfer. The chain verifies the consent association, evidence digest, time window and counts; the same evidence cannot authorize another admission. Both treasury and governance admission routes require qualification, and evidence must end within the preceding 30 days. This is an authenticated reviewer attestation, not a cross-chain light client. Do not sign or broadcast any command until the correct network, account, consent, evidence and fund availability have been verified. Testnet signing and test-only rewards have no redemption rights.

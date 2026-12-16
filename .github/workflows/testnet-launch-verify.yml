@@ -36,6 +36,7 @@ jobs:
       - name: Python profile and installer tests
         run: |
           python3 -m unittest discover -s scripts -p 'test_network_profile.py' -v
+          python3 -m unittest discover -s scripts -p 'test_testnet_*.py' -v
           python3 -m unittest discover -s deploy/node -p 'test_*.py' -v
       - name: Fetch pinned upstream
         run: bash scripts/bootstrap-upstream.sh
@@ -68,6 +69,7 @@ jobs:
           cp docs/testnet-launch.md "$pkg/docs/"
           cp "chain/$NETWORK/profile.json" "chain/$NETWORK/genesis-input.example.json" "$pkg/chain/$NETWORK/"
           cp scripts/mainnet_genesis.py scripts/native_yes_devnet.py scripts/network_profile.py scripts/verify-localnet.py "$pkg/scripts/"
+          if [ "$NETWORK" = testnet ]; then cp scripts/testnet_qualification.py scripts/testnet_faucet.py "$pkg/scripts/"; fi
           export PACKAGE_DIR="$pkg"
           python3 - <<'PY'
           import hashlib,json,os,pathlib,sys
@@ -96,3 +98,24 @@ jobs:
             ${{ runner.temp }}/yf-launch/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
+
+  publish-testnet:
+    needs: verification
+    if: github.ref == 'refs/heads/work/testnet-launch-readiness' && (inputs.network == 'testnet' || github.event_name == 'push')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: launch-candidate-testnet-${{ github.sha }}
+          path: candidate
+      - name: Publish independently verified testnet prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum -c SHA256SUMS
+          tag="v1.0.0-testnet.rc.1"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Yokefellow testnet candidate 1" --notes "Offline-verified Linux amd64 testnet candidate only. Chain: yokefellow-testnet-1 (EVM 9653001). Test-only assets. Requires separately approved genesis and peers; not authorization to launch or a mainnet release. Verify SHA256SUMS before use." yokefellow-testnet-candidate-linux-amd64.tar.gz SHA256SUMS

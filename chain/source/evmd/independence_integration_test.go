@@ -167,6 +167,12 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  id:=strings.Repeat("c",64)
  amount,err:=app.independenceAdmissionAmount(mature,val);if err!=nil||amount!="99999000000000000000000"{t.Fatalf("wrong admission amount: %s %v",amount,err)}
  expiry:=strconv.FormatInt(mature.BlockTime().Add(time.Hour).Unix(),10)
+ qualify:=func(c sdk.Context,id,digest string,days,signed int64)string{
+  end:=c.BlockTime().Unix()
+  return "qualify:"+id+":"+digest+":"+strconv.FormatInt(end-days*86400,10)+":"+strconv.FormatInt(end,10)+":1000:"+strconv.FormatInt(signed,10)
+ }
+ // Synthetic dates/signatures here exercise the native authorization only;
+ // the separate actual-RPC collector tests verify evidence acquisition.
  // Expiry and revocation must not consume the funded reserve or create a
  // delegation. Keep each test isolated from the successful admission.
  for _,mode:=range []string{"expired","revoked"}{
@@ -198,6 +204,8 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  command(govCache,owner,"gov-fund:"+govFundID+":"+amount,false)
  command(govCache,state.Treasury,"gov-fund:"+govFundID+":"+amount,true)
  command(govCache,state.Treasury,"admit:"+govID+":"+valName,false)
+ if _,err:=server.ExecLegacyContent(govCache,exec);err==nil{t.Fatal("governance admission bypassed qualification")}
+ command(govCache,state.Treasury,qualify(govCache,govID,strings.Repeat("2",64),30,950),true)
  if _,err:=server.ExecLegacyContent(govCache,exec);err!=nil{t.Fatal(err)}
  if _,err:=server.ExecLegacyContent(govCache,exec);err==nil{t.Fatal("replayed governance admission")}
  company,err:=app.independenceReserve(govCache);if err!=nil||company!=after{t.Fatal("governance spent company reserve")}
@@ -221,6 +229,13 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  command(mature,owner,"consent:"+id+":1:"+expiry,false)
  command(mature,owner,"consent:"+id+":"+amount+":"+expiry,true)
  command(mature,owner,"admit:"+id+":"+valName,false)
+ command(mature,state.Treasury,"admit:"+id+":"+valName,false)
+ digest:=strings.Repeat("3",64)
+ command(mature,owner,qualify(mature,id,digest,30,950),false)
+ command(mature,state.Treasury,qualify(mature,id,digest,29,950),false)
+ command(mature,state.Treasury,qualify(mature,id,digest,30,949),false)
+ command(mature,state.Treasury,qualify(mature,id,digest,30,950),true)
+ command(mature,state.Treasury,qualify(mature,id,digest,30,950),false)
  command(mature,state.Treasury,"admit:"+id+":"+valName,true)
  command(mature,state.Treasury,"admit:"+id+":"+valName,false)
  d,err:=app.StakingKeeper.GetDelegation(mature,fund,val);if err!=nil{t.Fatal(err)}

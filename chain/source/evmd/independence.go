@@ -45,6 +45,40 @@ type independenceConsent struct{
  PriorGeneration string `json:"prior_generation"`
  Pool string `json:"pool"`
 }
+// The reviewer verifies two independent archival testnet nodes and identity
+// custody off-chain. The native state authenticates the treasury attestation,
+// enforces the measured thresholds and binds it to one specific live consent.
+// No mainnet consensus execution contacts a network endpoint.
+type independenceQualification struct{
+ Validator string `json:"validator"`
+ Digest string `json:"evidence_sha256"`
+ Start int64 `json:"start_unix"`
+ End int64 `json:"end_unix"`
+ Eligible int64 `json:"eligible_blocks"`
+ Signed int64 `json:"signed_blocks"`
+}
+const qualificationPeriod=int64(30*24*60*60)
+func validQualification(q independenceQualification,now int64)bool{
+ return independenceID.MatchString(q.Digest)&&q.Digest!=strings.Repeat("0",64)&&q.Start>0&&q.End>q.Start&&q.End-q.Start>=qualificationPeriod&&q.End<=now&&now-q.End<=qualificationPeriod&&q.Eligible>0&&q.Eligible<=100_000_000&&q.Signed>=0&&q.Signed<=q.Eligible&&q.Signed*100>=q.Eligible*95
+}
+func(app *EVMD) attestIndependenceQualification(ctx sdk.Context,args []string)error{
+ if len(args)!=7||!independenceID.MatchString(args[1]){return fmt.Errorf("invalid qualification arguments")}
+ var c independenceConsent
+ found,err:=app.independenceRead(ctx,independenceKey("consent",args[1]),&c);if err!=nil{return err}
+ if !found||c.Status!="pending"||ctx.BlockTime().Unix()>=c.Expires{return fmt.Errorf("active signed operator consent required")}
+ nums:=make([]int64,4)
+ for i:=range nums{n,err:=strconv.ParseInt(args[i+3],10,64);if err!=nil||strconv.FormatInt(n,10)!=args[i+3]{return fmt.Errorf("noncanonical qualification count or time")};nums[i]=n}
+ q:=independenceQualification{Validator:c.Validator,Digest:args[2],Start:nums[0],End:nums[1],Eligible:nums[2],Signed:nums[3]}
+ if !validQualification(q,ctx.BlockTime().Unix()){return fmt.Errorf("qualification requires recent 30-day testnet service and 95 percent eligible signatures")}
+ store:=ctx.KVStore(app.keys[minttypes.StoreKey])
+ // No consent or reviewed evidence can be authorized twice.
+ key:=independenceKey("qualification",args[1]);digestKey:=independenceKey("qualification-digest",q.Digest)
+ if store.Has(key)||store.Has(digestKey){return fmt.Errorf("qualification or evidence already attested")}
+ if err:=app.independenceWrite(ctx,key,q);err!=nil{return err}
+ store.Set(digestKey,[]byte(args[1]))
+ ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_independence_qualified",sdk.NewAttribute("consent_id",args[1]),sdk.NewAttribute("validator",c.Validator),sdk.NewAttribute("evidence_sha256",q.Digest)))
+ return nil
+}
 type independenceOperator struct{
  Generation string `json:"generation"`
  Phase string `json:"phase"`
@@ -149,6 +183,9 @@ func(app *EVMD) admitIndependence(ctx sdk.Context,c *foundingGenesisConfig,id,va
  var consent independenceConsent
  found,err:=app.independenceRead(ctx,independenceKey("consent",id),&consent);if err!=nil{return err}
  if !found||consent.Status!="pending"||consent.Validator!=val||consent.Pool!=pool||ctx.BlockTime().Unix()>=consent.Expires{return fmt.Errorf("missing or expired operator consent")}
+ var qualification independenceQualification
+ qualified,err:=app.independenceRead(ctx,independenceKey("qualification",id),&qualification);if err!=nil{return err}
+ if !qualified||qualification.Validator!=val||!validQualification(qualification,ctx.BlockTime().Unix()){return fmt.Errorf("verified testnet qualification required for this consent")}
  previous,err:=app.independenceState(ctx,val);if err!=nil{return err};if previous.Generation!=consent.PriorGeneration{return fmt.Errorf("consent predates previous program participation")}
  raw,err:=app.independenceValidator(ctx,val);if err!=nil{return err}
  owner,err:=app.AccountKeeper.AddressCodec().BytesToString(raw);if err!=nil||owner!=consent.Owner{return fmt.Errorf("operator consent mismatch")}
@@ -207,6 +244,9 @@ func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
   var consent independenceConsent;key:=independenceKey("consent",args[1]);found,err:=app.independenceRead(cache,key,&consent);if err!=nil{return ctx,err}
   if !found||consent.Owner!=msg.FromAddress||consent.Status!="pending"{return ctx,fmt.Errorf("consent not revocable")}
   consent.Status="revoked";if err:=app.independenceWrite(cache,key,consent);err!=nil{return ctx,err}
+ case "qualify":
+  if !treasury{return ctx,fmt.Errorf("treasury qualification reviewer authorization required")}
+  if err:=app.attestIndependenceQualification(cache,args);err!=nil{return ctx,err}
  case "admit":
   if !treasury||len(args)!=3{return ctx,fmt.Errorf("treasury admission authorization required")}
   if err:=app.admitIndependence(cache,c,args[1],args[2],treasuryPool);err!=nil{return ctx,err}
