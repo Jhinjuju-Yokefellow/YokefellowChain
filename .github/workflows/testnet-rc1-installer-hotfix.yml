@@ -1,0 +1,80 @@
+name: RC.1 installer-only hotfix
+on:
+  push:
+    branches: [work/testnet-launch-readiness]
+    paths: ['.github/workflows/testnet-rc1-installer-hotfix.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-publish:
+    if: github.ref == 'refs/heads/work/testnet-launch-readiness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run installer regression tests
+        run: python3 -m unittest discover -s deploy/node -p 'test_*.py' -v
+      - name: Verify unchanged RC.1 and prepare from a root-only directory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rc1-original"
+          mkdir -p "$out"
+          gh release download v1.0.0-testnet.rc.1 --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --pattern yokefellow-testnet-candidate-linux-amd64.tar.gz --dir "$out"
+          cd "$out"
+          echo 'c320a98aeaa8ec87dd2a93c3702f3019f864886e4cf63dd1bcb25122e755869b  SHA256SUMS' | sha256sum -c
+          echo '9aa4aa8ad6aedadf1f1ce3b3ec5c3aa77baf25d9a93a5bcee04cefc9d7866ef3  yokefellow-testnet-candidate-linux-amd64.tar.gz' | sha256sum -c
+          sha256sum -c SHA256SUMS
+          tar -xzf yokefellow-testnet-candidate-linux-amd64.tar.gz
+          pkg="$out/yokefellow-testnet-candidate-linux-amd64"
+          (cd "$pkg" && sha256sum -c SHA256SUMS)
+          binary_sha=$(sha256sum "$pkg/evmd" | cut -d' ' -f1)
+          python3 - "$pkg/manifest.json" "$binary_sha" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          assert (m['chain_id'],m['evm_chain_id'],m['binary_sha256'])==('yokefellow-testnet-1',9653001,sys.argv[2])
+          PY
+          admin=$(sudo mktemp -d /root/yf-installer.XXXXXX)
+          sudo chmod 700 "$admin"
+          sudo sh -c 'cd "$1" && shift && exec "$@"' sh "$admin" \
+            python3 "$GITHUB_WORKSPACE/deploy/node/node.py" --instance testnet-cwd-check --slot 9 prepare \
+            --network testnet --role validator --moniker cwd-regression --binary "$pkg/evmd" --binary-sha "$binary_sha"
+          sudo test ! -e "$admin/data"
+          sudo python3 - <<'PY'
+          import json,pathlib
+          home=pathlib.Path('/var/lib/yokefellow-instances/testnet-cwd-check/.prepared')
+          identity=json.loads(pathlib.Path('/etc/yokefellow/instances/testnet-cwd-check/prepared.json').read_text())
+          assert identity['moniker']=='cwd-regression' and identity['chain_id']=='yokefellow-testnet-1'
+          assert len(identity['node_id'])==40
+          state=json.loads((home/'data/priv_validator_state.json').read_text())
+          assert str(state['height'])=='0'
+          assert {p.name for p in (home/'data').iterdir()}=={'priv_validator_state.json'}
+          assert not home.with_name('node').exists()
+          PY
+      - name: Publish separately checksummed installer only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/installer-hotfix"
+          mkdir -p "$out"
+          cp deploy/node/node.py "$out/node.py"
+          cd "$out"
+          sha256sum node.py > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat > notes.md <<'EOF'
+          Installer-only fix for v1.0.0-testnet.rc.1, verified using the original release binary from a root-only working directory. This is not a new consensus binary or permission to launch.
+
+          Verify the original RC.1 archive and its checksums as before. Download both files from this hotfix into a separate directory and run `sha256sum -c SHA256SUMS` there. Copy the verified `node.py` over `deploy/node/node.py` in the extracted, verified RC.1 package. Keep the original binary and manifest unchanged.
+
+          If you already prepared successfully, retain your existing keys and original public identity submission. Use the patched installer for `install --prepared` when authorized. Do not recreate keys or rerun preparation over an existing or partially initialized home; contact the coordinator if preparation failed. The approved genesis, peers and start time will be provided separately.
+          EOF
+          gh release create v1.0.0-testnet.rc.1-installer.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "RC.1 installer working-directory hotfix (no new binary)" --notes-file notes.md node.py SHA256SUMS

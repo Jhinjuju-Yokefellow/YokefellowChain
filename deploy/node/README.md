@@ -15,6 +15,8 @@ Copy the reviewed evmd executable, its independently verified SHA256, and **only
 
 Prepare a founding validator on its final host (does not start a service):
 
+The installer runs evmd setup commands as the dedicated service user from its own staging or node home, even if the administrator invokes the installer from a root-only directory. Keep successful prepared identities; do not regenerate keys to apply an installer-only correction.
+
 ~~~bash
 sudo python3 deploy/node/node.py prepare --role validator --moniker my-validator --binary /tmp/evmd --binary-sha "$BINARY_SHA"
 ~~~

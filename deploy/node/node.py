@@ -85,6 +85,12 @@ def select_instance(name,slot):
 def run(*args, **kw):
     return subprocess.run([str(a) for a in args], check=True, **kw)
 
+def run_node(binary, home, *args, **kw):
+    # evmd may touch relative paths (including data/) before its --home
+    # configuration is fully loaded. Never inherit the administrator's cwd.
+    # The node home has already been created and assigned to the service user.
+    return run("runuser","-u",USER,"--",binary,*args,"--home",home,cwd=home,**kw)
+
 def read_json(p):
     return json.loads(Path(p).read_text())
 
@@ -272,7 +278,7 @@ def install_binary(source, sha):
     return target
 
 def public_identity(binary,home):
-    node_id=run("runuser","-u",USER,"--",binary,"comet","show-node-id","--home",home,
+    node_id=run_node(binary,home,"comet","show-node-id",
                 capture_output=True,text=True).stdout.strip()
     key=read_json(home/"config/priv_validator_key.json")["pub_key"]
     if not re.fullmatch(r"[a-f0-9]{40}",node_id) or key.get("type")!="tendermint/PubKeyEd25519":
@@ -299,7 +305,7 @@ def prepare(a):
     shutil.chown(HOME.parent,USER,USER)
     staging.mkdir(mode=0o700)
     shutil.chown(staging,USER,USER)
-    run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id",identity[0],"--home",staging)
+    run_node(binary,staging,"init",a.moniker,"--chain-id",identity[0])
     check_binary_identity(staging,identity[1])
     identity={"role":a.role,"moniker":a.moniker,"chain_id":identity[0],"evm_chain_id":identity[1],
               "binary_sha":a.binary_sha.lower(),**public_identity(binary,staging)}
@@ -356,7 +362,7 @@ def install(a):
             raise ValueError("An incomplete installation exists; inspect it manually.")
         staging.mkdir(mode=0o700)
         shutil.chown(staging,USER,USER)
-        run("runuser","-u",USER,"--",binary,"init",a.moniker,"--chain-id",a.chain_id,"--home",staging)
+        run_node(binary,staging,"init",a.moniker,"--chain-id",a.chain_id)
     check_binary_identity(staging,a.evm_chain_id)
     shutil.copyfile(a.genesis,staging/"config/genesis.json")
     require_hash(staging/"config/genesis.json",a.genesis_sha)
@@ -366,7 +372,7 @@ def install(a):
             raise ValueError("Unexpected symlink in fresh node home.")
         shutil.chown(p,USER,USER)
         os.chmod(p,0o700 if p.is_dir() else 0o600)
-    run("runuser","-u",USER,"--",binary,"genesis","validate-genesis","--home",staging)
+    run_node(binary,staging,"genesis","validate-genesis")
     os.rename(staging,HOME)
     CONF.mkdir(mode=0o755,parents=True,exist_ok=True)
     settings={"role":a.role,"chain_id":a.chain_id,"evm_chain_id":a.evm_chain_id,"bootstrap_local":a.bootstrap_local,"validator_network":getattr(a,"validator_network","sentries"),
@@ -392,7 +398,7 @@ def install(a):
         put_json(CONF/"instance.json",{"name":INSTANCE,"slot":OFFSET//100})
     run("systemctl","daemon-reload")
     print("Installed node; not started. Apply reviewed host/cloud firewall first.")
-    print("Node ID:",run("runuser","-u",USER,"--",binary,"comet","show-node-id","--home",HOME,capture_output=True,text=True).stdout.strip())
+    print("Node ID:",run_node(binary,HOME,"comet","show-node-id",capture_output=True,text=True).stdout.strip())
     timer="yokefellow-health.timer" if INSTANCE is None else "yokefellow-health-"+INSTANCE+".timer"
     print(f"Then: sudo systemctl enable --now {UNIT} {timer}")
 

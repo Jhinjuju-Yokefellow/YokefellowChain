@@ -1,9 +1,12 @@
 import argparse
 import importlib.util
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location("node",Path(__file__).with_name("node.py"))
 node=importlib.util.module_from_spec(spec)
@@ -129,6 +132,42 @@ class TestnetIsolationTests(unittest.TestCase):
             (home/"config/app.toml").write_text("[evm]\nevm-chain-id = 9653\n")
             with self.assertRaisesRegex(ValueError,"Binary-generated EVM identity"):
                 node.check_binary_identity(home,node.TESTNET_IDENTITY[1])
+
+class NodeWorkingDirectoryTests(unittest.TestCase):
+    def test_all_node_commands_use_the_explicit_node_home(self):
+        home=Path("/var/lib/yokefellow-instances/testnet-check/.prepared")
+        binary=Path("/opt/yokefellow/releases/approved/evmd")
+        for args in (("init","check","--chain-id",node.TESTNET_IDENTITY[0]),
+                     ("comet","show-node-id"),("genesis","validate-genesis")):
+            with self.subTest(args=args), patch.object(node,"run") as run:
+                node.run_node(binary,home,*args,capture_output=True,text=True)
+                run.assert_called_once_with("runuser","-u",node.USER,"--",binary,*args,
+                                            "--home",home,cwd=home,capture_output=True,text=True)
+
+    def test_child_relative_data_stays_inside_node_home(self):
+        # Model runuser's retained working directory without requiring root.
+        # Execute a real child process, not a mock of subprocess.run.
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            admin=root/"administrator"
+            admin.mkdir(mode=0o500)
+            home=root/"validator-home"
+            home.mkdir(mode=0o700)
+            shim=root/"runuser"
+            shim.write_text('#!/bin/sh\nshift 3\nexec "$@"\n')
+            shim.chmod(0o700)
+            original=Path.cwd()
+            try:
+                os.chdir(admin)
+                with patch.dict(os.environ,{"PATH":str(root)+os.pathsep+os.environ["PATH"]}):
+                    code="import pathlib,sys; assert pathlib.Path.cwd()==pathlib.Path(sys.argv[2]); pathlib.Path('data').mkdir(); print('ok')"
+                    result=node.run_node(sys.executable,home,"-c",code,capture_output=True,text=True)
+                self.assertEqual(result.stdout.strip(),"ok")
+                self.assertTrue((home/"data").is_dir())
+                self.assertFalse((admin/"data").exists())
+            finally:
+                os.chdir(original)
+                admin.chmod(0o700)
 
 if __name__=="__main__":
     unittest.main()
