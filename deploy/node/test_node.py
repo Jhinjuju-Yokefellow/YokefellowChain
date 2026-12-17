@@ -134,6 +134,28 @@ class TestnetIsolationTests(unittest.TestCase):
                 node.check_binary_identity(home,node.TESTNET_IDENTITY[1])
 
 class NodeWorkingDirectoryTests(unittest.TestCase):
+    def test_new_release_directory_is_not_group_writable(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            source=root/"evmd"
+            source.write_bytes(b"test binary")
+            releases=root/"yokefellow"/"releases"
+            original_stat=Path.stat
+            # The test runner need not be root; preserve the actual mode
+            # and simulate root ownership for the release directory only.
+            def stat(path,*args,**kwargs):
+                actual=original_stat(path,*args,**kwargs)
+                return SimpleNamespace(st_uid=0,st_mode=actual.st_mode) if path==releases else actual
+            old_umask=os.umask(0o002)
+            try:
+                with patch.object(node,"BIN",releases),patch.object(Path,"stat",stat):
+                    target=node.install_binary(source,node.digest(source))
+                self.assertEqual(target.read_bytes(),b"test binary")
+                self.assertEqual(releases.stat().st_mode & 0o777,0o755)
+                self.assertEqual(releases.parent.stat().st_mode & 0o777,0o755)
+            finally:
+                os.umask(old_umask)
+
     def test_all_node_commands_use_the_explicit_node_home(self):
         home=Path("/var/lib/yokefellow-instances/testnet-check/.prepared")
         binary=Path("/opt/yokefellow/releases/approved/evmd")

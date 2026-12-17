@@ -263,7 +263,10 @@ def firewall(a):
 
 def install_binary(source, sha):
     require_hash(source, sha)
-    BIN.mkdir(parents=True, exist_ok=True)
+    # Explicit modes are required even when sudo inherits a group-writable
+    # umask. Never relax or repair the permissions of an existing directory.
+    BIN.parent.mkdir(mode=0o755,parents=True,exist_ok=True)
+    BIN.mkdir(mode=0o755,exist_ok=True)
     if BIN.stat().st_uid != 0 or BIN.stat().st_mode & 0o022:
         raise ValueError("Release directory must be root-controlled.")
     release=BIN/sha.lower()

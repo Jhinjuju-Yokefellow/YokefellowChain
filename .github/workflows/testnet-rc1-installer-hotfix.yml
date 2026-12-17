@@ -2,7 +2,7 @@ name: RC.1 installer-only hotfix
 on:
   push:
     branches: [work/testnet-launch-readiness]
-    paths: ['.github/workflows/testnet-rc1-installer-hotfix.yml']
+    paths: ['.github/workflows/testnet-rc1-installer-hotfix.yml', 'deploy/node/node.py', 'deploy/node/test_node.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,7 +43,7 @@ jobs:
           PY
           admin=$(sudo mktemp -d /root/yf-installer.XXXXXX)
           sudo chmod 700 "$admin"
-          sudo sh -c 'cd "$1" && shift && exec "$@"' sh "$admin" \
+          sudo sh -c 'umask 002; cd "$1" && shift && exec "$@"' sh "$admin" \
             python3 "$GITHUB_WORKSPACE/deploy/node/node.py" --instance testnet-cwd-check --slot 9 prepare \
             --network testnet --role validator --moniker cwd-regression --binary "$pkg/evmd" --binary-sha "$binary_sha"
           sudo test ! -e "$admin/data"
@@ -71,7 +71,7 @@ jobs:
           sha256sum node.py > SHA256SUMS
           sha256sum -c SHA256SUMS
           cat > notes.md <<'EOF'
-          Installer-only fix for v1.0.0-testnet.rc.1, verified using the original release binary from a root-only working directory. This is not a new consensus binary or permission to launch.
+          Installer-only fix for v1.0.0-testnet.rc.1, verified using the original release binary from a root-only working directory with a group-writable umask. The installer explicitly uses its service-user working directory and creates root-controlled release paths. This is not a new consensus binary or permission to launch.
 
           Verify the original RC.1 archive and its checksums as before. Download both files from this hotfix into a separate directory and run `sha256sum -c SHA256SUMS` there. Copy the verified `node.py` over `deploy/node/node.py` in the extracted, verified RC.1 package. Keep the original binary and manifest unchanged.
 
