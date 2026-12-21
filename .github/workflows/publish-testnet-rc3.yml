@@ -1,0 +1,57 @@
+name: Publish verified replacement testnet candidate
+on:
+  push:
+    branches: [work/publish-testnet-rc3]
+    paths: ['.github/workflows/publish-testnet-rc3.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERIFIED_SHA: 5cad034480f06bc609cf887730688eb9f5219b8d
+      VERIFIED_RUN: "50845679942"
+      TAG: v1.0.0-testnet.rc.3
+    steps:
+      - name: Verify provenance and download already-built candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$VERIFIED_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$VERIFIED_RUN" --repo "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$VERIFIED_SHA"
+          mkdir -p "$RUNNER_TEMP/verified"
+          gh run download "$VERIFIED_RUN" --repo "$GITHUB_REPOSITORY" --name "launch-candidate-testnet-$VERIFIED_SHA" --dir "$RUNNER_TEMP/verified"
+          cd "$RUNNER_TEMP/verified"
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, tarfile
+          archive=pathlib.Path('yokefellow-testnet-candidate-linux-amd64.tar.gz')
+          with tarfile.open(archive) as t:
+              for m in t.getmembers():
+                  p=pathlib.PurePosixPath(m.name)
+                  assert not p.is_absolute() and '..' not in p.parts and not (m.issym() or m.islnk()), m.name
+                  assert not any(v in m.name.lower() for v in ('priv_validator_key','priv_validator_state','node_key','keyring','.pem','.env','.docx','.pdf','agreement')),m.name
+                  assert p.name!='genesis.json',m.name
+              prefix='yokefellow-testnet-candidate-linux-amd64/'
+              manifest=json.load(t.extractfile(prefix+'manifest.json'))
+              assert manifest['source_commit']==os.environ['VERIFIED_SHA']
+              assert str(manifest['workflow_run'])==os.environ['VERIFIED_RUN']
+              assert manifest['chain_id']=='yokefellow-testnet-2' and manifest['evm_chain_id']==9653002
+              assert manifest['status']=='OFFLINE_VERIFIED_CANDIDATE_NOT_LAUNCH_APPROVAL'
+              assert hashlib.sha256(t.extractfile(prefix+'evmd').read()).hexdigest()==manifest['binary_sha256']
+          PY
+      - name: Publish the exact verified testnet artifact only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/verified"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; do not overwrite." >&2
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$VERIFIED_SHA" --prerelease --title "Yokefellow testnet RC.3 — 19 founding operators + company" --notes "Offline-verified replacement candidate for yokefellow-testnet-2 (EVM 9653002). 19 independent founding operators plus the separate company validator. 750,000 YES total target per genesis validator; 75,000 YES total supported post-genesis target. Test assets only, no real YES value. Download the archive and SHA256SUMS and verify before preparation. Existing applications remain valid; submit a fresh testnet-only public identity with a new private invitation. Do not start a node or sign a gentx until the coordinator supplies the approved genesis template and schedule. This is not mainnet, final genesis or launch approval. Verified source and build: https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/$VERIFIED_RUN" SHA256SUMS yokefellow-testnet-candidate-linux-amd64.tar.gz
