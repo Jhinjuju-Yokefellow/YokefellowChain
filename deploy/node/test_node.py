@@ -191,5 +191,67 @@ class NodeWorkingDirectoryTests(unittest.TestCase):
                 os.chdir(original)
                 admin.chmod(0o700)
 
+
+class ReprepareTests(unittest.TestCase):
+    def fixture(self, root):
+        home=root/"node"
+        staging=root/".prepared"
+        conf=root/"conf"
+        conf.mkdir()
+        (staging/"config").mkdir(parents=True)
+        (staging/"data").mkdir()
+        data=staging/"data/priv_validator_state.json"
+        node.put_json(data,{"height":"0","round":0,"step":0})
+        (staging/"config/app.toml").write_text("[evm]\nevm-chain-id = 9653001\n")
+        node.put_json(staging/"config/genesis.json",{"chain_id":"yokefellow-testnet-1"})
+        for name in ("node_key.json","priv_validator_key.json"):
+            (staging/"config"/name).write_text("mock "+name)
+        (staging/"keyring-test").mkdir()
+        (staging/"keyring-test"/"wallet").write_text("mock wallet")
+        identity={"node_id":"a"*40,"consensus_public_key":{"type":"tendermint/PubKeyEd25519","value":"mock"}}
+        record={"role":"validator","moniker":"test","chain_id":"yokefellow-testnet-1","evm_chain_id":9653001,"binary_sha":"a"*64,**identity}
+        node.put_json(conf/"prepared.json",record)
+        node.put_json(conf/"instance.json",{"name":"testnet-old","slot":8})
+        return home,staging,conf,record,identity
+    def test_unused_and_dirty_preparations(self):
+        with tempfile.TemporaryDirectory() as d:
+            _,s,_,rec,_=self.fixture(Path(d))
+            self.assertEqual(node.validate_unused_preparation(s,rec),("yokefellow-testnet-1",9653001))
+            p=s/"data/priv_validator_state.json"
+            for bad in ({"height":"1","round":0,"step":0},{"height":"0","round":1,"step":0},{"height":"0","round":0,"step":0,"signature":"signed"}):
+                node.put_json(p,bad)
+                with self.assertRaises(ValueError):node.validate_unused_preparation(s,rec)
+            node.put_json(p,{"height":"0","round":0,"step":0})
+            (s/"data/blockstore.db").mkdir()
+            with self.assertRaises(ValueError):node.validate_unused_preparation(s,rec)
+            (s/"data/blockstore.db").rmdir()
+            with self.assertRaises(ValueError):node.validate_unused_preparation(s,{**rec,"chain_id":"yokefellow-1","evm_chain_id":9653})
+    def test_reprepare_retains_keys_wallet_state_and_updates_metadata(self):
+        with tempfile.TemporaryDirectory() as d:
+            home,staging,conf,rec,identity=self.fixture(Path(d))
+            paths=[staging/"config/node_key.json",staging/"config/priv_validator_key.json",staging/"data/priv_validator_state.json",staging/"keyring-test/wallet"]
+            before=[p.read_bytes() for p in paths]
+            def init(binary,scratch,*args,**kw):
+                (scratch/"config").mkdir()
+                (scratch/"config/app.toml").write_text("[evm]\nevm-chain-id = 9653002\n")
+                node.put_json(scratch/"config/genesis.json",{"chain_id":"yokefellow-testnet-2"})
+            args=SimpleNamespace(confirm_unused=True,binary=Path("/unused"),binary_sha="b"*64)
+            with patch.multiple(node,HOME=home,CONF=conf,INSTANCE="testnet-old",OFFSET=800,UNIT="yf-unit-test-never-installed.service"),patch.object(node,"root"),patch.object(node,"install_binary",return_value=Path("/unused")),patch.object(node,"public_identity",return_value=identity),patch.object(node,"run_node",side_effect=init),patch.object(node.shutil,"chown"),patch("builtins.print"):
+                node.reprepare_testnet(args)
+                self.assertEqual([p.read_bytes() for p in paths],before)
+                new=node.read_json(conf/"prepared.json")
+                self.assertEqual((new["chain_id"],new["evm_chain_id"],new["binary_sha"]),("yokefellow-testnet-2",9653002,"b"*64))
+                self.assertEqual(node.validate_unused_preparation(staging,new),node.TESTNET_IDENTITY)
+                self.assertFalse(home.exists())
+                self.assertFalse((conf/"node.json").exists())
+                # Re-running with the same reviewed binary is safe.
+                node.reprepare_testnet(args)
+                args.confirm_unused=False
+                with self.assertRaises(ValueError):node.reprepare_testnet(args)
+                args.confirm_unused=True
+                home.mkdir()
+                with self.assertRaises(ValueError):node.reprepare_testnet(args)
+            self.assertEqual([p.read_bytes() for p in paths],before)
+
 if __name__=="__main__":
     unittest.main()

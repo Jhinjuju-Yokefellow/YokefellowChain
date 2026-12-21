@@ -319,6 +319,88 @@ def prepare(a):
     print(json.dumps(identity,indent=2))
     # This home is NOT installed as a service and must never be started directly.
 
+
+def validate_unused_preparation(staging, record):
+    """Check an installer-prepared, never-started testnet home; no key export."""
+    old_network=(record.get("chain_id"),record.get("evm_chain_id"))
+    if old_network not in {("yokefellow-testnet-1",9653001),TESTNET_IDENTITY} or record.get("role")!="validator":
+        raise ValueError("Only an existing testnet validator preparation is eligible.")
+    if not staging.is_dir() or staging.is_symlink() or any(p.is_symlink() for p in staging.rglob("*")):
+        raise ValueError("Missing or linked preparation; use a new testnet instance.")
+    data=staging/"data"
+    state_file=data/"priv_validator_state.json"
+    if not data.is_dir() or set(data.iterdir())!={state_file} or not state_file.is_file():
+        raise ValueError("Prepared node has consensus history or unexpected data; use a new identity.")
+    state=read_json(state_file)
+    if (str(state.get("height"))!="0" or str(state.get("round"))!="0" or
+            str(state.get("step"))!="0" or state.get("signature") or state.get("signbytes")):
+        raise ValueError("Prepared signer is not unused; use a new identity without resetting signing state.")
+    check_binary_identity(staging,old_network[1])
+    if read_json(staging/"config/genesis.json").get("chain_id")!=old_network[0]:
+        raise ValueError("Existing genesis does not match the preparation record.")
+    for name in ("priv_validator_key.json","node_key.json"):
+        if not (staging/"config"/name).is_file():
+            raise ValueError("Missing prepared identity key.")
+    return old_network
+
+def reprepare_testnet(a):
+    """Adopt RC.3 configuration on an unused isolated preparation in place."""
+    root()
+    check_network(*TESTNET_IDENTITY)
+    if not a.confirm_unused:
+        raise ValueError("Confirm keys have never signed consensus, no node is running, and no other instance has these keys.")
+    staging=HOME.parent/".prepared"
+    prepared=CONF/"prepared.json"
+    if (HOME.exists() or (HOME.parent/".initializing").exists() or
+            (CONF/"node.json").exists() or (CONF/"enrolled-public-identity.json").exists() or
+            Path("/etc/systemd/system",UNIT).exists() or
+            not (CONF/"instance.json").is_file() or not prepared.is_file() or prepared.is_symlink()):
+        raise ValueError("Only an uninstalled, installer-prepared testnet instance is eligible.")
+    if read_json(CONF/"instance.json")!={"name":INSTANCE,"slot":OFFSET//100}:
+        raise ValueError("Prepared instance slot does not match.")
+    record=read_json(prepared)
+    validate_unused_preparation(staging,record)
+    # Do not touch either key file, keyring, or private validator state.
+    # A fresh temporary init verifies the supplied binary's compiled network
+    # and provides an EMPTY placeholder genesis; temporary keys are discarded.
+    binary=install_binary(a.binary,a.binary_sha)
+    actual=public_identity(binary,staging)
+    if any(actual[k]!=record.get(k) for k in actual):
+        raise ValueError("Prepared node public identity changed.")
+    with tempfile.TemporaryDirectory(prefix=".verify-testnet-",dir=HOME.parent) as tmp:
+        scratch=Path(tmp)
+        shutil.chown(scratch,USER,USER)
+        run_node(binary,scratch,"init",record["moniker"],"--chain-id",TESTNET_IDENTITY[0])
+        check_binary_identity(scratch,TESTNET_IDENTITY[1])
+        new_genesis=(scratch/"config/genesis.json").read_text()
+        if json.loads(new_genesis).get("chain_id")!=TESTNET_IDENTITY[0]:
+            raise ValueError("Verified binary did not generate the replacement chain identity.")
+    # Recheck immediately before changing configuration. The operator must
+    # ensure the node is stopped and the keys do not exist on another signer.
+    validate_unused_preparation(staging,record)
+    app=staging/"config/app.toml"
+    genesis=staging/"config/genesis.json"
+    originals={p:p.read_text() for p in (app,genesis,prepared)}
+    key_paths=[staging/"config"/"node_key.json",staging/"config"/"priv_validator_key.json",staging/"data"/"priv_validator_state.json"]
+    key_hashes=[digest(p) for p in key_paths]
+    try:
+        set_toml(app,{("evm","evm-chain-id"):TESTNET_IDENTITY[1]})
+        shutil.chown(app,USER,USER)
+        atomic(genesis,new_genesis,0o600)
+        shutil.chown(genesis,USER,USER)
+        check_binary_identity(staging,TESTNET_IDENTITY[1])
+        updated={**record,"chain_id":TESTNET_IDENTITY[0],"evm_chain_id":TESTNET_IDENTITY[1],"binary_sha":a.binary_sha.lower()}
+        if public_identity(binary,staging)!=actual or [digest(p) for p in key_paths]!=key_hashes:
+            raise ValueError("Identity or signing state changed during preparation; investigate before proceeding.")
+        put_json(prepared,updated)
+    except BaseException:
+        for path,contents in originals.items():
+            atomic(path,contents,0o600 if path!=prepared else 0o644)
+            if path!=prepared:shutil.chown(path,USER,USER)
+        raise
+    print(json.dumps(updated,indent=2))
+    # No install, no consensus start, no signing. Only use the new approved template.
+
 def install(a):
     root()
     if INSTANCE is not None and a.role=="validator" and not a.bootstrap_local and (a.chain_id,a.evm_chain_id)!=TESTNET_IDENTITY:
@@ -568,6 +650,10 @@ def main():
     pre.add_argument("--moniker",required=True)
     pre.add_argument("--binary",type=Path,required=True)
     pre.add_argument("--binary-sha",required=True)
+    rp=sub.add_parser("reprepare-testnet",help="Upgrade an unused installer-prepared testnet validator in place; retain keys")
+    rp.add_argument("--binary",type=Path,required=True)
+    rp.add_argument("--binary-sha",required=True)
+    rp.add_argument("--confirm-unused",action="store_true",help="Confirm no consensus history, running signer, copied keys or mainnet key reuse")
     i=sub.add_parser("install")
     i.add_argument("--bootstrap-local",action="store_true",help="Temporary mainnet bootstrap; validators bind only to loopback")
     i.add_argument("--prepared",action="store_true",help="Reuse the identity prepared on this host")
@@ -605,7 +691,7 @@ def main():
         for other in CONF.parent.glob("*/instance.json"):
             if other.parent!=CONF and read_json(other).get("slot")==a.slot:
                 raise ValueError("Port slot already reserved by "+other.parent.name)
-    {"prepare":lambda:prepare(a),"install":lambda:install(a),"run":launch,"health":lambda:health(a),"sentry-peers":lambda:sentry_peers(a),
+    {"prepare":lambda:prepare(a),"reprepare-testnet":lambda:reprepare_testnet(a),"install":lambda:install(a),"run":launch,"health":lambda:health(a),"sentry-peers":lambda:sentry_peers(a),
      "validator-file":lambda:validator_file(a),"upgrade":lambda:upgrade(a),"backup":lambda:backup(a)}[a.cmd]()
 
 if __name__=="__main__":
