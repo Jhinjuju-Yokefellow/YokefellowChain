@@ -1,12 +1,12 @@
 name: Testnet launch candidate verification
 on:
   push:
-    branches: [work/testnet-launch-readiness]
+    branches: [work/testnet-19-genesis]
     paths: ['.github/workflows/testnet-launch-verify.yml']
   workflow_dispatch:
     inputs:
       network:
-        description: 'Verify candidate build: testnet first, mainnet after fee acceptance'
+        description: 'Verify candidate build (testnet RC.2 by default)'
         required: true
         default: testnet
         type: choice
@@ -36,6 +36,7 @@ jobs:
       - name: Python profile and installer tests
         run: |
           python3 -m unittest discover -s scripts -p 'test_network_profile.py' -v
+          python3 -m unittest discover -s scripts -p 'test_genesis_capacity.py' -v
           python3 -m unittest discover -s scripts -p 'test_testnet_*.py' -v
           python3 -m unittest discover -s deploy/node -p 'test_*.py' -v
       - name: Fetch pinned upstream
@@ -52,7 +53,7 @@ jobs:
           go test . -run '^TestYokefellow(IBCAsset|IndependenceGovernanceCodec)' -count=1 -v
           cd ..
           make build
-      - name: Verify eight founding sizes, signed gas fees and native keeper regressions
+      - name: Verify network-specific founding sizes, signed gas fees and native keeper regressions
         run: python3 scripts/verify_mainnet_candidate.py ".sandbox/yokefellow-$NETWORK/build/evmd" "$NETWORK"
       - name: Package verified candidate without keys, private agreements or final genesis
         shell: bash
@@ -98,24 +99,3 @@ jobs:
             ${{ runner.temp }}/yf-launch/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
-
-  publish-testnet:
-    needs: verification
-    if: github.ref == 'refs/heads/work/testnet-launch-readiness' && (inputs.network == 'testnet' || github.event_name == 'push')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: launch-candidate-testnet-${{ github.sha }}
-          path: candidate
-      - name: Publish independently verified testnet prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cd candidate
-          sha256sum -c SHA256SUMS
-          tag="v1.0.0-testnet.rc.1"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Yokefellow testnet candidate 1" --notes "Offline-verified Linux amd64 testnet candidate only. Chain: yokefellow-testnet-1 (EVM 9653001). Test-only assets. Requires separately approved genesis and peers; not authorization to launch or a mainnet release. Verify SHA256SUMS before use." yokefellow-testnet-candidate-linux-amd64.tar.gz SHA256SUMS

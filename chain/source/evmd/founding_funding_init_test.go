@@ -37,7 +37,7 @@ func TestYokefellowFoundingInit(t *testing.T){
  response,err:=app.InitChain(&abci.RequestInitChain{Time:g.GenesisTime,ChainId:g.ChainID,InitialHeight:1,AppStateBytes:g.AppState})
  if err!=nil{t.Fatal(err)}
  expected,err:=strconv.Atoi(os.Getenv("YF_TEST_VALIDATOR_COUNT"))
- if err!=nil||expected<5||expected>12{t.Fatal("expected validator count must be 5 through 12")}
+ if err!=nil||expected<5||expected>12{t.Fatal("expected validator count outside configured bounds")}
  if len(response.Validators)!=expected{t.Fatalf("expected %d validator updates, got %d",expected,len(response.Validators))}
  seen:=map[string]bool{}
  var totalPower int64

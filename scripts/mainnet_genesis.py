@@ -26,7 +26,7 @@ SELF_BOND=10**18
 OPERATING_BALANCE=10*10**18
 MAX_ACTIVE_VALIDATORS=100
 MIN_CANDIDATE_VALIDATORS=4
-MAX_SUPPORTED_VALIDATORS=11
+MAX_SUPPORTED_VALIDATORS=NETWORKS["mainnet"].max_supported_validators
 FUNDING_MODEL="treasury_delegation_buyout_v3"
 FUNDING_MODULE="yokefellow_founding"
 FUNDING_ADDRESS="0x"+hashlib.sha256(FUNDING_MODULE.encode()).hexdigest()[:40]
@@ -125,8 +125,8 @@ def build(template,spec,network=NETWORKS["mainnet"]):
         raise ValueError("Old direct-grant genesis is superseded; require explicit treasury buyout funding model")
     supported=[v for v in validators if v.get("funding_role")=="supported"]
     company=[v for v in validators if v.get("funding_role")=="company"]
-    if not MIN_CANDIDATE_VALIDATORS<=len(supported)<=MAX_SUPPORTED_VALIDATORS or len(company)!=1 or len(validators)!=len(supported)+1:
-        raise ValueError("Require 4–11 approved independent supported operators and exactly one Yokefellow-owned validator")
+    if not MIN_CANDIDATE_VALIDATORS<=len(supported)<=network.max_supported_validators or len(company)!=1 or len(validators)!=len(supported)+1:
+        raise ValueError(f"Require 4–{network.max_supported_validators} approved independent supported operators and exactly one Yokefellow-owned validator")
     names=[v["moniker"] for v in validators]
     if len(set(names))!=len(names) or any(not isinstance(n,str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,62}",n) for n in names):
         raise ValueError("Use unique approved validator monikers")

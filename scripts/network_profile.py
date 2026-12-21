@@ -10,10 +10,11 @@ class Network:
     name: str
     chain_id: str
     evm_id: int
+    max_supported_validators: int
 
 NETWORKS = {
-    "mainnet": Network("mainnet", "yokefellow-1", 9653),
-    "testnet": Network("testnet", "yokefellow-testnet-1", 9653001),
+    "mainnet": Network("mainnet", "yokefellow-1", 9653, 11),
+    "testnet": Network("testnet", "yokefellow-testnet-2", 9653002, 19),
 }
 MIN_GAS_PRICE = 100_000_000_000
 MIN_GAS_PRICE_DEC = f"{MIN_GAS_PRICE}.000000000000000000"

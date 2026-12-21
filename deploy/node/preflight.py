@@ -24,7 +24,7 @@ def audit(conf, parent):
     try:
         record = json.loads(meta.read_text())
         role = record['role']
-        check('network identity and separate testnet instance', ((record['chain_id'],record['evm_chain_id']) == ('yokefellow-1',9653) and not conf.name.startswith('testnet-')) or ((record['chain_id'],record['evm_chain_id']) == ('yokefellow-testnet-1',9653001) and conf.name.startswith('testnet-')))
+        check('network identity and separate testnet instance', ((record['chain_id'],record['evm_chain_id']) == ('yokefellow-1',9653) and not conf.name.startswith('testnet-')) or ((record['chain_id'],record['evm_chain_id']) == ('yokefellow-testnet-2',9653002) and conf.name.startswith('testnet-')))
         check('recognized role', role in ('validator', 'sentry', 'rpc'))
         check('node home private', home.is_dir() and not home.is_symlink() and not (home.stat().st_mode & 0o077))
         for rel in ('config/priv_validator_key.json', 'config/node_key.json', 'data/priv_validator_state.json'):

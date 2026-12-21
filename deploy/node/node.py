@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 INSTANCE = None
 OFFSET = 0
 MAINNET_IDENTITY = ("yokefellow-1", 9653)
-TESTNET_IDENTITY = ("yokefellow-testnet-1", 9653001)
+TESTNET_IDENTITY = ("yokefellow-testnet-2", 9653002)
 GAS_PRICE = "100000000000yoke"
 
 def check_network(chain_id, evm_id, bootstrap_local=False):

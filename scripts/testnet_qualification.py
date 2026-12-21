@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-CHAIN = "yokefellow-testnet-1"
+CHAIN = "yokefellow-testnet-2"
 HEX = re.compile(r"[0-9a-f]{64}")
 DAY = 86400
 

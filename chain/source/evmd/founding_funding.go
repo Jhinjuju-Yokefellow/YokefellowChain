@@ -15,6 +15,7 @@ import (
 
 const foundingGenesisKey = "yokefellow_founding"
 const foundingModuleName = "yokefellow_founding"
+const maxGenesisSupportedValidators = 11
 
 // A registered module account has no wallet signer and no mint/burn privileges.
 func foundingModulePermissions(original map[string][]string) map[string][]string {
@@ -68,7 +69,7 @@ func (app *EVMD) initFoundingFunding(ctx sdk.Context, raw json.RawMessage)([]abc
  if len(raw)==0{return nil,fmt.Errorf("permanent genesis requires explicit founding funding configuration")}
  var config foundingGenesisConfig
  if err:=json.Unmarshal(raw,&config);err!=nil{return nil,err}
- if config.Version!=3 || len(config.Delegations)<4 || len(config.Delegations)>11{return nil,fmt.Errorf("invalid founding funding configuration")}
+ if config.Version!=3 || len(config.Delegations)<4 || len(config.Delegations)>maxGenesisSupportedValidators{return nil,fmt.Errorf("invalid founding funding configuration")}
  state,err:=app.readYESIssuance(ctx)
  if err!=nil{return nil,err}
  if state==nil || config.FundingAccount==state.Treasury{return nil,fmt.Errorf("funding account must be distinct from issuance treasury")}

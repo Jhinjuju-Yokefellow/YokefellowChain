@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "status": "TESTNET_CANDIDATE_NOT_LAUNCHED",
-  "evm_chain_id": 9653001,
-  "cosmos_chain_id": "yokefellow-testnet-1",
+  "evm_chain_id": 9653002,
+  "cosmos_chain_id": "yokefellow-testnet-2",
   "cosmos_chain_id_status": "candidate_pending_approval",
   "bech32_prefix": "yoke",
   "native_asset": {
@@ -78,6 +78,46 @@
       "host": null
     },
     {
+      "moniker": "yf-validator-12",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-13",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-14",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-15",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-16",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-17",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-18",
+      "role": "validator",
+      "host": null
+    },
+    {
+      "moniker": "yf-validator-19",
+      "role": "validator",
+      "host": null
+    },
+    {
       "moniker": "yf-sentry-1",
       "role": "sentry",
       "host": null
@@ -102,10 +142,10 @@
     "supported_target_bond": "1000000000000000000000000",
     "funding_model": "treasury_delegation_buyout_v3",
     "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a",
-    "maximum_supported_validators": 11,
+    "maximum_supported_validators": 19,
     "maximum_active_validators": 100,
     "company_validator_bond": "1000000000000000000000000",
-    "maximum_initial_validators": 12
+    "maximum_initial_validators": 20
   },
   "quote_asset": {
     "symbol": null,

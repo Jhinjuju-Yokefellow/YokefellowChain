@@ -71,6 +71,10 @@ def prepare_source(upstream, target, network=NETWORKS["mainnet"]):
     # Testnet uses the same source, with an explicit separate identity compiled in.
     # Do not broaden the production runtime gates to arbitrary chain IDs.
     if network.name=="testnet":
+        # The testnet build alone admits all 19 approved independent operators.
+        # Production source retains the 11-operator funding limit.
+        replace_once(target/"evmd/founding_funding.go", "const maxGenesisSupportedValidators = 11", f"const maxGenesisSupportedValidators = {network.max_supported_validators}")
+        replace_once(target/"evmd/founding_funding_init_test.go", "expected > 12", f"expected > {network.max_supported_validators + 1}")
         gate_counts={
             "founding_funding.go":1, "founding_settlement.go":3,
             "founding_funding_init_test.go":1, "independence.go":1,
@@ -97,6 +101,8 @@ def prepare_source(upstream, target, network=NETWORKS["mainnet"]):
     # CLI-generated testnet config also uses the reviewed node gas admission price.
     replace_once(testnet, 'fmt.Sprintf("0.000006%s", TEST_DENOM)', f'fmt.Sprintf("{MIN_GAS_PRICE}%s", TEST_DENOM)')
     subprocess.run(["gofmt","-w",str(app),str(root),str(testnet),*[str(target/"evmd"/name) for name in (gate_counts if network.name=="testnet" else {})]],check=True)
+    if network.name=="testnet":
+        profile=json.loads((ROOT/"chain/testnet/profile.json").read_text())
     profile.update(cosmos_chain_id=network.chain_id,evm_chain_id=network.evm_id)
     (target/".yokefellow-mainnet-profile").write_text(json.dumps(profile,indent=2)+"\n")
     print("Production source prepared. No genesis created; no node started.")

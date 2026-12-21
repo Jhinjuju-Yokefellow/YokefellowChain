@@ -43,8 +43,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="yf-candidate-disposable-") as td:
         root = Path(td)
         validators, allocations, homes = [], [], []
-        for i in range(1,terms["total_validators"]+1):
-            company=i==terms["total_validators"]
+        for i in range(1,network.max_supported_validators+2):
+            company=i==network.max_supported_validators+1
             moniker = "yf-company-validator" if company else f"yf-validator-{i}"
             vterms=terms["company_validator"] if company else t
             node = root / f"node-{i}"
@@ -83,7 +83,8 @@ def main():
             except ValueError:
                 return
             raise AssertionError("Unsafe candidate accepted: "+reason)
-        for n in range(mg.MIN_CANDIDATE_VALIDATORS,mg.MAX_SUPPORTED_VALIDATORS+1):
+        sizes = range(mg.MIN_CANDIDATE_VALIDATORS,network.max_supported_validators+1) if network.name=="mainnet" else (mg.MIN_CANDIDATE_VALIDATORS,mg.MAX_SUPPORTED_VALIDATORS,network.max_supported_validators)
+        for n in sizes:
             validators=all_validators[:n]+all_validators[-1:]
             homes=all_homes[:n]+all_homes[-1:]
             reserve=n*(mg.FOUNDING_BOND-mg.SELF_BOND)
@@ -93,6 +94,7 @@ def main():
                 dict(address=fund,amount_yoke=str(reserve))]
             total=n*(mg.FOUNDING_BOND+mg.OPERATING_BALANCE)+company_total+int(terms["treasury_liquid_yoke"])+int(terms["exchange_authority_liquid_yoke"])
             remaining=mg.TREASURY_CAP-total
+            assert remaining>=0
             assert remaining==int(terms["year_one_treasury_remaining_yoke"])+(mg.MAX_SUPPORTED_VALIDATORS-n)*(mg.FOUNDING_BOND+mg.OPERATING_BALANCE)
             spec=dict(chain_id=network.chain_id,evm_chain_id=network.evm_id,genesis_time="2035-01-01T00:00:00Z",treasury=treasury,exchange_authority=authority,funding_account=fund,funding_model=mg.FUNDING_MODEL,allocations=allocations,validators=validators)
             unsigned=mg.build(template,spec,network)
@@ -150,7 +152,7 @@ def main():
         import tomllib
         app=tomllib.loads((root/"node-1/config/app.toml").read_text())
         assert int(app["evm"]["evm-chain-id"])==network.evm_id, "Production EVM chain ID mismatch"
-        print("PASS: all eight founding sizes (5 through 12 total validators), disposable gentxs, funding and supply checks, rejected unsafe specs, and in-memory InitChain. No node started; no keys or fixture genesis packaged.")
+        print(f"PASS: {list(sizes)} independent-operator sizes plus company, disposable gentxs, funding and supply checks, rejected unsafe specs, and in-memory InitChain. No node started; no keys or fixture genesis packaged.")
 
 if __name__=="__main__":
     main()
