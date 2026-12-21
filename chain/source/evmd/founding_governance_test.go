@@ -18,7 +18,7 @@ func (app *EVMD) CheckFoundingGovernanceFixture(t *testing.T,ctx sdk.Context){
  cfg,err:=app.foundingConfig(ctx)
  if err!=nil||cfg==nil {t.Fatalf("missing funding config: %v",err)}
  atom:=sdkmath.NewInt(1_000_000_000_000_000_000)
- companyPower:=atom.MulRaw(1_000_000)
+ companyPower:=atom.MulRaw(foundingBondYES)
  eligible:=companyPower.Add(atom.MulRaw(int64(len(cfg.Delegations))))
  addr:=func(v string)sdk.AccAddress{
   raw,err:=app.StakingKeeper.ValidatorAddressCodec().StringToBytes(v)

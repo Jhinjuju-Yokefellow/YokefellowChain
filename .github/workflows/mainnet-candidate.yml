@@ -1,7 +1,7 @@
 name: Mainnet candidate build
 on:
   push:
-    branches: [main, founding-funding-buyout, mainnet-governance-review]
+    branches: [main, founding-funding-buyout, mainnet-governance-review, work/rc4-19-genesis]
     paths:
       - '.github/workflows/mainnet-candidate.yml'
       - 'chain/source/**'
@@ -45,13 +45,16 @@ jobs:
           set -euo pipefail
           cd evmd
           go test ./exchange ./randomness ./yespolicy
-          go test . -run '^TestYokefellowIBCAsset' -count=1 -v
+          go test . -run '^TestYokefellow(IBCAsset|IndependenceGovernanceCodec)' -count=1 -v
           cd ..
           make build
           file build/evmd
           build/evmd version --long
-      - name: Test installer
-        run: python3 -m unittest discover -s deploy/node -p 'test_*.py' -v
+      - name: Test capacity, network identity and installer
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_genesis_capacity.py' -v
+          python3 -m unittest discover -s scripts -p 'test_network_profile.py' -v
+          python3 -m unittest discover -s deploy/node -p 'test_*.py' -v
       - name: Validate mainnet candidate with offline disposable gentxs
         run: python3 scripts/verify_mainnet_candidate.py .sandbox/yokefellow-mainnet/build/evmd
       - name: Package public candidate only
@@ -67,12 +70,13 @@ jobs:
           cp LICENSE NOTICE "$pkg/"
           cp docs/founding-validator-package.md docs/founding-validators.md docs/mainnet-release.md docs/ibc-asset-registration.md docs/founding-independence-program.md "$pkg/docs/"
           cp chain/mainnet/profile.json chain/mainnet/founding-terms.proposed.json chain/mainnet/genesis-input.example.json "$pkg/chain/mainnet/"
-          cp scripts/mainnet_genesis.py "$pkg/scripts/"
+          cp scripts/mainnet_genesis.py scripts/network_profile.py scripts/native_yes_devnet.py "$pkg/scripts/"
+          PYTHONDONTWRITEBYTECODE=1 python3 "$pkg/scripts/mainnet_genesis.py" --help
           export PACKAGE_DIR="$pkg"
           python3 - <<'PY'
           import hashlib, json, os, pathlib, subprocess
           p=pathlib.Path(os.environ["PACKAGE_DIR"])
-          manifest={"status":"CANDIDATE_NOT_LAUNCH_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"upstream_commit":"b700a9e3c674efde774304da7528bc75c6652582","workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"go_version":subprocess.check_output(["go","version"],text=True).strip(),"verification":"Go protocol package and typed IBC governance codec tests, installer tests, candidate genesis module validation for all eight sizes (four through eleven supported plus one company-owned), with fresh disposable gentxs, in-memory InitChain funding, actual staking and distribution keeper settlement, slash-adjusted unbonding recovery, principal-only return accounting, module-account EVM and deposit restrictions, governance exclusion/quorum/weighted votes/replacement/public delegation overrides and policy arithmetic tests; signed SDK buyout and rejected tampering, third-party transfer and replay in the five-validator fixture; no live chain start or independent security audit"}
+          manifest={"status":"CANDIDATE_NOT_LAUNCH_APPROVAL","chain_id":"yokefellow-1","evm_chain_id":9653,"architecture":"linux-amd64","source_commit":os.environ["GITHUB_SHA"],"upstream_commit":"b700a9e3c674efde774304da7528bc75c6652582","workflow_run":os.environ["GITHUB_RUN_ID"],"binary_sha256":hashlib.sha256((p/"evmd").read_bytes()).hexdigest(),"go_version":subprocess.check_output(["go","version"],text=True).strip(),"verification":"Go protocol package and typed IBC governance codec tests, installer tests, candidate genesis structural validation for all sizes 4–19 independent plus one company-owned, native signed-gentx and InitChain verification for 4, 11 and 19 independent operators, 750,000 YES genesis target and 75,000 YES rolling target, with fresh disposable gentxs, in-memory InitChain funding, actual staking and distribution keeper settlement, slash-adjusted unbonding recovery, principal-only return accounting, module-account EVM and deposit restrictions, governance exclusion/quorum/weighted votes/replacement/public delegation overrides and policy arithmetic tests; signed SDK buyout and rejected tampering, third-party transfer and replay in the five-validator fixture; no live chain start or independent security audit"}
           (p/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n")
           print(json.dumps(manifest,indent=2))
           PY

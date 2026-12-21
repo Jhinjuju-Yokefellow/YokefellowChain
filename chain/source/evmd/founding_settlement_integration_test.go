@@ -96,8 +96,8 @@ func (app *EVMD) CheckFoundingRewardFixture(t *testing.T,ctx sdk.Context){
  coins:=sdk.NewCoins(sdk.NewCoin(yesDenom,gross))
  if err:=app.BankKeeper.SendCoinsFromAccountToModule(cache,treasury,distrtypes.ModuleName,coins);err!=nil{t.Fatal(err)}
  if err:=app.DistrKeeper.AllocateTokensToValidator(cache,before,sdk.NewDecCoinsFromCoins(coins...));err!=nil{t.Fatal(err)}
- // 10% commission; the founding module owns 999,999 of 1,000,000 YES.
- net:=gross.MulRaw(9).QuoRaw(10).MulRaw(999999).QuoRaw(1000000)
+ // 10% commission; the founding module owns 749,999 of 750,000 YES.
+ net:=gross.MulRaw(9).QuoRaw(10).MulRaw(foundingBondYES-1).QuoRaw(foundingBondYES)
  replacement:=net.QuoRaw(2)
  // Exercise the actual scheduled settlement entrypoint.
  if err:=app.runRewardSettlement(cache);err!=nil{t.Fatal(err)}
@@ -110,7 +110,7 @@ func (app *EVMD) CheckFoundingRewardFixture(t *testing.T,ctx sdk.Context){
  // Staking's distribution hook may also claim the operator's existing
  // self-delegation reward when their shares change. It is personal income,
  // not part of the mandatory founding split.
- personal:=gross.MulRaw(9).QuoRaw(10).QuoRaw(1000000)
+ personal:=gross.MulRaw(9).QuoRaw(10).QuoRaw(foundingBondYES)
  expectedLiquid:=initialOperator.Add(net.Sub(replacement)).Add(personal)
  if !app.BankKeeper.GetBalance(cache,operator,yesDenom).Amount.Equal(expectedLiquid){t.Fatalf("operator compensation mismatch: got %s want %s",app.BankKeeper.GetBalance(cache,operator,yesDenom).Amount,expectedLiquid)}
  commission,err:=app.DistrKeeper.GetValidatorAccumulatedCommission(cache,val)

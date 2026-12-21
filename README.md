@@ -3,7 +3,7 @@
 Yokefellow is an independent EVM-compatible Layer 1 built with Cosmos SDK, Cosmos EVM and CometBFT. YES (Yokefellow Empowerment System) is the native asset for fees, staking and application economies. Mainnet is in preparation, not launched.
 
 ## Start here
-- [Founding validator independence program](docs/founding-independence-program.md): up to eleven treasury-supported operators, proposed 50/50 buyout, verification and staged genesis safety gates.
+- [Founding validator independence program](docs/founding-independence-program.md): up to nineteen treasury-supported operators, proposed 50/50 buyout, verification and staged genesis safety gates.
 - [RC3 pre-release](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/releases/tag/v1.0.0-rc.3): Linux amd64, verified binary and technical documentation for isolated rehearsal; [verification](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/49672449314).
 - [Explorer and production operations](deploy/explorer/README.md): read-only explorer, monitoring and infrastructure preparation.
 - [Founding validator onboarding package](docs/founding-validator-package.md): proposed terms, operator enrollment, offline gentx instructions, and tentative rehearsal and launch coordination.

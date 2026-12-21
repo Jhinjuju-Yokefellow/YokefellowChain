@@ -139,13 +139,14 @@
     "validator_bond": "1000000000000000000",
     "treasury": null,
     "exchange_authority": null,
-    "supported_target_bond": "1000000000000000000000000",
+    "supported_target_bond": "750000000000000000000000",
     "funding_model": "treasury_delegation_buyout_v3",
     "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a",
     "maximum_supported_validators": 19,
     "maximum_active_validators": 100,
-    "company_validator_bond": "1000000000000000000000000",
-    "maximum_initial_validators": 20
+    "company_validator_bond": "750000000000000000000000",
+    "maximum_initial_validators": 20,
+    "post_genesis_supported_target_bond": "75000000000000000000000"
   },
   "quote_asset": {
     "symbol": null,

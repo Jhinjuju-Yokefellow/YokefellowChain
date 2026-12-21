@@ -37,18 +37,18 @@ func TestYokefellowFoundingInit(t *testing.T){
  response,err:=app.InitChain(&abci.RequestInitChain{Time:g.GenesisTime,ChainId:g.ChainID,InitialHeight:1,AppStateBytes:g.AppState})
  if err!=nil{t.Fatal(err)}
  expected,err:=strconv.Atoi(os.Getenv("YF_TEST_VALIDATOR_COUNT"))
- if err!=nil||expected<5||expected>12{t.Fatal("expected validator count outside configured bounds")}
+ if err!=nil||expected<5||expected>20{t.Fatal("expected validator count outside configured bounds")}
  if len(response.Validators)!=expected{t.Fatalf("expected %d validator updates, got %d",expected,len(response.Validators))}
  seen:=map[string]bool{}
  var totalPower int64
  for _,v:=range response.Validators{
-  if v.Power!=1_000_000{t.Fatalf("wrong founding voting power: %d",v.Power)}
+  if v.Power!=750_000{t.Fatalf("wrong founding voting power: %d",v.Power)}
   key:=string(v.PubKey.GetEd25519())
   if key==""||seen[key]{t.Fatal("missing or duplicate consensus key")}
   seen[key]=true
   totalPower+=v.Power
  }
- if totalPower!=int64(expected)*1_000_000{t.Fatalf("unexpected total voting power: %d",totalPower)}
+ if totalPower!=int64(expected)*750_000{t.Fatalf("unexpected total voting power: %d",totalPower)}
  t.Logf("verified %d distinct validators, %d total voting power",expected,totalPower)
  ctx:=app.NewContextLegacy(false,cmtproto.Header{ChainID:g.ChainID,Height:1,Time:g.GenesisTime})
  feeParams:=app.FeeMarketKeeper.GetParams(ctx)

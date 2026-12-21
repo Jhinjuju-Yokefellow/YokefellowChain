@@ -1,10 +1,10 @@
-# Validator Independence Program — RC3 native protocol reference
+# Validator Independence Program — RC4 candidate native protocol reference
 
-RC3 is an offline-verified pre-genesis candidate for disposable rehearsal. No live funding or startup is authorized.
+RC4 is a pre-genesis candidate pending verification for disposable rehearsal. RC3 was verified at the superseded target values. No live funding or startup is authorized.
 
 ## Implemented candidate paths
 
-- Existing V3 genesis unchanged: original 1 million YES supported bonds; standard later supported total bond 100,000 YES, topping up actual operator-owned bond to that amount (up to 99,999 YES at minimum self-bond). Ordinary public delegations remain separate.
+- RC4 V3 genesis candidate: 750,000 YES supported bonds; standard later supported total bond 75,000 YES, topping up actual operator-owned bond to that amount (up to 74,999 YES at minimum self-bond). Ordinary public delegations remain separate.
 - Signed native SDK one-atomic-yoke self-transfer memo prefix `yokefellow:independence:v1:`. Exact command formats below; examples are protocol reference for disposable rehearsal, not instructions to fund live accounts. Authz wrappers, third-party transfers and EVM calls are not this authorization interface.
 - Treasury-only seed of exactly 1,000,000 YES of already issued, available YES. Subsequent explicit treasury funding requires a distinct funding ID. No minting, no automatic replenishment after slashing.
 - Existing fixed founding module retains actual matured principal as treasury-owned revolving escrow, rather than paying the ordinary treasury wallet and re-depositing. This is a candidate custody implementation choice for the approved reuse policy. Ordinary deposits remain rejected; only the narrow treasury-funded in-process transfer is allowed, in addition to existing distribution/staking flows. The reserve tracks funded, recovered, deployed and available amounts and checks actual liquid module custody. The SDK remains the source of actual bonded shares and pending slash-adjusted unbondings. A bounded latest-committed-state REST query is implemented; independent live verification remains pending.
@@ -38,4 +38,4 @@ Genesis allocations initially use generation "genesis"; later generations use th
 
 ## Verification and limits
 
-[RC3 offline verification](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/49672449314) passed at source `b0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92`: policy and governance codec tests, executable build, all eight genesis sizes, keeper and signed transaction regressions, and installer regression tests. Independent-node consensus rehearsal, live REST verification, custody and performance review, final allocations and explicit permanent launch authorization remain pending. The full 14-day plus 7-day observation cannot be demonstrated by a two-day live rehearsal; use disposable fixture evidence and record that limit. No independent security audit or live reserve funding is claimed.
+Historical [RC3 offline verification](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/49672449314) passed at source `b0b0bd0dd8c8169520a1b1a7fd9d83a8d83e7e92`: policy and governance codec tests, executable build, all eight genesis sizes, keeper and signed transaction regressions, and installer regression tests. Independent-node consensus rehearsal, live REST verification, custody and performance review, final allocations and explicit permanent launch authorization remain pending. The full 14-day plus 7-day observation cannot be demonstrated by a two-day live rehearsal; use disposable fixture evidence and record that limit. No independent security audit or live reserve funding is claimed.

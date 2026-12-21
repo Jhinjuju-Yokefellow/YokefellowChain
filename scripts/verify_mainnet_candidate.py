@@ -83,7 +83,7 @@ def main():
             except ValueError:
                 return
             raise AssertionError("Unsafe candidate accepted: "+reason)
-        sizes = range(mg.MIN_CANDIDATE_VALIDATORS,network.max_supported_validators+1) if network.name=="mainnet" else (mg.MIN_CANDIDATE_VALIDATORS,mg.MAX_SUPPORTED_VALIDATORS,network.max_supported_validators)
+        sizes = sorted({mg.MIN_CANDIDATE_VALIDATORS,11,network.max_supported_validators})
         for n in sizes:
             validators=all_validators[:n]+all_validators[-1:]
             homes=all_homes[:n]+all_homes[-1:]

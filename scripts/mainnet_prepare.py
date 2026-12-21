@@ -71,10 +71,6 @@ def prepare_source(upstream, target, network=NETWORKS["mainnet"]):
     # Testnet uses the same source, with an explicit separate identity compiled in.
     # Do not broaden the production runtime gates to arbitrary chain IDs.
     if network.name=="testnet":
-        # The testnet build alone admits all 19 approved independent operators.
-        # Production source retains the 11-operator funding limit.
-        replace_once(target/"evmd/founding_funding.go", "const maxGenesisSupportedValidators = 11", f"const maxGenesisSupportedValidators = {network.max_supported_validators}")
-        replace_once(target/"evmd/founding_funding_init_test.go", "expected > 12", f"expected > {network.max_supported_validators + 1}")
         gate_counts={
             "founding_funding.go":1, "founding_settlement.go":3,
             "founding_funding_init_test.go":1, "independence.go":1,

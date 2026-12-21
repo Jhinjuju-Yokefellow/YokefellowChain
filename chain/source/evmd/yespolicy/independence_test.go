@@ -1,12 +1,12 @@
 package yespolicy
 import("testing";"time")
 func TestIndependenceAdmissionAmount(t *testing.T){
- for _,c:=range []struct{owned,want string}{{MinimumOperatorBond,"99999000000000000000000"},{"25000000000000000000000","75000000000000000000000"}}{got,e:=AdmissionAmount(c.owned);if e!=nil||got!=c.want{t.Fatalf("%s: %s %v",c.owned,got,e)}}
+ for _,c:=range []struct{owned,want string}{{MinimumOperatorBond,"74999000000000000000000"},{"25000000000000000000000","50000000000000000000000"}}{got,e:=AdmissionAmount(c.owned);if e!=nil||got!=c.want{t.Fatalf("%s: %s %v",c.owned,got,e)}}
  for _,s:=range []string{"0","01",SupportedBond,"-1"}{if _,e:=AdmissionAmount(s);e==nil{t.Fatal("invalid ownership accepted")}}
 }
 func TestIndependenceReserve(t *testing.T){
  r:=NewRevolvingReserve();if r.Fund("1")==nil{t.Fatal("incorrect initial funding accepted")};if e:=r.Fund(InitialRevolvingFunding);e!=nil{t.Fatal(e)}
- a,_:=AdmissionAmount(MinimumOperatorBond);for i:=0;i<10;i++{if e:=r.Deploy(a);e!=nil{t.Fatal(e)}};if r.Available!="10000000000000000000"{t.Fatal(r)}
+ a,_:=AdmissionAmount(MinimumOperatorBond);for i:=0;i<13;i++{if e:=r.Deploy(a);e!=nil{t.Fatal(e)}};if r.Available!="25013000000000000000000"{t.Fatal(r)}
  before:=r;if r.Deploy(a)==nil||r!=before{t.Fatal("overspend or mutation")}
  if e:=r.Recover(a);e!=nil{t.Fatal(e)};if e:=r.Deploy(a);e!=nil{t.Fatal(e)};if e:=r.Validate();e!=nil{t.Fatal(e)}
 }

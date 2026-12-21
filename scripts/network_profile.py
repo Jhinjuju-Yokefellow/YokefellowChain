@@ -13,7 +13,7 @@ class Network:
     max_supported_validators: int
 
 NETWORKS = {
-    "mainnet": Network("mainnet", "yokefellow-1", 9653, 11),
+    "mainnet": Network("mainnet", "yokefellow-1", 9653, 19),
     "testnet": Network("testnet", "yokefellow-testnet-2", 9653002, 19),
 }
 MIN_GAS_PRICE = 100_000_000_000

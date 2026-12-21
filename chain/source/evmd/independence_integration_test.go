@@ -73,7 +73,7 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
   if err:=app.DistrKeeper.AllocateTokensToValidator(jailCache,jv,sdk.NewDecCoinsFromCoins(rewardCoins...));err!=nil{t.Fatal(err)}
   cons,err:=jv.GetConsAddr();if err!=nil{t.Fatal(err)}
   if err:=app.StakingKeeper.Jail(jailCache,cons);err!=nil{t.Fatal(err)}
-  net:=gross.MulRaw(9).QuoRaw(10).MulRaw(999999).QuoRaw(1000000)
+  net:=gross.MulRaw(9).QuoRaw(10).MulRaw(foundingBondYES-1).QuoRaw(foundingBondYES)
   expectedOwned:=atom.Add(net.QuoRaw(2))
   if permanent{
    if err:=app.SlashingKeeper.Tombstone(jailCache,cons);err!=nil{t.Fatal(err)}
@@ -138,7 +138,7 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  own,err:=app.StakingKeeper.GetDelegation(cache,operator,val);if err!=nil{t.Fatal(err)}
  v,err:=app.StakingKeeper.GetValidator(cache,val);if err!=nil||!v.TokensFromShares(own.Shares).TruncateInt().Equal(atom){t.Fatalf("operator-owned stake changed: %v",err)}
  u,err:=app.StakingKeeper.GetUnbondingDelegation(cache,fund,val);if err!=nil||len(u.Entries)!=1{t.Fatalf("missing pending exit: %v",err)}
- principal:=atom.MulRaw(999999)
+ principal:=atom.MulRaw(foundingBondYES-1)
  if !u.Entries[0].Balance.Equal(principal){t.Fatal("unexpected principal")}
  view,err=app.independenceSnapshot(cache);if err!=nil||view.Treasury.PendingUnbonding!=principal.String()||view.Treasury.Available!=seed.String()||view.Treasury.LossOrRounding!="0"{t.Fatalf("pending snapshot mismatch: %v",err)}
  before,err:=app.independenceReserve(cache);if err!=nil||before!=reserve{t.Fatal("pending unbonding became spendable")}
@@ -165,7 +165,7 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  // Reapply after closure with the smaller support amount. Consent alone
  // cannot debit the reserve, and expired/revoked/replayed IDs cannot admit.
  id:=strings.Repeat("c",64)
- amount,err:=app.independenceAdmissionAmount(mature,val);if err!=nil||amount!="99999000000000000000000"{t.Fatalf("wrong admission amount: %s %v",amount,err)}
+ amount,err:=app.independenceAdmissionAmount(mature,val);if err!=nil||amount!="74999000000000000000000"{t.Fatalf("wrong admission amount: %s %v",amount,err)}
  expiry:=strconv.FormatInt(mature.BlockTime().Add(time.Hour).Unix(),10)
  qualify:=func(c sdk.Context,id,digest string,days,signed int64)string{
   end:=c.BlockTime().Unix()

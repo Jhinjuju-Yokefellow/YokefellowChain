@@ -6,7 +6,7 @@
   "evm_chain_id": 9653,
   "denom": "yoke",
   "decimals": 18,
-  "validators": 11,
+  "validators": 19,
   "allocation_source": "First-year treasury allocation; separate restricted funding account, approved independent operators only; proposed staged candidate, no launch authorization.",
   "validator": {
     "self_bond_yoke": "1000000000000000000",
@@ -18,32 +18,32 @@
       "max_rate": "0.200000000000000000",
       "max_change_rate": "0.010000000000000000"
     },
-    "target_bond_yoke": "1000000000000000000000000",
-    "treasury_delegation_yoke": "999999000000000000000000"
+    "target_bond_yoke": "750000000000000000000000",
+    "treasury_delegation_yoke": "749999000000000000000000"
   },
   "treasury_liquid_yoke": "100000000000000000000",
   "exchange_authority_liquid_yoke": "100000000000000000000",
-  "total_genesis_yoke": "12000320000000000000000000",
-  "initial_genesis_treasury_credit_yoke": "12000320000000000000000000",
+  "total_genesis_yoke": "15000400000000000000000000",
+  "initial_genesis_treasury_credit_yoke": "15000400000000000000000000",
   "year_one_treasury_cap_yoke": "62577465270806572493660265",
-  "year_one_treasury_remaining_yoke": "50577145270806572493660265",
+  "year_one_treasury_remaining_yoke": "47577065270806572493660265",
   "participation": "One funded position per independently controlled operator; verified identity, affiliations, wallet, independent signing, infrastructure and rehearsal. Country and hosting concentration assessed. No guaranteed fiat value or reimbursement.",
   "genesis_execution_target": null,
   "min_candidate_validators": 4,
   "max_active_validators": 100,
   "funding_model": "treasury_delegation_buyout_v3",
-  "funding_account_reserve_yoke": "10999989000000000000000000",
+  "funding_account_reserve_yoke": "14249981000000000000000000",
   "buyout": {
     "eligible_rewards": "Net YES rewards from treasury program delegation after normal commission",
     "operator_compensation_bps": 5000,
     "replacement_stake_bps": 5000,
     "matching_principal_release": "Only after verified operator-owned replacement bonding; standard unbonding and slashing",
-    "status": "RC3_OFFLINE_VERIFIED_REHEARSAL_ONLY"
+    "status": "RC4_VERIFICATION_REQUIRED"
   },
   "company_validator": {
-    "self_bond_yoke": "1000000000000000000000000",
+    "self_bond_yoke": "750000000000000000000000",
     "liquid_yoke": "10000000000000000000",
-    "total_yoke": "1000010000000000000000000",
+    "total_yoke": "750010000000000000000000",
     "min_self_delegation": "1000000000000000000",
     "commission": {
       "rate": "0.100000000000000000",
@@ -51,14 +51,22 @@
       "max_change_rate": "0.010000000000000000"
     },
     "buyout": false,
-    "target_bond_yoke": "1000000000000000000000000"
+    "target_bond_yoke": "750000000000000000000000"
   },
-  "total_validators": 12,
+  "total_validators": 20,
   "funding_account": "0xb1045ac6510f2b7010f49fc2f97eb64b2d3b018a",
   "governance": {
-    "status": "RC3_OFFLINE_VERIFIED_REHEARSAL_ONLY",
+    "status": "RC4_VERIFICATION_REQUIRED",
     "funding_module_delegations": "Excluded from governance votes and quorum; full consensus power and staking rewards retained.",
     "other_bonded_stake": "Standard Cosmos governance, including company self-bond and public delegator overrides.",
-    "initial_governance_concentration": "Company holds 1,000,000 eligible YES; each supported operator holds 1 eligible YES at genesis."
+    "initial_governance_concentration": "Company holds 750,000 eligible YES; each supported operator holds 1 eligible YES at genesis."
+  },
+  "post_genesis_admission": {
+    "target_total_bond_yoke": "75000000000000000000000",
+    "minimum_operator_self_bond_yoke": "1000000000000000000",
+    "maximum_program_top_up_yoke": "74999000000000000000000",
+    "initial_revolving_reserve_seed_yoke": "1000000000000000000000000",
+    "qualification_days": 30,
+    "minimum_signature_percentage": 95
   }
 }

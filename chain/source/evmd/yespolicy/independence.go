@@ -7,7 +7,7 @@ import (
 )
 
 const InitialRevolvingFunding = "1000000000000000000000000"
-const SupportedBond = "100000000000000000000000"
+const SupportedBond = "75000000000000000000000"
 const MinimumOperatorBond = "1000000000000000000"
 const MaxSupportedValidators = 100
 const InactivityPeriod = 14*24*time.Hour

@@ -21,7 +21,7 @@ EVM=NETWORKS["mainnet"].evm_id
 DENOM="yoke"
 YEAR_ONE=65871016074533234203852910
 TREASURY_CAP=YEAR_ONE-YEAR_ONE*5//100
-FOUNDING_BOND=1_000_000*10**18
+FOUNDING_BOND=750_000*10**18
 SELF_BOND=10**18
 OPERATING_BALANCE=10*10**18
 MAX_ACTIVE_VALIDATORS=100
@@ -157,9 +157,9 @@ def build(template,spec,network=NETWORKS["mainnet"]):
         bond=atoms(v["bond_yoke"])
         expected_bond=FOUNDING_BOND if v["funding_role"]=="company" else SELF_BOND
         if bond!=expected_bond or atoms(v["target_bond_yoke"])!=FOUNDING_BOND or atoms(v["min_self_delegation"])!=SELF_BOND:
-            raise ValueError("Require 1 YES self-bond for supported operators or 1M YES company self-bond, with 1 YES minimum")
+            raise ValueError("Require 1 YES self-bond for supported operators or 750,000 YES company self-bond, with 1 YES minimum")
         if balances[op]!=bond+OPERATING_BALANCE:
-            raise ValueError("Operator balance must equal self-bond plus approved operating balance; no direct million-YES grants")
+            raise ValueError("Operator balance must equal self-bond plus approved operating balance; no direct program-principal grants")
     if set(balances)!=operators|{treasury,authority,fund}:
         raise ValueError("Unexpected genesis allocation outside approved accounts")
     plan=funding_plan(spec,network)

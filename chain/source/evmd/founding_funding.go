@@ -15,7 +15,8 @@ import (
 
 const foundingGenesisKey = "yokefellow_founding"
 const foundingModuleName = "yokefellow_founding"
-const maxGenesisSupportedValidators = 11
+const maxGenesisSupportedValidators = 19
+const foundingBondYES = 750_000
 
 // A registered module account has no wallet signer and no mint/burn privileges.
 func foundingModulePermissions(original map[string][]string) map[string][]string {
@@ -53,7 +54,7 @@ func (app *EVMD) foundingFund(ctx sdk.Context,address string)(sdk.AccAddress,err
 
 func foundingAmounts()(sdkmath.Int,sdkmath.Int,sdkmath.Int){
  self:=sdkmath.NewInt(1_000_000_000_000_000_000)
- target:=self.MulRaw(1_000_000)
+ target:=self.MulRaw(foundingBondYES)
  return self,target.Sub(self),target
 }
 
@@ -90,7 +91,7 @@ func (app *EVMD) initFoundingFunding(ctx sdk.Context, raw json.RawMessage)([]abc
  if err!=nil||companyCanonical!=config.CompanyValidator||sdk.AccAddress(companyRaw).Equals(fund){return nil,fmt.Errorf("invalid company validator")}
  company,err:=app.StakingKeeper.GetValidator(ctx,sdk.ValAddress(companyRaw))
  if err!=nil{return nil,err}
- if !company.IsBonded()||company.Jailed||!company.Tokens.Equal(target)||!company.MinSelfDelegation.Equal(self){return nil,fmt.Errorf("company must self-bond exactly one million YES")}
+ if !company.IsBonded()||company.Jailed||!company.Tokens.Equal(target)||!company.MinSelfDelegation.Equal(self){return nil,fmt.Errorf("company must self-bond exactly 750,000 YES")}
  companySelf,err:=app.StakingKeeper.GetDelegation(ctx,sdk.AccAddress(companyRaw),sdk.ValAddress(companyRaw))
  if err!=nil{return nil,err}
  if !company.TokensFromShares(companySelf.Shares).TruncateInt().Equal(target){return nil,fmt.Errorf("company self-delegation ownership mismatch")}

@@ -1,7 +1,7 @@
 name: Testnet launch candidate verification
 on:
   push:
-    branches: [work/testnet-19-genesis]
+    branches: [work/testnet-19-genesis, work/rc4-19-genesis]
     paths: ['.github/workflows/testnet-launch-verify.yml']
   workflow_dispatch:
     inputs:
