@@ -31,6 +31,21 @@ FUNDING_MODEL="treasury_delegation_buyout_v3"
 FUNDING_MODULE="yokefellow_founding"
 FUNDING_ADDRESS="0x"+hashlib.sha256(FUNDING_MODULE.encode()).hexdigest()[:40]
 
+# Shared launch parameters; change configuration, not the published RC.3 testnet binary.
+SLASHING_PARAMS = {
+    "signed_blocks_window": "10000",
+    "min_signed_per_window": "0.500000000000000000",
+    "slash_fraction_downtime": "0.000100000000000000",
+    "slash_fraction_double_sign": "0.050000000000000000",
+}
+
+def apply_slashing_policy(app_state):
+    params = app_state.get("slashing", {}).get("params")
+    if not isinstance(params, dict) or not SLASHING_PARAMS.keys() <= params.keys():
+        raise ValueError("Missing expected native SDK slashing parameters in initialization template")
+    params.update(SLASHING_PARAMS)
+
+
 def read(path):
     return json.loads(Path(path).read_text())
 
@@ -79,6 +94,7 @@ def build(template,spec,network=NETWORKS["mainnet"]):
     prior.consensus_block_params(g)["max_gas"]="30000000"
     s["staking"]["params"]["bond_denom"]=DENOM
     s["staking"]["params"]["max_validators"]=MAX_ACTIVE_VALIDATORS
+    apply_slashing_policy(s)
     s["mint"]["params"]["mint_denom"]=DENOM
     evm=s["evm"]["params"]
     evm["evm_denom"]=DENOM
