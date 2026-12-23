@@ -52,3 +52,5 @@ Track unresolved items in [genesis readiness issue #1](https://github.com/Jhinju
 The latest verified build candidate includes a typed governance-controlled IBC asset metadata path. See [IBC asset registration](ibc-asset-registration.md). Use the current approved release rather than earlier preparation binaries. The new candidate passed build and offline validation; live rehearsal and independent approval remain necessary before validators adopt it. USDC is not required for genesis and is never minted in the genesis template.
 
 See [explorer and production operations](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/blob/validator-independence-native/deploy/explorer/README.md) for the separate read-only service and off-host monitoring probes. No public endpoint is provisioned.
+
+For final genesis packaging, readiness tracking and the timed startup procedure, see [coordinated genesis start](coordinated-genesis-launch.md).
