@@ -1,0 +1,1995 @@
+{
+  "app_hash": null,
+  "app_name": "evmd",
+  "app_state": {
+    "07-tendermint": null,
+    "auth": {
+      "accounts": [
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke10xcjy2pv0eycywmr7qfnnkpvt7439x6sxl3z3q",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke10zyxxkf4mpmtp0xfalzc7plrx4e8chm8q0ne0m",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke12v3qwzrqwf4223pcx03aw3u6peum3255lljn2d",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke19gd2fmmmwzx83ytjd8d68sgxgap3khqysqyatu",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke19tjtrrg0x7hzxyarvy3al8fkckazjclky5nx6j",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1aj8e57y8zr4kpgrrx9eqr3ltjd5lpeqytsmy0r",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1d045at203qhfjm59y38tyra3hn8wyujzzwue7r",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1hrq5pyhyvvwm0288d84ulwayz078x995ejdghp",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1jngfycjfu7mkqs322at3vcmndgn3vhag4em2u6",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.ModuleAccount",
+          "base_account": {
+            "account_number": "0",
+            "address": "yoke1kyz943j3pu4hqy85nlp0jl4kfvknkqv2cajwwz",
+            "pub_key": null,
+            "sequence": "0"
+          },
+          "name": "yokefellow_founding",
+          "permissions": []
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1lcrxqvzxw7xplczyzekdexrxlr7pw7t0dma739",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1mrce25dgmvll6pd4gr5a34wzhgpz6fwcest8fc",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1nf3ghv5ksya538twcj77qjhnn5vrs07fsmkdqj",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1rcehkup6chdw6lv4w24drj79a4u53cl27nce87",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1rh2m2adr6cjf83mhy8cldkl3zka9vhne408axn",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1stsq2qpecegm9c9q0yvnw9xj2l8mvtjwmtuc9q",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1t379mrckjyd67s93tfwl2y9mqn6awtm5vvdq53",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1vyj6zysttaj4ek5tsesdtje9xve944x7j5zvvl",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1wzzr979erg6n74fz9ye4q40337x6ecvqrp2rys",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1yf83w477j7julaqx5q04wh753uj62l56v0wxzg",
+          "pub_key": null,
+          "sequence": "0"
+        },
+        {
+          "@type": "/cosmos.auth.v1beta1.BaseAccount",
+          "account_number": "0",
+          "address": "yoke1z00g8hc6y3wlwmdcqhv39k5xxlgcqp8n8z09z6",
+          "pub_key": null,
+          "sequence": "0"
+        }
+      ],
+      "params": {
+        "max_memo_characters": "256",
+        "sig_verify_cost_ed25519": "590",
+        "sig_verify_cost_secp256k1": "1000",
+        "tx_sig_limit": "7",
+        "tx_size_cost_per_byte": "10"
+      }
+    },
+    "authz": {
+      "authorization": []
+    },
+    "bank": {
+      "balances": [
+        {
+          "address": "yoke10xcjy2pv0eycywmr7qfnnkpvt7439x6sxl3z3q",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke10zyxxkf4mpmtp0xfalzc7plrx4e8chm8q0ne0m",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke12v3qwzrqwf4223pcx03aw3u6peum3255lljn2d",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke19gd2fmmmwzx83ytjd8d68sgxgap3khqysqyatu",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke19tjtrrg0x7hzxyarvy3al8fkckazjclky5nx6j",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1aj8e57y8zr4kpgrrx9eqr3ltjd5lpeqytsmy0r",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1d045at203qhfjm59y38tyra3hn8wyujzzwue7r",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1hrq5pyhyvvwm0288d84ulwayz078x995ejdghp",
+          "coins": [
+            {
+              "amount": "100000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1jngfycjfu7mkqs322at3vcmndgn3vhag4em2u6",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1kyz943j3pu4hqy85nlp0jl4kfvknkqv2cajwwz",
+          "coins": [
+            {
+              "amount": "12749983000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1lcrxqvzxw7xplczyzekdexrxlr7pw7t0dma739",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1mrce25dgmvll6pd4gr5a34wzhgpz6fwcest8fc",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1nf3ghv5ksya538twcj77qjhnn5vrs07fsmkdqj",
+          "coins": [
+            {
+              "amount": "750010000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1rcehkup6chdw6lv4w24drj79a4u53cl27nce87",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1rh2m2adr6cjf83mhy8cldkl3zka9vhne408axn",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1stsq2qpecegm9c9q0yvnw9xj2l8mvtjwmtuc9q",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1t379mrckjyd67s93tfwl2y9mqn6awtm5vvdq53",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1vyj6zysttaj4ek5tsesdtje9xve944x7j5zvvl",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1wzzr979erg6n74fz9ye4q40337x6ecvqrp2rys",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1yf83w477j7julaqx5q04wh753uj62l56v0wxzg",
+          "coins": [
+            {
+              "amount": "11000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        },
+        {
+          "address": "yoke1z00g8hc6y3wlwmdcqhv39k5xxlgcqp8n8z09z6",
+          "coins": [
+            {
+              "amount": "750110000000000000000000",
+              "denom": "yoke"
+            }
+          ]
+        }
+      ],
+      "denom_metadata": [
+        {
+          "base": "yoke",
+          "denom_units": [
+            {
+              "aliases": [],
+              "denom": "yoke",
+              "exponent": 0
+            },
+            {
+              "aliases": [],
+              "denom": "YES",
+              "exponent": 18
+            }
+          ],
+          "description": "Testnet-only YES; not redeemable or transferable to mainnet",
+          "display": "YES",
+          "name": "Yokefellow Test YES",
+          "symbol": "TYES",
+          "uri": "",
+          "uri_hash": ""
+        }
+      ],
+      "params": {
+        "default_send_enabled": true,
+        "send_enabled": []
+      },
+      "send_enabled": [],
+      "supply": [
+        {
+          "amount": "14250390000000000000000000",
+          "denom": "yoke"
+        }
+      ]
+    },
+    "consensus": null,
+    "distribution": {
+      "delegator_starting_infos": [],
+      "delegator_withdraw_infos": [],
+      "fee_pool": {
+        "community_pool": []
+      },
+      "outstanding_rewards": [],
+      "params": {
+        "base_proposer_reward": "0.000000000000000000",
+        "bonus_proposer_reward": "0.000000000000000000",
+        "community_tax": "0.000000000000000000",
+        "withdraw_addr_enabled": true
+      },
+      "previous_proposer": "",
+      "validator_accumulated_commissions": [],
+      "validator_current_rewards": [],
+      "validator_historical_rewards": [],
+      "validator_slash_events": []
+    },
+    "erc20": {
+      "allowances": [],
+      "dynamic_precompiles": [],
+      "native_precompiles": [
+        "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+      ],
+      "params": {
+        "enable_erc20": true,
+        "permissionless_registration": true
+      },
+      "token_pairs": [
+        {
+          "contract_owner": 1,
+          "denom": "yoke",
+          "enabled": true,
+          "erc20_address": "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"
+        }
+      ]
+    },
+    "evidence": {
+      "evidence": []
+    },
+    "evm": {
+      "accounts": [],
+      "params": {
+        "access_control": {
+          "call": {
+            "access_control_list": [],
+            "access_type": "ACCESS_TYPE_PERMISSIONLESS"
+          },
+          "create": {
+            "access_control_list": [],
+            "access_type": "ACCESS_TYPE_PERMISSIONLESS"
+          }
+        },
+        "active_static_precompiles": [
+          "0x0000000000000000000000000000000000000900",
+          "0x0000000000000000000000000000000000000902"
+        ],
+        "evm_channels": [],
+        "evm_denom": "yoke",
+        "extended_denom_options": {
+          "extended_denom": "yoke"
+        },
+        "extra_eips": [],
+        "history_serve_window": "8192"
+      },
+      "preinstalls": []
+    },
+    "feegrant": {
+      "allowances": []
+    },
+    "feemarket": {
+      "block_gas": "0",
+      "params": {
+        "base_fee": "1000000000.000000000000000000",
+        "base_fee_change_denominator": 8,
+        "elasticity_multiplier": 2,
+        "enable_height": "0",
+        "min_gas_multiplier": "0.500000000000000000",
+        "min_gas_price": "100000000000.000000000000000000",
+        "no_base_fee": true
+      }
+    },
+    "genutil": {
+      "gen_txs": [
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "AyXpfN0FllX/krHoX6SaR0O/XgwQfMz5y6ecK++7gJWh"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "b3760016d48480c8c3193bb78b3dfd8988df9da3@162.220.162.178:27356",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "Independent validator and infrastructure operator. We run public RPC endpoints, publish snapshots, and build block explorers. Find our tools and guides at https://anode.team",
+                  "identity": "5824F2F882406795",
+                  "moniker": "alxvoy-anode-team",
+                  "security_contact": "alxvoy@anode.team",
+                  "website": "https://anode.team"
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "Mmv7sV0K1kF+HvmlaGqIWO97Wx2vSJikVdsYALl2MoI="
+                },
+                "validator_address": "yokevaloper1wzzr979erg6n74fz9ye4q40337x6ecvql4x8v3",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "MQQypZzUYsdHhz0zlH3PCXpKhdQr3xYE7D6Og8Gya4IM5GAC+n+BuK+pwxgDvH9VfkUpeH4oI0RL29E671iwUQE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "Al5r5Svh/VbIF45XeeSWI/dSLa9YIpCA2U4ALAtpKAeE"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "818904f9e4108eabbbf58569163aadcaa0e7edd2@88.198.46.55:27356",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "bonynode",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "r/Vx7YjglRNrBL300cmIpQGvA3rUNt1e1coH2+nW/Sg="
+                },
+                "validator_address": "yokevaloper10xcjy2pv0eycywmr7qfnnkpvt7439x6s6taxep",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "iy8jwGLIQJBBsYO10wN762zLdnfMjCseeQrPHOsoBXIc6mXxqazBiBeB29f5El/3TWjsEX05aDOSFVi6ZSZpAAE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "AgHj1npLRdvZIJl249RIcybPZP77iQYCYW7kgIGhiOAm"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "1d5fe8784b28bd0deb0cccbd884a0cc598cbaf6c@14.233.231.95:26656",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "boygau",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "0LUa470dD+HyuokXL+62LWqTHHtEKnjKBwR/ZET1jsg="
+                },
+                "validator_address": "yokevaloper1lcrxqvzxw7xplczyzekdexrxlr7pw7t03036ey",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "SePL16yST53LdKO/VVSNMWUv4IcYh2czG4vpmNG+XMwMsHzYOOyAhz9LQ90PCxLoDioso9+kYCag2EZy4Y+L0AA="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "A5B3kS9OhcIzaVdLpM9kFLSOHgP+A8VFQ9l6xMd9fMsz"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "f17dbd776a62d2d891eabc07b9c83338cad96449@169.58.28.70:26656",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "https://github.com/incentivedorg",
+                  "identity": "A87C3C4905E4874A",
+                  "moniker": "INCENTIVEDORG",
+                  "security_contact": "mailincentived@gmail.com",
+                  "website": "https://incentived.org"
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "phCe8rplL45VGJ4JBDXI7BSVI7IH+cEqOtRokzk/60s="
+                },
+                "validator_address": "yokevaloper19gd2fmmmwzx83ytjd8d68sgxgap3khqyv5gera",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "Q6mvkMZMfrJkYp3htJxQuGEyHxlSTwfZf57O7zxewOQPFmuMT/idhPdFWYcJacKY7d2M92eyivaBK1xK4c5ZHwE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "Ao76xftV9PjbUUIMQ2aVth/oqnxSCN0NKWPeP+YJCs+f"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "22eb84b46cde7454d9c8e2e558cda695ffdc72f6@192.0.2.1:26656",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "innos",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "kSkzxSkoBuI1iY+CIGb5owYGjbOzI5cedZzZ5jkzBsg="
+                },
+                "validator_address": "yokevaloper1stsq2qpecegm9c9q0yvnw9xj2l8mvtjw8lsudp",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "bR5lEwOExq+uNIznI9TT4gPOf0GRxtbktUIHcfo4V/MuL5SYsp88EdvRX0O4WaIPjKiZB9sMFPL7TpJlwTSmYQE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "A7I6J3RcFCVnGN0NRJa/nzvG8exNpsM6ASnVl7YwQWU6"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "90c3961508a9fc61c760f31ed09123ea3e7bd523@65.109.36.231:26656",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "itrocket",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "iv2ucDQ2h4G49DOOHbWTJzakra6iDhjrm/r8J/6ad/0="
+                },
+                "validator_address": "yokevaloper1t379mrckjyd67s93tfwl2y9mqn6awtm5scpyus",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "F8iflhu/D6uheYYocWPBbx5OZk2YEW6C/ryv08haK1dx7vkCbdsjdOkFSnb1szjCA9QFp0Wr+201QZFNaf1YZAE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "A3dXk6gJneLldah8QPMHNvUFOfLminAFZJWT7qUMPGy1"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "1e9e6719d90919968b6cff195e9a0c1b3ebf4138@77.216.163.123:27356",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "jackieluong",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "Vsslqf/u5ISGMsFb8gMqBIi0gnaOjQg4RHcwerfcvRI="
+                },
+                "validator_address": "yokevaloper1jngfycjfu7mkqs322at3vcmndgn3vhagfdhw5m",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "db8lrXsuCAR7arPW1xfTgMCITQCN9r38bt7eoVRWTSxeTKbu7oHGtneNVJjw3HSqSZEQUGkUvkq67t34eNZqPgE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "A3Q7cgRztiVyckpclA9XXvm5qlk2v88ee9+B37zMNe4/"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "2df06adb2747eb282b5f71ee4d38101638145c9b@65.21.135.111:27356",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "Professional blockchain infrastructure and validator services.",
+                  "identity": "BF8CA45CC0B2EF52",
+                  "moniker": "mekonglabs",
+                  "security_contact": "",
+                  "website": "https://mekonglabs.com"
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "equRpVJgxQtKAu3vB3k1pcjXuYF/L7TCtZsJcmSXRIc="
+                },
+                "validator_address": "yokevaloper1yf83w477j7julaqx5q04wh753uj62l56smzz2f",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "qq5kyKuxdDdPzJENggYyk2wvz0+szHGBjk6Wtrdv1jgCfluSjJTur8s4OCbFd0ccLlHEYu75PV+B+E2DSbtCiwE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "Atn0tc2nX5AdRNminNJGhnvtHGYM52GaGEwJ/elsWwsO"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "97925d19c3e34b73b25c1a47513eb4c5ebc58047@192.0.2.1:26656",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "noddex",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "vey9hmay772gKWZM09ZUxpZcY0QVsywnA/xs/Xdl2z4="
+                },
+                "validator_address": "yokevaloper1vyj6zysttaj4ek5tsesdtje9xve944x7wqwgy7",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "ZHtP0D91v84h5+A5RNnSnBqIWtIa68h9AMHrikt1D3MKLsSV39BXQmIOVIaVbCJ6ViV0BDzHDLdKhWUDK53mswA="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "Ayt9Rm/PYjsMtjHZAe1Lea2aUGEXeF5J15tue8RGk1Yo"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "266c6827a6c6e9f70985cd578ac50fa7a66020fa@93.159.130.37:27356",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "noders",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "BdXeEm+PokFkg/pHNI7BCa5tReUQnQSmTDvV8R2yLuI="
+                },
+                "validator_address": "yokevaloper1rcehkup6chdw6lv4w24drj79a4u53cl2z85a0l",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "HmqMz1jjGzB+SY5azsfqVSRYdRp27y60FrIYrO6g+f9u3nnd4Iru90JveAaJqh+6uhfURLT99SNsnv6XYjOUIwE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "A06JXLRP8s1Xc90fUfPsB/E8KXzOzcBL3BMj18P/vTjI"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "2344cc160e5252ddd2bad13651db912d01dc2975@188.68.36.11:25656",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "Trusted Proof of Stake Validator, IBC Relayer, On-Chain Services provider on Cosmos Ecosystem",
+                  "identity": "F492A8D46AEA02AB",
+                  "moniker": "nodesafe",
+                  "security_contact": "cryptogemfunds@gmail.com",
+                  "website": "http://explorer.nodesafe-dapp.xyz"
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "aK8Qnd5pKv1SCjVEBKDykH3mnJi75yy3aAwt0fYV8nI="
+                },
+                "validator_address": "yokevaloper1mrce25dgmvll6pd4gr5a34wzhgpz6fwc9y8rpe",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "2BY8o2Eq9Rhusfjz97iS/twxRraPp9f/096wzDUu3GAa7YE1ON3PFZWVqHoPvYijx3yttVvh+RtA2sf7Dyd6VAE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "ArvUIpmOPsTeNn+JDJLpXJSWQP9QNRdRqXcwpStA/lK3"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "b7286367f9cd40e7b2728a46f4361636611802cf@113.23.72.252:46656",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "NODESYNC",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "4oFkg1Ho4CYapuMpIZOrMVDyJ6DvfMWXpriDe/KN/Zg="
+                },
+                "validator_address": "yokevaloper12v3qwzrqwf4223pcx03aw3u6peum3255rt7hzv",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "DbDNyoOH2VZeMtWVjzYvstTBUkGjXDAxPJo2lWbkrykYZ+JDV5RfKDVsk11dI+UtXcJiP/4v/x9yv4FV9txkrAA="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "AhMcS05htyq3jDIOfrFr2/ctfZicM5ga8NetDpflvhjE"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "82c07702d8b10c4767a130e2906cdee6914840b8@167.86.99.250:27356",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "normallitt",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "Ko//sUhwlv+sOFa+zJvn0wGxDOdpEbO8ucd5UM5F3xM="
+                },
+                "validator_address": "yokevaloper10zyxxkf4mpmtp0xfalzc7plrx4e8chm8umla86",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "X5tk7rOI0VXecnRq5tohxtm3YuUOOf925TtmNC/uUzop8I0cczDFMGr9U6St/qsDy8jnj3hBRa1QPcjochNABgE="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "A5QTKSVzb8A0NFX+mlwcFh5P8/gA0aVENW0iaS5+4K89"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "e37f870d406260b94b0d468564566e0afac1a23f@65.108.70.106:26456",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "stingray",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "y9XlmqRid8JlcqcsZfcEd+JW1wLp/10gu1lrMcF/DtI="
+                },
+                "validator_address": "yokevaloper1d045at203qhfjm59y38tyra3hn8wyujz76sakz",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "TQXq4bpkONK+5VlBEK1ljRfa2bBLu9j7BJG8Srg2wFkhzOh/0SibVRwnmpUf2sjaCKvKjbPBCiFiv4dYXvACZQA="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "Ajn38CF64+HSMhYG6QSotsYndSOmP9PIVe+/k/WK7db+"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "778358d329efb66098e1dc526207d6cbeb0de60e@146.19.24.32:26656",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "Independent validator and infrastructure team supporting over 30 blockchain projects. Bare-metal infrastructure, RPC/API services, 24/7 monitoring and multi-chain explorer development. Explorer: https://explorer.utsa.tech",
+                  "identity": "",
+                  "moniker": "UTSA",
+                  "security_contact": "saribek@utsa.tech",
+                  "website": "https://utsa.tech/"
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "lUpHfojTP4zBECKdA6d5wVPhgOLjmBL7SgUS1m7gneg="
+                },
+                "validator_address": "yokevaloper19tjtrrg0x7hzxyarvy3al8fkckazjclkcqlzjn",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "mtMAaih5ef6Y2WKQBDxmUP8IZWl11ngfQqaaLc0Ksj5rkXTMoZ5wytRibC0o0hge5O0Ye6CYVqE3ZJRos1gVIQA="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "AmNcnEYwCwGljTO9mPd5AJbiVM/75ZFQXCyjkXvFpV86"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "663cdf52b0728b4ae4da5aa84d668a778307b29b@46.4.81.116:26656",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "validatorsg",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "zlnMP3t5ErUm7//e6Lh/crDsW6XQo4OQmy/FQWrjrQA="
+                },
+                "validator_address": "yokevaloper1aj8e57y8zr4kpgrrx9eqr3ltjd5lpeqyhyhq8z",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "VSWaQNj6EwS0jCBNwT98zCsZYbTLKCk6+m20YTCv8j5bEm5wLyDVCmVjFaIwA07m9xwUkyhPdV+1yZ9XY4jMswA="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "Ay9+tYUQncCczgy1U5xEnp1qirsMfDKYrrV87sd+TAxg"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "645afedc741228767b02eb7f7df0503dd006a920@65.108.135.44:27356",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "xsslabs",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "UerazxhRWFnHlM2vP08zRN5xd5UxJuxlE/Ahb8DRYj8="
+                },
+                "validator_address": "yokevaloper1rh2m2adr6cjf83mhy8cldkl3zka9vhnefmtewj",
+                "value": {
+                  "amount": "1000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "PnTJPnKOnHNZ4EtrerlRsS1cTX4CijXZxp2vwHAkgNhEWorFGivAWkZfR6qrL29k+PjE4PqZQzI76v/ZzjVmgwA="
+          ]
+        },
+        {
+          "auth_info": {
+            "fee": {
+              "amount": [
+                {
+                  "amount": "200000000000000000",
+                  "denom": "yoke"
+                }
+              ],
+              "gas_limit": "2000000",
+              "granter": "",
+              "payer": ""
+            },
+            "signer_infos": [
+              {
+                "mode_info": {
+                  "single": {
+                    "mode": "SIGN_MODE_DIRECT"
+                  }
+                },
+                "public_key": {
+                  "@type": "/cosmos.evm.crypto.v1.ethsecp256k1.PubKey",
+                  "key": "Aovk5ZqFrg7a+CBCQKtMjtfWHfOvO2iI21egNUWPs0sE"
+                },
+                "sequence": "0"
+              }
+            ],
+            "tip": null
+          },
+          "body": {
+            "extension_options": [],
+            "memo": "f7c9ef88e7dba198aeec636cd9b249fc2c9e3b99@94.72.119.17:26756",
+            "messages": [
+              {
+                "@type": "/cosmos.staking.v1beta1.MsgCreateValidator",
+                "commission": {
+                  "max_change_rate": "0.010000000000000000",
+                  "max_rate": "0.200000000000000000",
+                  "rate": "0.100000000000000000"
+                },
+                "delegator_address": "",
+                "description": {
+                  "details": "",
+                  "identity": "",
+                  "moniker": "yf-testnet-company",
+                  "security_contact": "",
+                  "website": ""
+                },
+                "min_self_delegation": "1000000000000000000",
+                "pubkey": {
+                  "@type": "/cosmos.crypto.ed25519.PubKey",
+                  "key": "0if1NyyeV1DIQNS6S8iEd/HaOfRzGZN+xT9WCPFShT0="
+                },
+                "validator_address": "yokevaloper1nf3ghv5ksya538twcj77qjhnn5vrs07fv06fgn",
+                "value": {
+                  "amount": "750000000000000000000000",
+                  "denom": "yoke"
+                }
+              }
+            ],
+            "non_critical_extension_options": [],
+            "timeout_height": "0",
+            "timeout_timestamp": null,
+            "unordered": false
+          },
+          "signatures": [
+            "yKW3c7J9j/XT7N89VlNWOR4/Zdcb2kWkcf7P3vArQsVgfjov7EIokSPuiVYNYtkHZIZr4r6n1VRDknevrt+nkgA="
+          ]
+        }
+      ]
+    },
+    "gov": {
+      "constitution": "",
+      "deposit_params": null,
+      "deposits": [],
+      "params": {
+        "burn_proposal_deposit_prevote": false,
+        "burn_vote_quorum": false,
+        "burn_vote_veto": true,
+        "expedited_min_deposit": [
+          {
+            "amount": "50000000",
+            "denom": "yoke"
+          }
+        ],
+        "expedited_threshold": "0.667000000000000000",
+        "expedited_voting_period": "86400s",
+        "max_deposit_period": "172800s",
+        "min_deposit": [
+          {
+            "amount": "10000000",
+            "denom": "yoke"
+          }
+        ],
+        "min_deposit_ratio": "0.010000000000000000",
+        "min_initial_deposit_ratio": "0.000000000000000000",
+        "proposal_cancel_dest": "",
+        "proposal_cancel_ratio": "0.500000000000000000",
+        "quorum": "0.334000000000000000",
+        "threshold": "0.500000000000000000",
+        "veto_threshold": "0.334000000000000000",
+        "voting_period": "172800s"
+      },
+      "proposals": [],
+      "starting_proposal_id": "1",
+      "tally_params": null,
+      "votes": [],
+      "voting_params": null
+    },
+    "ibc": {
+      "channel_genesis": {
+        "ack_sequences": [],
+        "acknowledgements": [],
+        "channels": [],
+        "commitments": [],
+        "next_channel_sequence": "0",
+        "receipts": [],
+        "recv_sequences": [],
+        "send_sequences": []
+      },
+      "channel_v2_genesis": {
+        "acknowledgements": [],
+        "async_packets": [],
+        "commitments": [],
+        "receipts": [],
+        "send_sequences": []
+      },
+      "client_genesis": {
+        "clients": [],
+        "clients_consensus": [],
+        "clients_metadata": [],
+        "create_localhost": false,
+        "next_client_sequence": "0",
+        "params": {
+          "allowed_clients": [
+            "*"
+          ]
+        }
+      },
+      "client_v2_genesis": {
+        "counterparty_infos": []
+      },
+      "connection_genesis": {
+        "client_connection_paths": [],
+        "connections": [],
+        "next_connection_sequence": "0",
+        "params": {
+          "max_expected_time_per_block": "30000000000"
+        }
+      }
+    },
+    "mint": {
+      "minter": {
+        "annual_provisions": "0.000000000000000000",
+        "inflation": "0.000000000000000000"
+      },
+      "params": {
+        "blocks_per_year": "6311520",
+        "goal_bonded": "0.670000000000000000",
+        "inflation_max": "0.000000000000000000",
+        "inflation_min": "0.000000000000000000",
+        "inflation_rate_change": "0.000000000000000000",
+        "max_supply": "0",
+        "mint_denom": "yoke"
+      }
+    },
+    "slashing": {
+      "missed_blocks": [],
+      "params": {
+        "downtime_jail_duration": "600s",
+        "min_signed_per_window": "0.500000000000000000",
+        "signed_blocks_window": "10000",
+        "slash_fraction_double_sign": "0.050000000000000000",
+        "slash_fraction_downtime": "0.000100000000000000"
+      },
+      "signing_infos": []
+    },
+    "staking": {
+      "delegations": [],
+      "exported": false,
+      "last_total_power": "0",
+      "last_validator_powers": [],
+      "params": {
+        "bond_denom": "yoke",
+        "historical_entries": 10000,
+        "max_entries": 7,
+        "max_validators": 100,
+        "min_commission_rate": "0.000000000000000000",
+        "unbonding_time": "1814400s"
+      },
+      "redelegations": [],
+      "unbonding_delegations": [],
+      "validators": []
+    },
+    "transfer": {
+      "denoms": [],
+      "params": {
+        "receive_enabled": true,
+        "send_enabled": true
+      },
+      "port_id": "transfer",
+      "total_escrowed": []
+    },
+    "upgrade": {},
+    "vesting": {},
+    "yokefellow_exchange": {
+      "Config": {
+        "authority": "yoke1hrq5pyhyvvwm0288d84ulwayz078x995ejdghp",
+        "treasury": "yoke1z00g8hc6y3wlwmdcqhv39k5xxlgcqp8n8z09z6"
+      }
+    },
+    "yokefellow_founding": {
+      "company_validator": "yokevaloper1nf3ghv5ksya538twcj77qjhnn5vrs07fv06fgn",
+      "delegations": [
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1wzzr979erg6n74fz9ye4q40337x6ecvql4x8v3"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper10xcjy2pv0eycywmr7qfnnkpvt7439x6s6taxep"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1lcrxqvzxw7xplczyzekdexrxlr7pw7t03036ey"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper19gd2fmmmwzx83ytjd8d68sgxgap3khqyv5gera"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1stsq2qpecegm9c9q0yvnw9xj2l8mvtjw8lsudp"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1t379mrckjyd67s93tfwl2y9mqn6awtm5scpyus"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1jngfycjfu7mkqs322at3vcmndgn3vhagfdhw5m"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1yf83w477j7julaqx5q04wh753uj62l56smzz2f"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1vyj6zysttaj4ek5tsesdtje9xve944x7wqwgy7"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1rcehkup6chdw6lv4w24drj79a4u53cl2z85a0l"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1mrce25dgmvll6pd4gr5a34wzhgpz6fwc9y8rpe"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper12v3qwzrqwf4223pcx03aw3u6peum3255rt7hzv"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper10zyxxkf4mpmtp0xfalzc7plrx4e8chm8umla86"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1d045at203qhfjm59y38tyra3hn8wyujz76sakz"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper19tjtrrg0x7hzxyarvy3al8fkckazjclkcqlzjn"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1aj8e57y8zr4kpgrrx9eqr3ltjd5lpeqyhyhq8z"
+        },
+        {
+          "amount_yoke": "749999000000000000000000",
+          "target_total_bond_yoke": "750000000000000000000000",
+          "validator_address": "yokevaloper1rh2m2adr6cjf83mhy8cldkl3zka9vhnefmtewj"
+        }
+      ],
+      "funding_account": "yoke1kyz943j3pu4hqy85nlp0jl4kfvknkqv2cajwwz",
+      "version": 3
+    },
+    "yokefellow_yes": {
+      "treasury": "yoke1z00g8hc6y3wlwmdcqhv39k5xxlgcqp8n8z09z6"
+    }
+  },
+  "app_version": "0.7.0-beta.0-85-gb700a9e3",
+  "chain_id": "yokefellow-testnet-2",
+  "consensus": {
+    "params": {
+      "abci": {
+        "vote_extensions_enable_height": "0"
+      },
+      "authority": {
+        "authority": ""
+      },
+      "block": {
+        "max_bytes": "22020096",
+        "max_gas": "30000000"
+      },
+      "evidence": {
+        "max_age_duration": "172800000000000",
+        "max_age_num_blocks": "100000",
+        "max_bytes": "1048576"
+      },
+      "validator": {
+        "pub_key_types": [
+          "ed25519"
+        ]
+      },
+      "version": {
+        "app": "0"
+      }
+    }
+  },
+  "genesis_time": "2026-12-28T15:00:00Z",
+  "initial_height": 1
+}

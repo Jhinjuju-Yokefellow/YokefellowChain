@@ -1,0 +1,23 @@
+{
+  "approved_case_only_aliases": {
+    "incentivedorg": "INCENTIVEDORG",
+    "nodesync": "NODESYNC",
+    "utsa": "UTSA"
+  },
+  "binary_release": "v1.0.0-testnet.rc.3",
+  "binary_sha256": "5be95e41101ea9afba729f6d10fdf776a56aabecd7a5ce278f1f2d415c7fa4ad",
+  "chain_id": "yokefellow-testnet-2",
+  "company_validator_count": 1,
+  "evm_chain_id": 9653002,
+  "genesis_sha256": "59704af44b8d33eb2ae6aeddde91282dc4ea78cc8f8e2be0ceb8ea5e507764fd",
+  "genesis_time": "2026-12-28T15:00:00Z",
+  "genesis_validator_count": 18,
+  "min_gas_prices": "100000000000yoke",
+  "minimum_signing_validators_for_consensus": 13,
+  "original_unsigned_genesis_sha256": "36323be8f11997aeb75c22e9567c7f548bb8afcc39dab1b9d8fdad6386781a00",
+  "peer_connectivity_status": "unverified; candidate endpoints for configuration review; confirm before go-ahead",
+  "startup_authorized": false,
+  "status": "FINAL_GENESIS_APPROVED_PEER_REACHABILITY_PENDING_START_NOT_AUTHORIZED",
+  "supported_independent_validator_count": 17,
+  "target_bond_per_validator_test_yes": 750000
+}
