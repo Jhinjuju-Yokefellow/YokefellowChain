@@ -1,0 +1,216 @@
+# Validator maintenance and outage recovery — proposed native upgrade
+
+**Status: engineering draft; no native implementation, build, activation or launch authorization.**
+
+Working upgrade-name proposal: `yokefellow-validator-maintenance-v1`.
+
+## Scope and release boundaries
+
+The approved December 28 Testnet-2 rehearsal stays on the exact RC.3 artifact
+(`v1.0.0-testnet.rc.3`, source commit
+`5cad034480f06bc609cf887730688eb9f5219b8d`, executable SHA-256
+`5be95e41101ea9afba729f6d10fdf776a56aabecd7a5ce278f1f2d415c7fa4ad`).
+The approved genesis SHA-256 is
+`59704af44b8d33eb2ae6aeddde91282dc4ea78cc8f8e2be0ceb8ea5e507764fd`.
+Do not rebuild, replace, start, reset, modify or re-sign that genesis for this
+work. The release line is `work/publish-testnet-rc3`, which descends from the
+exact RC.3 source and includes the reviewed slashing configuration policy.
+The default `main` branch diverges from that source line; do not build an
+upgrade from its older application overlay. PR #3 is the separate mainnet
+participation/recovery workstream. Coordinate with it; do not merge it by
+accident or turn a voluntary outage into automatic withdrawal of program funds.
+
+Before changing native code, reproduce the exact release-line build in a clean,
+isolated pinned upstream worktree with its actual CI overlay and independently
+compare its native functionality to the verified artifact, especially founding
+InitChain funding, independence, keeper integrations, and existing upgrades.
+The repository's retrieved application overlay and source-copy list need to be
+reconciled with the archived RC.3 artifact (which demonstrably initializes the
+full bonded founding set): do not assume the visible overlay alone implements
+all of the artifact's behavior. Record source commit, dependency lock, build
+recipe, overlay list, expected behaviors and verified artifact provenance.
+If reproducibility or functional parity cannot be established, stop before
+proposing any upgrade. No release workflow is triggered by this reference draft.
+
+## Operator-facing intent
+
+- **Enter maintenance / report outage.** An authenticated validator operator
+  submits a native transaction from their operator wallet through any healthy
+  authorized RPC, not their consensus key or a privileged administrator. They
+  can do this when a host is unreachable. No error details, private endpoint,
+  secret, credential or infrastructure access is required on-chain.
+- The operator gets an explicit pending confirmation, effective removal height,
+  and eventual `maintenance` status. Do not advise stopping the signer until
+  the actual consensus set excludes it when planned maintenance is possible.
+  A transaction that has not finalized is not protection; if consensus is halted,
+  an outage cannot be registered until the chain can finalize transactions again.
+- **Resume validation.** After the node is synced and safe to sign, the operator
+  submits a recovery transaction. The chain checks ownership, staking eligibility,
+  minimum self-delegation, jail/tombstone and evidence constraints, and returns
+  the validator to ordinary stake-ranked eligibility. At validator capacity the
+  status may be eligible/standby instead of active; it does not guarantee a slot.
+  No new queue or preferential reservation is assumed in v1.
+- No ongoing protocol validation rewards after actual removal from consensus;
+  preserve already-earned rewards, stake ownership, shares, pending unbondings,
+  withdrawal rights and original funding reserves. Handle delayed last-commit
+  reward distribution according to the actual signed height, not UI timing.
+- A finalized accepted request precedes any new protected downtime assessment;
+  no previously applied slash, jail, tombstone, evidence, or penalty is reversed.
+  Double-signing remains slashable, including historical evidence while paused.
+  No separate fiat liability, new token mint, automatic stake return or automatic
+  recovery of program-owned delegation is introduced by maintenance.
+- Reported outages count as missed opportunities under the separate 30-day
+  participation standard while otherwise eligible. Chain stalls generate no
+  synthetic missed votes. Ordinary exclusion by stake rank is not inactivity.
+
+## Proposed consensus state and authorization
+
+Use typed, versioned native messages (`MsgReportValidatorOutage`,
+`MsgResumeValidator`) and read-only query/status APIs; exact names and proto
+service signatures are implementation proposals. Signer must be derived by the
+SDK from the canonical operator account, matching the validator operator address;
+no service key can act as that operator. Define an outage generation, committed
+request height/time, removal-effective height, resume request and effective
+re-admission height, and a small enumerated reason (planned/emergency, optional).
+Reject invalid, ambiguous, duplicate, stale-generation, cross-operator, ordinary
+jailed, tombstoned, insufficient-self-bond and replayed requests. Test direct SDK
+transactions, authz/MsgExec nesting, EVM staking-precompile entrypoints and every
+other path that could bypass authoritative eligibility checks. A transparent
+transaction receipt is not a substitute for committed membership observation.
+
+Suggested lifecycle, derived from authoritative consensus-set changes:
+
+`ACTIVE -> REMOVAL_PENDING -> MAINTENANCE -> RECOVERY_PENDING -> ACTIVE`
+
+A recovery candidate that does not rank into the active set becomes
+`ELIGIBLE_STANDBY` (not a forced active position). Fault jail and tombstone are
+orthogonal and take precedence; reporting or resuming must never clear them.
+Mempool acceptance and a user's button click are not lifecycle transitions.
+
+### Native integration and the hard part
+
+RC.3 uses the Cosmos SDK staking/slashing/distribution/evidence keepers in
+`chain/source/evmd/app.go`, with distribution before slashing in BeginBlock,
+staking set updates in EndBlock, and `chain/source/evmd/upgrades.go` for named
+upgrade handlers. Existing independence/settlement code uses jail/bonded status
+for decisions; a maintenance status must not accidentally signal abandonment,
+confiscation, or ordinary fault cure. Check `founding_settlement.go`,
+`independence.go`, `independence_query.go`, `export.go`, codec registration, and
+all actual build overlay entrypoints.
+
+Pinned SDK v0.54.3 behavior reviewed in `x/slashing/keeper/infractions.go`,
+`hooks.go`, `unjail.go`, and `x/staking/keeper/val_state_change.go`: signature
+processing skips jailed validators, downtime jail clears ring counters, and the
+bonded hook resets the signing start height. The normal unjail message enforces
+self-bond, jail timer and tombstone, not a custom maintenance generation.
+**Therefore simply exposing a jail/unjail button is not an acceptable design.**
+Prefer an explicit maintenance eligibility predicate and a narrowly scoped
+native downtime transition guard, distinct from fault jail. Determine the
+appropriate upstream overlay/keeper injection or small reviewed SDK patch at
+the pinned dependency before implementation; do not rely on ante-only checks,
+RPC flags, custom precompile bypasses or UI enforcement.
+
+- Specify the exact committed-block order. If BeginBlock has already applied a
+  downtime or other fault penalty at H, a report at H cannot undo it. For an
+  accepted report at H, only subsequent downtime assessments during the bounded
+  removal transition may be protected; the actual historical vote records remain
+  unchanged. Demonstrate handling of prior-height commits processed after H,
+  delayed validator-set updates and recovery activation with keeper-level tests.
+  Never turn a rejected or merely broadcast report into protection. The exact
+  transition boundary must be proven against the pinned CometBFT version.
+- Preserve the native slashing ring/counter, signing history, start/grace-window
+  eligibility and fault eligibility across voluntary transitions; no repeated
+  maintenance/rebond reset or new 10,000-block grace period. It may be necessary
+  to maintain a versioned effective-obligation cursor, rather than reusing wall
+  height to approximate missed obligations. Actual downtime sanctions and ordinary
+  jail behavior remain unchanged for validators outside accepted maintenance.
+- Native evidence retains full historical stake/consensus-key mappings and
+  slashing authority even if a validator is removed. Do not filter evidence or
+  synthesize signed votes for an inactive validator. A fault-based jail or
+  tombstone received during maintenance overrides recovery.
+- Capture immutable prior-commit facts and deterministic counterfactual rank
+  eligibility for paused validators before exclusion. Feed PR #3's separate
+  participation semantics each actual finalized eligible opportunity as missed;
+  record ambiguous rank, faults, or missing/untrusted evidence as blocked review,
+  not fabricated observations. Do not count an absent validator twice, and never
+  count downtime during chain-wide halts. The 30-day program rules, formal notice
+  and seven-day cure are separate from this upgrade's downtime protection.
+
+### Network safety — proposed acceptance gate
+
+Do not permit unlimited simultaneous voluntary exits. At the current equal-power
+18-member rehearsal set, 13 signers are required for strict >2/3 consensus;
+future power is stake-weighted, not a fixed node count. At acceptance use the
+actual current consensus powers and authenticated recent finalized commit signed
+power, reserve each accepted removal in deterministic transaction order, and
+check that the remaining committed signers still represent strictly >2/3 of
+**the relevant transition signing set**. Do not credit a new or returning signer
+until its active-set membership and vote are observed. An already absent operator
+need not reduce observed signing power, but must pass all other eligibility gates.
+Evaluate count and power floors/caps against deterministic projected membership,
+not off-chain heartbeats. Include constraints against repeated sequential exits
+shrinking the set into an unsafe concentration. Policy parameters (minimum active
+count, maximum concurrent or cumulative paused power, observation freshness,
+minimum pause/resume interval and anti-abuse rate limit) need owner/governance
+approval and adversarial multi-node tests; no production values are chosen here.
+If capacity or safety gate rejects a report, say so clearly; never falsely promise
+protection. A halted chain cannot accept requests. No policy can guarantee liveness
+if arbitrary additional operators fail after their latest observed vote.
+
+## UI and CLI workstream
+
+After the native message/query API is stable, implement in the validator workspace
+of the Yokefellow website; no fake toggle, privileged API or local-only bypass.
+Show current validator role, chain ID, maintenance state, latest finalized report,
+actual effective removal/recovery heights, independent participation status, and
+clear rejected/pending/confirmed errors. Wallet-sign the native transaction with
+explicit chain ID, operation and fee and wait for finalized success. For emergency
+access, publish equivalent native CLI operations and a read-only query; do not
+require the validator server itself or ask for keys to be uploaded. Suspend the
+"maintenance active" success message until confirmed membership exclusion, while
+showing pending protection semantics accurately. Confirm readiness/signer safety
+before requesting recovery; never start a duplicate consensus signer. At capacity
+show standby and actual membership, not false recovery success.
+
+## Upgrade and development acceptance
+
+1. Establish RC.3 baseline source/build parity and regression tests; compare
+   economic, staking, slashing, authority and export/import behavior to the known
+   artifact in a disposable fixture. Keep rehearsal keys/state untouched.
+2. Implement keeper, versioned store state, SDK messages/query, migration and
+   activation flag with default inactive on existing state; use context-derived
+   deterministic data. Register the named handler in `upgrades.go`; if adding a
+   store use the exact named store loader and migrations. Validate idempotent
+   once-only activation, exports/imports/snapshot restore and old-state defaults.
+3. Test signed entry/resume authorization, fees, atomic failed transactions,
+   unprocessed prior commit, precise effective heights, staggered transition,
+   already applied downtime slash, double-sign evidence during pause/recovery,
+   preservation of counters/grace/penalty clocks, attempted unjail bypass, rank
+   exclusion, capacity, time stalls, actual rewards and stake/share conservation,
+   30-day independent accounting and bounded state. Test against approved params
+   in real SDK/CometBFT fixtures. The Python tests in this branch are **only an
+   acceptance reference** for selected policy boundaries; they do not simulate SDK
+   membership, authenticate consensus, or implement a native upgrade. The
+   illustrative two-height guard is a fixture only, not a selected protocol
+   parameter; native expiry and pending-reservation reconciliation require proof.
+4. Run a multi-validator disposable-chain upgrade from the reproduced baseline:
+   verify pre/post app/block hashes across nodes, unchanged existing ledger and
+   original genesis, >2/3 voting power through planned outages, emergency outage
+   via a separate RPC, rejection of simultaneous unsafe exits, recovery with
+   no real downtime slash and correct new reward accounting. Test node restart,
+   unsafe upgrade failure and preservation of signing state. No need to run a
+   separate public testnet or change the December 28 rehearsal.
+5. Once the actual rehearsal is healthy and all upgrade tests pass, distribute a
+   new testnet build with verified executable SHA-256 and source provenance; no
+   binary checksum is promised in this draft. Choose upgrade height only from
+   actual block pace, on-chain governance status, required voting period and
+   operator readiness. Use the existing governance-controlled `x/upgrade`
+   procedure in `docs/chain-upgrades.md`; never overwrite the current executable
+   early, force heights, rewrite genesis, reset signer state or bypass governance.
+   Rehearsal activation and a later mainnet release require distinct approval.
+
+Run the standalone acceptance reference from repository root:
+
+```bash
+python3 -m unittest discover -s scripts/maintenance_reference -v
+```
