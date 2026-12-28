@@ -4,8 +4,14 @@ on:
     branches: [work/validator-maintenance-recovery-20261226]
     paths: ['.github/workflows/validator-maintenance-baseline.yml']
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: 'Rebuild RC.3 instead of reusing the verified offline artifact'
+        type: boolean
+        default: false
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: validator-maintenance-baseline
   cancel-in-progress: false
@@ -37,12 +43,16 @@ jobs:
           git merge-base --is-ancestor "$RC3_SOURCE" HEAD
           git diff --exit-code "$RC3_SOURCE" HEAD -- chain/source scripts/native_yes_devnet.py scripts/mainnet_prepare.py scripts/bootstrap-upstream.sh scripts/network_profile.py chain/mainnet/profile.json chain/testnet/profile.json
           python3 -m unittest discover -s scripts/maintenance_reference -v
-      - name: Reconstruct RC.3 and run native regressions
+      - name: Prepare exact RC.3 fixture build inputs
         run: |
           set -euo pipefail
           bash scripts/bootstrap-upstream.sh
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
           python3 scripts/mainnet_prepare.py --network testnet
+      - name: Reconstruct RC.3 and run native regressions
+        if: ${{ inputs.rebuild == true }}
+        run: |
+          set -euo pipefail
           cd .sandbox/yokefellow-testnet
           printf 'Upstream commit: %s\n' "$(git rev-parse HEAD)"
           sha256sum go.mod go.sum evmd/go.mod evmd/go.sum
@@ -55,7 +65,26 @@ jobs:
           sha256sum build/evmd
           cd "$GITHUB_WORKSPACE"
           python3 scripts/verify_mainnet_candidate.py ".sandbox/yokefellow-testnet/build/evmd" testnet
+      - name: Recover the previously tested offline binary
+        if: ${{ inputs.rebuild != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/rc3-rebuilt"
+          mkdir "$dest"
+          gh run download 52325892668 --repo "$GITHUB_REPOSITORY" --name rc3-isolated-baseline-rebuild-not-release-e0a9cf2329e50a463aeeace1a7bbdd34ad0274ae --dir "$dest"
+          cd "$dest"
+          sha256sum -c SHA256SUMS
+          printf '%s  %s\n' 941a4250884a0b49b346b9e9d6c88ded0de27cb2142354c712c89c76080940d5 evmd | sha256sum -c -
+          grep -Fx "baseline_source=$RC3_SOURCE" provenance.txt
+          grep -Fx 'workflow_head=e0a9cf2329e50a463aeeace1a7bbdd34ad0274ae' provenance.txt
+          grep -Fx 'workflow_run=52325892668' provenance.txt
+          grep -Fx 'status=OFFLINE_BASELINE_NOT_RELEASE' provenance.txt
+          mkdir -p "$GITHUB_WORKSPACE/.sandbox/yokefellow-testnet/build"
+          install -m 0555 evmd "$GITHUB_WORKSPACE/.sandbox/yokefellow-testnet/build/evmd"
       - name: Preserve isolated rebuild for fixture-only retries
+        if: ${{ inputs.rebuild == true }}
         run: |
           set -euo pipefail
           dest="$RUNNER_TEMP/rc3-rebuilt"
@@ -68,6 +97,7 @@ jobs:
             printf 'baseline_source=%s\nworkflow_head=%s\nworkflow_run=%s\nstatus=OFFLINE_BASELINE_NOT_RELEASE\n' "$RC3_SOURCE" "$GITHUB_SHA" "$GITHUB_RUN_ID" > provenance.txt
           )
       - uses: actions/upload-artifact@v4
+        if: ${{ inputs.rebuild == true }}
         with:
           name: rc3-isolated-baseline-rebuild-not-release-${{ github.sha }}
           path: ${{ runner.temp }}/rc3-rebuilt/*
@@ -125,7 +155,7 @@ jobs:
             ) || { echo "Offline $name initialization or genesis validation failed"; exit 1; }
             (
               cd "$home"
-              exec "$binary" start --home "$home" --with-cometbft=false --address tcp://127.0.0.1:27658 --grpc.enable=false --api.enable=false --json-rpc.enable=false --minimum-gas-prices 100000000000yoke
+              exec "$binary" start --home "$home" --with-cometbft=false --chain-id yokefellow-testnet-2 --evm.evm-chain-id 9653002 --address tcp://127.0.0.1:27658 --grpc.enable=false --api.enable=false --json-rpc.enable=false --minimum-gas-prices 100000000000yoke
             ) > "$home/app.log" 2>&1 &
             pid=$!
             ready=false

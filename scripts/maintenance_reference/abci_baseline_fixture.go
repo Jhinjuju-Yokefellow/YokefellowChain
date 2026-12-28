@@ -17,6 +17,7 @@ import (
 	abci "github.com/cometbft/cometbft/abci/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	cmttypes "github.com/cometbft/cometbft/types"
+	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 )
 
 const fixtureAddr = "tcp://127.0.0.1:27658"
@@ -50,7 +51,10 @@ func main() {
 	if len(os.Args) != 2 {
 		panic("usage: offline-abci-fixture GENESIS_JSON")
 	}
-	gen, err := cmttypes.GenesisDocFromFile(os.Args[1])
+	appGenesis, err := genutiltypes.AppGenesisFromFile(os.Args[1])
+	must(err)
+	must(appGenesis.ValidateAndComplete())
+	gen, err := appGenesis.ToGenesisDoc()
 	must(err)
 	if gen.ChainID != "yokefellow-testnet-2" || gen.InitialHeight != 1 {
 		panic("unexpected fixture identity")
@@ -70,11 +74,14 @@ func main() {
 	for i, v := range gen.Validators {
 		genVals[i] = cmttypes.NewValidator(v.PubKey, v.Power)
 	}
-	initialSet := cmttypes.NewValidatorSet(genVals)
+	var initialUpdates []abci.ValidatorUpdate
+	if len(genVals) > 0 {
+		initialUpdates = cmttypes.TM2PB.ValidatorUpdates(cmttypes.NewValidatorSet(genVals))
+	}
 	params := gen.ConsensusParams.ToProto()
 	initRes, err := client.InitChain(ctx, &abci.RequestInitChain{
 		Time: gen.GenesisTime, ChainId: gen.ChainID, InitialHeight: gen.InitialHeight,
-		ConsensusParams: &params, Validators: cmttypes.TM2PB.ValidatorUpdates(initialSet),
+		ConsensusParams: &params, Validators: initialUpdates,
 		AppStateBytes: gen.AppState,
 	})
 	must(err)
