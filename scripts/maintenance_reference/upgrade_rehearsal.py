@@ -245,7 +245,7 @@ def receipt_event(node, height, event):
     return any(e["type"] == event for e in events)
 
 
-def main(old, new, root):
+def main(old, new, root, settlement=None):
     terms = mg.read(ROOT / "chain/mainnet/founding-terms.proposed.json")
     nodes = [Fixture(root / f"node-{i}", i, old, new) for i in range(N)]
     observer, target, second, company = nodes[0], nodes[1], nodes[2], nodes[-1]
@@ -397,6 +397,66 @@ def main(old, new, root):
         assert recovered["jailed_until"] == before["jailed_until"] and not recovered.get("tombstoned", False)
         assert observer.query(new, "bank", "total-supply-of", "yoke")["amount"]["amount"] == supply
         print("PASS: signed governance upgrade, actual binary cutover, 13-validator floor, offline maintenance, recovery, block-one/hash and supply continuity", flush=True)
+        if settlement is not None:
+            # Only schedule a second plan after the first was applied. The
+            # SDK has one pending plan, so a concurrent schedule is unsafe.
+            second_plan = "yokefellow-testnet-usdc-settlement-v1"
+            assert int(observer.query(new, "upgrade", "applied", PLAN)["height"]) == height
+            second_height = observer.height() + 35
+            observer.send(new, company, "upgrade", "software-upgrade", second_plan,
+                          "--upgrade-height", second_height,
+                          "--title", "Disposable Testnet-2 settlement rehearsal",
+                          "--summary", "CI-only; no public upgrade authorization",
+                          "--deposit", str(ATOM)+"yoke", "--no-validate")
+            proposals = observer.query(new, "gov", "proposals")["proposals"]
+            assert len(proposals) == 2
+            second_id = str(max(int(p["id"]) for p in proposals))
+            observer.send(new, company, "gov", "vote", second_id, "yes")
+            def second_passed():
+                p = observer.query(new, "gov", "proposal", second_id)["proposal"]
+                return p["status"] in ("PROPOSAL_STATUS_PASSED", 3, "3")
+            wait_for("settlement governance passage", second_passed, 120)
+            plan = observer.query(new, "upgrade", "plan")["plan"]
+            assert plan["name"] == second_plan and int(plan["height"]) == second_height
+
+            def second_halt():
+                for n in nodes:
+                    p = n.home / "data/upgrade-info.json"
+                    if not p.is_file():
+                        return False
+                    info = mg.read(p)
+                    if info["name"] != second_plan or int(info["height"]) != second_height:
+                        return False
+                return True
+            wait_for("all maintenance executables reach settlement boundary", second_halt, 240)
+            for n in nodes:
+                n.stop()
+            for n in nodes:
+                n.start(settlement, "settlement-v1")
+            agreement(nodes, second_height+5)
+            assert int(observer.query(settlement, "upgrade", "applied", second_plan)["height"]) == second_height
+            assert int(observer.query(settlement, "upgrade", "applied", PLAN)["height"]) == height
+            assert observer.block(1)["block_id"]["hash"] == block_one
+            assert observer.query(settlement, "bank", "total-supply-of", "yoke")["amount"]["amount"] == supply
+            assert observer.validators(second_height+5) == expected
+            status = wait_for("maintenance retained after settlement", observer.status)
+            assert status["records"][target.cons]["phase"] == "active"
+            assert status["records"][target.cons]["generation"] == 1
+            assert signer_info(observer, settlement, target)["tombstoned"] is False
+            # Exercise retained maintenance on the final binary as well.
+            r = observer.send(settlement, target, "bank", "send", target.wallet, target.wallet,
+                              "1yoke", "--note", "yokefellow:maintenance:v1:report:1")
+            assert receipt_event(observer, int(r["height"]), "yokefellow_maintenance_accepted")
+            wait_for("maintenance still functions after settlement cutover", lambda: record(target, "maintenance"))
+            assert len(observer.validators()) == 13
+            observer.send(settlement, target, "bank", "send", target.wallet, target.wallet,
+                          "1yoke", "--note", "yokefellow:maintenance:v1:resume:2")
+            active = wait_for("final consensus recovery", lambda: record(target, "active"))
+            agreement(nodes, int(active["recovery_observed_height"])+4)
+            assert observer.validators() == expected
+            assert observer.query(settlement, "bank", "total-supply-of", "yoke")["amount"]["amount"] == supply
+            print("PASS: RC.3 -> published maintenance -> settlement; both plans applied, existing ledger and active-set continuity", flush=True)
+
     finally:
         for n in nodes:
             n.stop()
@@ -409,10 +469,12 @@ def main(old, new, root):
 
 
 if __name__ == "__main__":
-    if os.environ.get("GITHUB_ACTIONS") != "true" or "RUNNER_TEMP" not in os.environ or len(sys.argv) != 3:
+    if os.environ.get("GITHUB_ACTIONS") != "true" or "RUNNER_TEMP" not in os.environ or len(sys.argv) not in (3, 4):
         raise SystemExit("CI-only disposable rehearsal; never pass live node data")
-    old, new = (Path(p).resolve(strict=True) for p in sys.argv[1:])
-    if old == new:
+    binaries = [Path(p).resolve(strict=True) for p in sys.argv[1:]]
+    if len(set(binaries)) != len(binaries):
         raise SystemExit("Require distinct baseline and upgrade executables")
+    old, new = binaries[:2]
+    settlement = binaries[2] if len(binaries) == 3 else None
     with tempfile.TemporaryDirectory(prefix="yf-upgrade-rehearsal-", dir=os.environ["RUNNER_TEMP"]) as tmp:
-        main(old, new, Path(tmp))
+        main(old, new, Path(tmp), settlement)
