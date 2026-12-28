@@ -55,6 +55,24 @@ jobs:
           sha256sum build/evmd
           cd "$GITHUB_WORKSPACE"
           python3 scripts/verify_mainnet_candidate.py ".sandbox/yokefellow-testnet/build/evmd" testnet
+      - name: Preserve isolated rebuild for fixture-only retries
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/rc3-rebuilt"
+          mkdir "$dest"
+          install -m 0555 ".sandbox/yokefellow-testnet/build/evmd" "$dest/evmd"
+          (
+            cd "$dest"
+            sha256sum evmd > SHA256SUMS
+            go version -m evmd > go-version.txt
+            printf 'baseline_source=%s\nworkflow_head=%s\nworkflow_run=%s\nstatus=OFFLINE_BASELINE_NOT_RELEASE\n' "$RC3_SOURCE" "$GITHUB_SHA" "$GITHUB_RUN_ID" > provenance.txt
+          )
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc3-isolated-baseline-rebuild-not-release-${{ github.sha }}
+          path: ${{ runner.temp }}/rc3-rebuilt/*
+          if-no-files-found: error
+          retention-days: 3
       - name: Verify published baseline and final public genesis
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,7 +125,7 @@ jobs:
             ) || { echo "Offline $name initialization or genesis validation failed"; exit 1; }
             (
               cd "$home"
-              exec "$binary" start --home "$home" --with-comet=false --address tcp://127.0.0.1:27658 --grpc.enable=false --api.enable=false --json-rpc.enable=false --minimum-gas-prices 100000000000yoke
+              exec "$binary" start --home "$home" --with-cometbft=false --address tcp://127.0.0.1:27658 --grpc.enable=false --api.enable=false --json-rpc.enable=false --minimum-gas-prices 100000000000yoke
             ) > "$home/app.log" 2>&1 &
             pid=$!
             ready=false
@@ -116,7 +134,7 @@ jobs:
               if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",27658),timeout=0.25); s.close()' 2>/dev/null; then ready=true; break; fi
               sleep 1
             done
-            if [ "$ready" != true ]; then tail -80 "$home/app.log"; exit 1; fi
+            if [ "$ready" != true ]; then head -40 "$home/app.log"; tail -80 "$home/app.log"; exit 1; fi
             if ! "$RUNNER_TEMP/offline-abci-fixture" "$original/genesis.json" > "$original/$name.parity.json"; then
               tail -80 "$home/app.log"
               exit 1
