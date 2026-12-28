@@ -1,0 +1,98 @@
+name: Validator maintenance process rehearsal (offline)
+on:
+  push:
+    branches: [work/validator-maintenance-recovery-20261226]
+    paths:
+      - 'scripts/maintenance_reference/upgrade_rehearsal.py'
+      - '.github/workflows/validator-maintenance-rehearsal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validator-maintenance-rehearsal
+  cancel-in-progress: true
+jobs:
+  rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NATIVE_HEAD: 210bc1871349d8714749c4c2620e3a3c33eb1a9a
+      NATIVE_RUN: 52336481887
+      UPSTREAM: b700a9e3c674efde774304da7528bc75c6652582
+      RC3_ARCHIVE_SHA256: 02bceb5547ff07ea8822e300d8eac546e87c76e99e1682eded2f9cafa6e195ee
+      RC3_BINARY_SHA256: 5be95e41101ea9afba729f6d10fdf776a56aabecd7a5ce278f1f2d415c7fa4ad
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require immutable successful native gate and unchanged candidate source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$NATIVE_HEAD" HEAD
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$NATIVE_RUN" | jq -e --arg expected "$NATIVE_HEAD" '.conclusion == "success" and .head_sha == $expected'
+          git diff --exit-code "$NATIVE_HEAD" HEAD -- chain/source scripts/mainnet_prepare.py scripts/mainnet_genesis.py scripts/network_profile.py scripts/native_yes_devnet.py deploy/node/node.py chain/mainnet
+          mkdir "$RUNNER_TEMP/rc3-published"
+          gh release download v1.0.0-testnet.rc.3 --repo "$GITHUB_REPOSITORY" --pattern yokefellow-testnet-candidate-linux-amd64.tar.gz --dir "$RUNNER_TEMP/rc3-published"
+          cd "$RUNNER_TEMP/rc3-published"
+          printf '%s  %s\n' "$RC3_ARCHIVE_SHA256" yokefellow-testnet-candidate-linux-amd64.tar.gz | sha256sum -c -
+          tar -xOzf yokefellow-testnet-candidate-linux-amd64.tar.gz yokefellow-testnet-candidate-linux-amd64/evmd > evmd
+          chmod 0555 evmd
+          printf '%s  %s\n' "$RC3_BINARY_SHA256" evmd | sha256sum -c -
+      - name: Fetch pinned upstream only
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          mkdir -p .sandbox/cosmos-evm
+          git -C .sandbox/cosmos-evm init
+          git -C .sandbox/cosmos-evm remote add origin https://github.com/cosmos/evm.git
+          git -C .sandbox/cosmos-evm fetch --depth=1 --no-tags origin "$UPSTREAM"
+          git -C .sandbox/cosmos-evm checkout --detach FETCH_HEAD
+          test "$(git -C .sandbox/cosmos-evm rev-parse HEAD)" = "$UPSTREAM"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.10'
+          cache: true
+          cache-dependency-path: |
+            .sandbox/cosmos-evm/go.sum
+            .sandbox/cosmos-evm/evmd/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the unchanged native-tested candidate
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          command -v protoc || (sudo apt-get update && sudo apt-get install -y protobuf-compiler)
+          python3 scripts/mainnet_prepare.py --network testnet
+          cd .sandbox/yokefellow-testnet/evmd
+          make build
+          cd ..
+          test -x build/evmd
+          sha256sum build/evmd
+          build/evmd version --long
+          dest="$RUNNER_TEMP/maintenance-rehearsal-candidate"
+          mkdir "$dest"
+          install -m 0555 build/evmd "$dest/evmd"
+          cd "$dest"
+          sha256sum evmd > SHA256SUMS
+          go version -m evmd > go-version.txt
+          printf 'native_source=%s\nworkflow_head=%s\nworkflow_run=%s\nstatus=NOT_RELEASE\n' "$NATIVE_HEAD" "$GITHUB_SHA" "$GITHUB_RUN_ID" > provenance.txt
+      - name: Archive candidate before fixture (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: maintenance-rehearsal-build-not-release-${{ github.sha }}
+          path: ${{ runner.temp }}/maintenance-rehearsal-candidate/*
+          if-no-files-found: error
+          retention-days: 3
+      - name: Exercise real governance, upgrade and maintenance
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          python3 -u scripts/maintenance_reference/upgrade_rehearsal.py "$RUNNER_TEMP/rc3-published/evmd" "$RUNNER_TEMP/maintenance-rehearsal-candidate/evmd"
+      - name: Record successful rehearsal without authorizing release
+        run: |
+          printf '%s\n' 'PASS: exact published RC.3 -> native-tested candidate on 14 disposable loopback validators through a real governance upgrade, 13-validator floor, signed pause and recovery, original block one and supply continuity. No live keys, node homes, release publication or public proposal.' >> "$GITHUB_STEP_SUMMARY"
