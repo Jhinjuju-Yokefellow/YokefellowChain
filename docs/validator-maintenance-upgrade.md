@@ -210,6 +210,50 @@ power increase unsupported by a finalized vote, missing snapshot evidence,
 and five safe equal-power exits. Actual SDK integration, message signing,
 reward effects and CometBFT timing still require native tests.
 
+## Testnet-2 rolling admission rehearsal — owner-approved scope
+
+On December 28, 2026, the owner explicitly directed that new Testnet-2 operators
+complete the same verified onboarding as founding rehearsal operators, without
+a minimum time in service or signing percentage qualification for receiving
+testnet program support. RC.3's native `validQualification` currently requires a
+recent 30-day testnet service record and 95% eligible signatures for both
+attestation and admission, and its testnet overlay changes the chain identity,
+not that threshold. This blocks end-to-end rolling admission within the current
+rehearsal. It must not be worked around by fabricating testnet history.
+
+The upgrade should enable an explicit, **Testnet-2-only** onboarding approval
+route, gated on the named upgrade having committed successfully. The operator
+still completes the same reviewed identity, wallet/consensus-key ownership,
+network and peer setup, binary/genesis verification, and agreement process as
+the initial rehearsal cohort, synchronizes, registers a standard validator with
+the required minimum self-bond, and signs the existing generation-bound funding
+consent. An authorized reviewer then records the completed onboarding, linked to
+that specific consent; the approved treasury/governance funding path can admit
+the validator without a timed service record. Record the approval distinctly
+from production qualification evidence; no synthetic signing statistics or
+misrepresentation of service. A separate treasury-signed onboarding attestation
+bound to a nonzero review digest is a candidate implementation, not a new
+operator waiting period. Operator consent, amount recalculation, fund custody,
+reserve cap, replay protection, expiry, fault eligibility, approval authority and
+ordinary staking rank rules remain unchanged. No automatic grant merely because
+someone applied. Do not publish private identity or onboarding evidence.
+
+Apply the testnet exception at both qualification recording and actual admission
+(including governance admission); no implicit global weakening. The default on
+the old state and every non-Testnet-2 chain remains the original 30-day/95%
+qualification rule. Do not modify the permanent chain policy or treat testnet
+onboarding approval as mainnet eligibility evidence. Mainnet founding roster and
+genesis remain a separate explicit approval.
+
+Acceptance: before activation the old rules remain; after activation Testnet-2
+admits a newly onboarded, registered operator with valid consent and reserve
+funding, without elapsed-time or signing-percentage qualification; rejection
+continues for unreviewed, mismatched, stale, unfunded, replayed and faulted
+requests. The same application on mainnet must reject a testnet onboarding
+approval as a substitute for actual qualification. Preserve total supply and
+protocol module custody. Demonstrate successful reward settlement and voluntary
+maintenance after real admission on disposable test infrastructure.
+
 ## UI and CLI workstream
 
 After the native message/query API is stable, implement in the validator workspace
