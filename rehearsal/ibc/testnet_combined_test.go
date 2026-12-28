@@ -37,9 +37,6 @@ func TestYokefellowCombinedSettlementIBC(t *testing.T) {
     coord.Chains[source.ChainID]=source
     app:=dest.App.(*evmd.EVMD)
     sourceApp:=source.GetSimApp()
-    // Only in the disposable source fixture, advance the sequence to reproduce
-    // the actual remote channel ID. Channel handshake and packet proofs are real.
-    sourceApp.IBCKeeper.ChannelKeeper.SetNextChannelSequence(source.GetContext(),77200)
     sender:=source.SenderAccount.GetAddress()
     receiver:=dest.SenderAccount.GetAddress()
     coins:=sdk.NewCoins(sdk.NewCoin(sourceDenom,amount))
@@ -47,8 +44,19 @@ func TestYokefellowCombinedSettlementIBC(t *testing.T) {
     require.NoError(t,sourceApp.BankKeeper.SendCoinsFromModuleToAccount(source.GetContext(),minttypes.ModuleName,sender,coins))
     source.NextBlock()
     dest.NextBlock()
-    path:=evmibctesting.NewTransferPath(dest,source)
-    path.Setup()
+    // The upstream test helper deliberately overwrites the channel counter
+    // with process-unique IDs by default. Disable that behavior so this
+    // fixture tests the actual approved route, not a substitute voucher.
+    path:=evmibctesting.NewTransferPath(dest,source).DisableUniqueChannelIDs()
+    path.SetupConnections()
+    _,localExists:=app.IBCKeeper.ChannelKeeper.GetChannel(dest.GetContext(),"transfer","channel-0")
+    _,remoteExists:=sourceApp.IBCKeeper.ChannelKeeper.GetChannel(source.GetContext(),"transfer","channel-77200")
+    require.False(t,localExists)
+    require.False(t,remoteExists)
+    app.IBCKeeper.ChannelKeeper.SetNextChannelSequence(dest.GetContext(),0)
+    sourceApp.IBCKeeper.ChannelKeeper.SetNextChannelSequence(source.GetContext(),77200)
+    path.CreateChannels()
+    t.Logf("fixture path: local %s/%s/%s, remote %s/%s/%s",path.EndpointA.ClientID,path.EndpointA.ConnectionID,path.EndpointA.ChannelID,path.EndpointB.ClientID,path.EndpointB.ConnectionID,path.EndpointB.ChannelID)
     require.Equal(t,"channel-0",path.EndpointA.ChannelID)
     require.Equal(t,"channel-77200",path.EndpointB.ChannelID)
     require.Equal(t,"connection-0",path.EndpointA.ConnectionID)
@@ -72,7 +80,12 @@ func TestYokefellowCombinedSettlementIBC(t *testing.T) {
     voucherSupply:=app.BankKeeper.GetSupply(ctx,voucher).Amount
     digest:=strings.Repeat("b",64)
     plan:=upgradetypes.Plan{Name:"yokefellow-testnet-maintenance-settlement-v1", Height:ctx.HeaderInfo().Height, Info:"yokefellow-testnet-usdc-evidence-sha256="+digest}
+    require.Positive(t,plan.Height)
+    require.NoError(t,app.UpgradeKeeper.ScheduleUpgrade(ctx,plan))
     require.NoError(t,app.UpgradeKeeper.ApplyUpgrade(ctx,plan))
+    for _,event:=range ctx.EventManager().Events(){
+        if strings.HasPrefix(event.Type,"yokefellow_testnet_usdc_") || event.Type=="yokefellow_ibc_asset_registered" { t.Logf("registration event: %+v",event) }
+    }
     metadata,found:=app.BankKeeper.GetDenomMetaData(ctx,voucher)
     require.True(t,found)
     require.Equal(t,"Testnet USD Coin",metadata.Name)
