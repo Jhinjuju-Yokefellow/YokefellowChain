@@ -11,6 +11,7 @@ import (
  sdkmath "cosmossdk.io/math"
  sdk "github.com/cosmos/cosmos-sdk/types"
  banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+ minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
  v1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
  stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
  codectypes "github.com/cosmos/cosmos-sdk/codec/types"
@@ -188,6 +189,33 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
   rr,err:=app.independenceReserve(rejected);if err!=nil||rr!=after{t.Fatalf("%s consent consumed reserve: %v",mode,err)}
   if _,err:=app.StakingKeeper.GetDelegation(rejected,fund,val);!errors.Is(err,stakingtypes.ErrNoDelegation){t.Fatal("rejected consent created a delegation")}
  }
+ // Testnet-only onboarding uses the same verified consent and reserve
+ // guards, but no timed qualification or manufactured performance record.
+ // This marker is written only inside a discarded test cache here.
+ onboarding,_:=mature.CacheContext()
+ onboardID:=strings.Repeat("9",64)
+ onboardDigest:=strings.Repeat("4",64)
+ command(onboarding,owner,"consent:"+onboardID+":"+amount+":"+expiry,true)
+ command(onboarding,state.Treasury,"onboard:"+onboardID+":"+onboardDigest,false)
+ command(onboarding,state.Treasury,"admit:"+onboardID+":"+valName,false)
+ onboarding.KVStore(app.keys[minttypes.StoreKey]).Set(validatorMaintenanceActivationKey,[]byte{1})
+ if onboarding.ChainID()=="yokefellow-testnet-2"{
+  if !app.testnetOnboardingEnabled(onboarding){t.Fatal("testnet onboarding activation absent")}
+  command(onboarding,owner,"onboard:"+onboardID+":"+onboardDigest,false)
+  command(onboarding,state.Treasury,"onboard:"+onboardID+":"+strings.Repeat("0",64),false)
+  command(onboarding,state.Treasury,"admit:"+onboardID+":"+valName,false)
+  command(onboarding,state.Treasury,"onboard:"+onboardID+":"+onboardDigest,true)
+  command(onboarding,state.Treasury,"onboard:"+onboardID+":"+onboardDigest,false)
+  command(onboarding,owner,"admit:"+onboardID+":"+valName,false)
+  command(onboarding,state.Treasury,"admit:"+onboardID+":"+valName,true)
+  command(onboarding,state.Treasury,"admit:"+onboardID+":"+valName,false)
+  or,err:=app.independenceReserve(onboarding);if err!=nil||or.Deployed!=amount{t.Fatalf("testnet onboarding reserve mismatch: %v",err)}
+  if !app.BankKeeper.GetSupply(onboarding,yesDenom).Amount.Equal(supply){t.Fatal("testnet onboarding changed supply")}
+ }else{
+  if app.testnetOnboardingEnabled(onboarding){t.Fatal("testnet marker enabled outside Testnet-2")}
+  command(onboarding,state.Treasury,"onboard:"+onboardID+":"+onboardDigest,false)
+  command(onboarding,state.Treasury,"admit:"+onboardID+":"+valName,false)
+ }
  // Separately funded governance admission uses the real SDK legacy message
  // server with test-only governance authority; no actual voting is simulated.
  govCache,_:=mature.CacheContext()
@@ -205,6 +233,21 @@ func(app *EVMD) CheckIndependenceFixture(t *testing.T,ctx sdk.Context){
  command(govCache,state.Treasury,"gov-fund:"+govFundID+":"+amount,true)
  command(govCache,state.Treasury,"admit:"+govID+":"+valName,false)
  if _,err:=server.ExecLegacyContent(govCache,exec);err==nil{t.Fatal("governance admission bypassed qualification")}
+ // Exercise the same onboarding-only authorization via the separately
+ // funded governance route without touching the original governance fixture.
+ govOnboard,_:=govCache.CacheContext()
+ govOnboard.KVStore(app.keys[minttypes.StoreKey]).Set(validatorMaintenanceActivationKey,[]byte{1})
+ if govOnboard.ChainID()=="yokefellow-testnet-2"{
+  if _,err:=server.ExecLegacyContent(govOnboard,exec);err==nil{t.Fatal("governance admission bypassed testnet onboarding")}
+  command(govOnboard,state.Treasury,"onboard:"+govID+":"+strings.Repeat("5",64),true)
+  if _,err:=server.ExecLegacyContent(govOnboard,exec);err!=nil{t.Fatal(err)}
+  if _,err:=server.ExecLegacyContent(govOnboard,exec);err==nil{t.Fatal("testnet governance admission replayed")}
+  if !app.BankKeeper.GetSupply(govOnboard,yesDenom).Amount.Equal(supply){t.Fatal("testnet governance admission changed supply")}
+  cr,err:=app.independenceReserve(govOnboard);if err!=nil||cr!=after{t.Fatal("testnet governance admission spent treasury pool")}
+ }else{
+  command(govOnboard,state.Treasury,"onboard:"+govID+":"+strings.Repeat("5",64),false)
+  if _,err:=server.ExecLegacyContent(govOnboard,exec);err==nil{t.Fatal("mainnet accepted testnet onboarding marker")}
+ }
  command(govCache,state.Treasury,qualify(govCache,govID,strings.Repeat("2",64),30,950),true)
  if _,err:=server.ExecLegacyContent(govCache,exec);err!=nil{t.Fatal(err)}
  if _,err:=server.ExecLegacyContent(govCache,exec);err==nil{t.Fatal("replayed governance admission")}

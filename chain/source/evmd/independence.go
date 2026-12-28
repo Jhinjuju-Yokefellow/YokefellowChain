@@ -57,11 +57,55 @@ type independenceQualification struct{
  Eligible int64 `json:"eligible_blocks"`
  Signed int64 `json:"signed_blocks"`
 }
+// A reviewed Testnet-2 onboarding approval is deliberately distinct from
+// production qualification evidence. Only the named maintenance upgrade
+// may activate this marker on Testnet-2. The mainnet 30-day rule is unchanged.
+var validatorMaintenanceActivationKey=[]byte("yokefellow/validator-maintenance/active/v1")
+type testnetOnboardingApproval struct {
+ Validator string `json:"validator"`
+ Owner string `json:"owner"`
+ Digest string `json:"onboarding_sha256"`
+ ApprovedHeight int64 `json:"approved_height"`
+}
+func(app *EVMD) testnetOnboardingEnabled(ctx sdk.Context)bool{
+ return ctx.ChainID()=="yokefellow-testnet-2"&&bytes.Equal(ctx.KVStore(app.keys[minttypes.StoreKey]).Get(validatorMaintenanceActivationKey),[]byte{1})
+}
+func testnetOnboardingDigestValid(digest string)bool{
+ return independenceID.MatchString(digest)&&digest!=strings.Repeat("0",64)
+}
+func(app *EVMD) attestTestnetOnboarding(ctx sdk.Context,args []string)error{
+ if !app.testnetOnboardingEnabled(ctx){return fmt.Errorf("testnet onboarding approval unavailable")}
+ if len(args)!=3||!independenceID.MatchString(args[1])||!testnetOnboardingDigestValid(args[2])||ctx.BlockHeight()<1{return fmt.Errorf("invalid testnet onboarding approval")}
+ var c independenceConsent
+ found,err:=app.independenceRead(ctx,independenceKey("consent",args[1]),&c);if err!=nil{return err}
+ if !found||c.Status!="pending"||ctx.BlockTime().Unix()>=c.Expires{return fmt.Errorf("active signed operator consent required")}
+ store:=ctx.KVStore(app.keys[minttypes.StoreKey])
+ key:=independenceKey("testnet-onboarding",args[1]);digestKey:=independenceKey("testnet-onboarding-digest",args[2])
+ if store.Has(key)||store.Has(digestKey){return fmt.Errorf("testnet onboarding approval or evidence already used")}
+ a:=testnetOnboardingApproval{Validator:c.Validator,Owner:c.Owner,Digest:args[2],ApprovedHeight:ctx.BlockHeight()}
+ if err:=app.independenceWrite(ctx,key,a);err!=nil{return err}
+ store.Set(digestKey,[]byte(args[1]))
+ ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_testnet_onboarding_approved",sdk.NewAttribute("consent_id",args[1]),sdk.NewAttribute("validator",c.Validator),sdk.NewAttribute("review_sha256",args[2])))
+ return nil
+}
+func(app *EVMD) requireAdmissionQualification(ctx sdk.Context,id,val string,consent independenceConsent)error{
+ if app.testnetOnboardingEnabled(ctx){
+  var approval testnetOnboardingApproval
+  found,err:=app.independenceRead(ctx,independenceKey("testnet-onboarding",id),&approval);if err!=nil{return err}
+  if !found||approval.Validator!=val||approval.Owner!=consent.Owner||!testnetOnboardingDigestValid(approval.Digest)||approval.ApprovedHeight<1||approval.ApprovedHeight>ctx.BlockHeight(){return fmt.Errorf("verified testnet onboarding approval required for this consent")}
+  return nil
+ }
+ var qualification independenceQualification
+ qualified,err:=app.independenceRead(ctx,independenceKey("qualification",id),&qualification);if err!=nil{return err}
+ if !qualified||qualification.Validator!=val||!validQualification(qualification,ctx.BlockTime().Unix()){return fmt.Errorf("verified testnet qualification required for this consent")}
+ return nil
+}
 const qualificationPeriod=int64(30*24*60*60)
 func validQualification(q independenceQualification,now int64)bool{
  return independenceID.MatchString(q.Digest)&&q.Digest!=strings.Repeat("0",64)&&q.Start>0&&q.End>q.Start&&q.End-q.Start>=qualificationPeriod&&q.End<=now&&now-q.End<=qualificationPeriod&&q.Eligible>0&&q.Eligible<=100_000_000&&q.Signed>=0&&q.Signed<=q.Eligible&&q.Signed*100>=q.Eligible*95
 }
 func(app *EVMD) attestIndependenceQualification(ctx sdk.Context,args []string)error{
+ if app.testnetOnboardingEnabled(ctx){return fmt.Errorf("Testnet-2 uses reviewed onboarding approval, not timed qualification")}
  if len(args)!=7||!independenceID.MatchString(args[1]){return fmt.Errorf("invalid qualification arguments")}
  var c independenceConsent
  found,err:=app.independenceRead(ctx,independenceKey("consent",args[1]),&c);if err!=nil{return err}
@@ -183,9 +227,7 @@ func(app *EVMD) admitIndependence(ctx sdk.Context,c *foundingGenesisConfig,id,va
  var consent independenceConsent
  found,err:=app.independenceRead(ctx,independenceKey("consent",id),&consent);if err!=nil{return err}
  if !found||consent.Status!="pending"||consent.Validator!=val||consent.Pool!=pool||ctx.BlockTime().Unix()>=consent.Expires{return fmt.Errorf("missing or expired operator consent")}
- var qualification independenceQualification
- qualified,err:=app.independenceRead(ctx,independenceKey("qualification",id),&qualification);if err!=nil{return err}
- if !qualified||qualification.Validator!=val||!validQualification(qualification,ctx.BlockTime().Unix()){return fmt.Errorf("verified testnet qualification required for this consent")}
+ if err:=app.requireAdmissionQualification(ctx,id,val,consent);err!=nil{return err}
  previous,err:=app.independenceState(ctx,val);if err!=nil{return err};if previous.Generation!=consent.PriorGeneration{return fmt.Errorf("consent predates previous program participation")}
  raw,err:=app.independenceValidator(ctx,val);if err!=nil{return err}
  owner,err:=app.AccountKeeper.AddressCodec().BytesToString(raw);if err!=nil||owner!=consent.Owner{return fmt.Errorf("operator consent mismatch")}
@@ -244,6 +286,9 @@ func(app *EVMD) independenceCommand(ctx sdk.Context,tx sdk.Tx)(sdk.Context,error
   var consent independenceConsent;key:=independenceKey("consent",args[1]);found,err:=app.independenceRead(cache,key,&consent);if err!=nil{return ctx,err}
   if !found||consent.Owner!=msg.FromAddress||consent.Status!="pending"{return ctx,fmt.Errorf("consent not revocable")}
   consent.Status="revoked";if err:=app.independenceWrite(cache,key,consent);err!=nil{return ctx,err}
+ case "onboard":
+  if !treasury{return ctx,fmt.Errorf("treasury onboarding reviewer authorization required")}
+  if err:=app.attestTestnetOnboarding(cache,args);err!=nil{return ctx,err}
  case "qualify":
   if !treasury{return ctx,fmt.Errorf("treasury qualification reviewer authorization required")}
   if err:=app.attestIndependenceQualification(cache,args);err!=nil{return ctx,err}

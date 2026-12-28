@@ -1,6 +1,8 @@
 # Validator maintenance and outage recovery — proposed native upgrade
 
-**Status: engineering draft; no native implementation, build, activation or launch authorization.**
+**Status: RC.3 baseline gate passed; native onboarding implementation draft under review; maintenance handler, native candidate build, multi-node upgrade and activation not yet complete.**
+
+Baseline result: [run 52333692670](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/52333692670) at source `b6f58661afcdc606f674f4574615906d0608707c`. The verified RC.3 and separately rebuilt executable differed byte-for-byte, but had matching native dependency lists, 18 initialized validators with 13,500,000 total voting power, identical InitChain response and validator-set digests, and identical response/app-state digests across four committed offline blocks, including one missed signature. Native regression checks passed in the originating build. This establishes equivalence within the tested fixture, not byte reproduction or a comprehensive proof of all behavior.
 
 Working upgrade-name proposal: `yokefellow-validator-maintenance-v1`.
 
@@ -231,9 +233,11 @@ consent. An authorized reviewer then records the completed onboarding, linked to
 that specific consent; the approved treasury/governance funding path can admit
 the validator without a timed service record. Record the approval distinctly
 from production qualification evidence; no synthetic signing statistics or
-misrepresentation of service. A separate treasury-signed onboarding attestation
-bound to a nonzero review digest is a candidate implementation, not a new
-operator waiting period. Operator consent, amount recalculation, fund custody,
+misrepresentation of service. The draft implements a treasury-signed `onboard:ID:DIGEST` attestation under
+the existing authenticated `yokefellow:independence:v1:` self-transfer protocol,
+bound to a nonzero review digest and specific live consent. The marker remains
+unset until the full named maintenance upgrade activates it. This is a native
+implementation draft, not a released command or a new operator waiting period. Operator consent, amount recalculation, fund custody,
 reserve cap, replay protection, expiry, fault eligibility, approval authority and
 ordinary staking rank rules remain unchanged. No automatic grant merely because
 someone applied. Do not publish private identity or onboarding evidence.
