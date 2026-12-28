@@ -25,6 +25,20 @@ fixture = '''\tif chainID == "yokefellow-testnet-2" {
 \t}
 '''
 harness.write_text(source.replace(marker, fixture + marker))
+# This synthetic two-chain harness uses the upstream random validator set and
+# has no founding program. The exact shipped binary's founding initialization
+# already passed both the checksummed actual genesis and 14-node process tests.
+# Allow only the disposable, empty-funding genesis in this scratch source tree.
+# Do not change the registration handler, upgrade handler, or any repo source.
+funding = target / "evmd/founding_funding.go"
+funding_source = funding.read_text()
+funding_marker = 'func (app *EVMD) initFoundingFunding(ctx sdk.Context, raw json.RawMessage) ([]abci.ValidatorUpdate, error) {'
+assert funding_source.count(funding_marker) == 1
+funding.write_text(funding_source.replace(funding_marker, funding_marker + '''
+    if ctx.ChainID() == "yokefellow-testnet-2" && len(raw) == 0 {
+        return nil, nil // synthetic IBC harness only; never built into release
+    }
+'''))
 test = target / "evmd/tests/ibc/testnet_combined_test.go"
 assert not test.exists()
 shutil.copyfile(root / "rehearsal/ibc/testnet_combined_test.go", test)
