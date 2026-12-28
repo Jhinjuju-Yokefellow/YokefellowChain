@@ -20,6 +20,11 @@ jobs:
       NATIVE_HEAD: 210bc1871349d8714749c4c2620e3a3c33eb1a9a
       NATIVE_RUN: 52336481887
       UPSTREAM: b700a9e3c674efde774304da7528bc75c6652582
+      REUSE_HEAD: e1e32a17f5ff2b6492e9e081e8024684c4e68745
+      REUSE_RUN: 52339501282
+      REUSE_JOB: 161878880501
+      REUSE_ARTIFACT: 18066574785
+      REUSE_BINARY_SHA256: 9dec9655be3ecb7c39c9ad261a38123b70d4ed093783d13bdadaad1d0ef5967e
       RC3_ARCHIVE_SHA256: 02bceb5547ff07ea8822e300d8eac546e87c76e99e1682eded2f9cafa6e195ee
       RC3_BINARY_SHA256: 5be95e41101ea9afba729f6d10fdf776a56aabecd7a5ce278f1f2d415c7fa4ad
     steps:
@@ -42,51 +47,30 @@ jobs:
           tar -xOzf yokefellow-testnet-candidate-linux-amd64.tar.gz yokefellow-testnet-candidate-linux-amd64/evmd > evmd
           chmod 0555 evmd
           printf '%s  %s\n' "$RC3_BINARY_SHA256" evmd | sha256sum -c -
-      - name: Fetch pinned upstream only
-        timeout-minutes: 7
-        run: |
-          set -euo pipefail
-          mkdir -p .sandbox/cosmos-evm
-          git -C .sandbox/cosmos-evm init
-          git -C .sandbox/cosmos-evm remote add origin https://github.com/cosmos/evm.git
-          git -C .sandbox/cosmos-evm fetch --depth=1 --no-tags origin "$UPSTREAM"
-          git -C .sandbox/cosmos-evm checkout --detach FETCH_HEAD
-          test "$(git -C .sandbox/cosmos-evm rev-parse HEAD)" = "$UPSTREAM"
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.10'
-          cache: true
-          cache-dependency-path: |
-            .sandbox/cosmos-evm/go.sum
-            .sandbox/cosmos-evm/evmd/go.sum
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build the unchanged native-tested candidate
-        timeout-minutes: 22
+      - name: Reuse exact checksummed candidate from the successful build step
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          command -v protoc || (sudo apt-get update && sudo apt-get install -y protobuf-compiler)
-          python3 scripts/mainnet_prepare.py --network testnet
-          cd .sandbox/yokefellow-testnet
-          make build
-          test -x build/evmd
-          sha256sum build/evmd
-          build/evmd version --long
+          git merge-base --is-ancestor "$REUSE_HEAD" HEAD
+          git diff --exit-code "$REUSE_HEAD" HEAD -- chain/source scripts/mainnet_prepare.py scripts/mainnet_genesis.py scripts/network_profile.py scripts/native_yes_devnet.py deploy/node/node.py chain/mainnet
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REUSE_RUN" | jq -e --arg head "$REUSE_HEAD" '.head_sha == $head and .status == "completed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$REUSE_JOB" | jq -e --argjson run "$REUSE_RUN" '.run_id == $run and any(.steps[]; .name == "Build the unchanged native-tested candidate" and .conclusion == "success") and any(.steps[]; .name == "Archive candidate before fixture (not a release)" and .conclusion == "success")'
+          artifact="maintenance-rehearsal-build-not-release-$REUSE_HEAD"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$REUSE_ARTIFACT" | jq -e --arg artifact "$artifact" --arg head "$REUSE_HEAD" --argjson run "$REUSE_RUN" '.name == $artifact and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $head'
           dest="$RUNNER_TEMP/maintenance-rehearsal-candidate"
           mkdir "$dest"
-          install -m 0555 build/evmd "$dest/evmd"
+          gh run download "$REUSE_RUN" --repo "$GITHUB_REPOSITORY" --name "$artifact" --dir "$dest"
           cd "$dest"
-          sha256sum evmd > SHA256SUMS
-          go version -m evmd > go-version.txt
-          printf 'native_source=%s\nworkflow_head=%s\nworkflow_run=%s\nstatus=NOT_RELEASE\n' "$NATIVE_HEAD" "$GITHUB_SHA" "$GITHUB_RUN_ID" > provenance.txt
-      - name: Archive candidate before fixture (not a release)
-        uses: actions/upload-artifact@v4
-        with:
-          name: maintenance-rehearsal-build-not-release-${{ github.sha }}
-          path: ${{ runner.temp }}/maintenance-rehearsal-candidate/*
-          if-no-files-found: error
-          retention-days: 3
+          sha256sum -c SHA256SUMS
+          printf '%s  %s\n' "$REUSE_BINARY_SHA256" evmd | sha256sum -c -
+          grep -Fx "native_source=$NATIVE_HEAD" provenance.txt
+          grep -Fx "workflow_head=$REUSE_HEAD" provenance.txt
+          grep -Fx "workflow_run=$REUSE_RUN" provenance.txt
+          chmod 0555 evmd
       - name: Exercise real governance, upgrade and maintenance
         timeout-minutes: 16
         run: |

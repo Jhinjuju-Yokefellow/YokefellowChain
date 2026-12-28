@@ -226,7 +226,17 @@ def agreement(nodes, height):
 
 
 def signer_info(node, binary, operator):
-    return node.query(binary, "slashing", "signing-info", operator.cons_bech)["val_signing_info"]
+    info = node.query(binary, "slashing", "signing-info", operator.cons_bech)["val_signing_info"]
+    # SDK protobuf JSON may omit zero-valued scalars. Require the correct
+    # actual signing-info record, then normalize only the scalar defaults.
+    assert info["address"] == operator.cons_bech
+    for field in ("start_height", "index_offset", "missed_blocks_counter"):
+        info[field] = int(info.get(field, 0))
+        assert info[field] >= 0
+    assert isinstance(info["jailed_until"], str)
+    info["tombstoned"] = info.get("tombstoned", False)
+    assert isinstance(info["tombstoned"], bool)
+    return info
 
 
 def receipt_event(node, height, event):
@@ -319,6 +329,19 @@ def main(old, new, root):
         wait_for("maintenance status API", observer.status)
         print("Upgrade activated in existing ledger and all validators agree", flush=True)
 
+        # Create a real prior missed-vote history before reporting maintenance.
+        # This tests preservation of nonzero counters, not only zero defaults.
+        initial = signer_info(observer, new, target)
+        target.stop()
+        online = [n for n in nodes if n != target]
+        agreement(online, observer.height()+4)
+        missed = signer_info(observer, new, target)
+        assert missed["missed_blocks_counter"] > initial["missed_blocks_counter"]
+        target.start(new, "pre-maintenance-recovery")
+        agreement(nodes, observer.height()+4)
+        wait_for("target synchronized before report", lambda: not target.rpc_result("status")["sync_info"]["catching_up"])
+        agreement(nodes, observer.height()+3)
+
         # Pause only after the request is committed and exclusion is observed.
         def pause_request(n, generation):
             return observer.send(new, n, "bank", "send", n.wallet, n.wallet, "1yoke",
@@ -333,6 +356,12 @@ def main(old, new, root):
         assert paused["generation"] == 1 and paused["removal_observed_height"] > pause_height
         assert observer.validators() == {k:v for k,v in expected.items() if k != target.cons}
         before = signer_info(observer, new, target)
+        assert before["missed_blocks_counter"] >= missed["missed_blocks_counter"]
+        assert before["missed_blocks_counter"] == paused["prior_missed_blocks"]
+        assert before["index_offset"] == paused["prior_index_offset"]
+        assert before["start_height"] == paused["prior_start_height"]
+        assert before["index_offset"] > 0
+        print(f"Recorded protected signing history: {before}", flush=True)
         target.stop()
         online = [n for n in nodes if n != target]
         agreement(online, observer.height()+4)
@@ -346,6 +375,8 @@ def main(old, new, root):
         after = signer_info(observer, new, target)
         assert after["missed_blocks_counter"] == before["missed_blocks_counter"]
         assert after["index_offset"] == before["index_offset"]
+        assert after["start_height"] == before["start_height"]
+        print(f"After offline interval: {after}", flush=True)
         assert after["jailed_until"] == before["jailed_until"] and not after.get("tombstoned", False)
         print("13 continue committing; second pause rejected; offline validator not charged misses", flush=True)
 
@@ -359,7 +390,10 @@ def main(old, new, root):
         agreement(nodes, int(active["recovery_observed_height"])+4)
         assert observer.validators() == expected
         recovered = signer_info(observer, new, target)
-        assert int(recovered["missed_blocks_counter"]) == int(before["missed_blocks_counter"])
+        assert recovered["missed_blocks_counter"] == before["missed_blocks_counter"]
+        assert recovered["index_offset"] > before["index_offset"]
+        assert recovered["start_height"] > before["start_height"]
+        print(f"Recovered signing history: {recovered}", flush=True)
         assert recovered["jailed_until"] == before["jailed_until"] and not recovered.get("tombstoned", False)
         assert observer.query(new, "bank", "total-supply-of", "yoke")["amount"]["amount"] == supply
         print("PASS: signed governance upgrade, actual binary cutover, 13-validator floor, offline maintenance, recovery, block-one/hash and supply continuity", flush=True)
