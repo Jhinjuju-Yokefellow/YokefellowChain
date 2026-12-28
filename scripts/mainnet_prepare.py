@@ -92,6 +92,18 @@ def prepare_source(upstream, target, network=NETWORKS["mainnet"]):
                 replace_once(path, 'p.SourceChainId == "yokefellow-1"', f'p.SourceChainId == "yokefellow-1" || p.SourceChainId == "{network.chain_id}"')
             else:
                 replace_once(path, '"yokefellow-1"', f'"{network.chain_id}"', count=count)
+        # Testnet-only settlement activation. These files and replacements are
+        # deliberately absent from the mainnet build and do not alter the
+        # previously distributed maintenance release.
+        for filename in ("testnet_settlement.go", "testnet_settlement_test.go"):
+            shutil.copyfile(source/filename, target/"evmd"/filename)
+        asset=target/"evmd/ibc_asset_registration.go"
+        replace_once(asset, 'if p.Symbol == "USDC" && (', 'if p.Symbol == "USDC" && !isApprovedTestnetUSDC(p) && (')
+        replace_once(asset, 'return p.metadata().Validate()', 'if err := validateTestnetUSDCProposal(p); err != nil { return err }\nreturn p.metadata().Validate()')
+        replace_once(asset, 'cache, write := ctx.CacheContext()', 'if err := app.validateTestnetSettlementRegistration(ctx,p); err != nil { return err }\ncache, write := ctx.CacheContext()')
+        replace_once(asset, 'func (app *EVMD) requireApprovedSettlementAsset(ctx sdk.Context, denom string) error {', 'func (app *EVMD) requireApprovedSettlementAsset(ctx sdk.Context, denom string) error {\nif app.testnetSettlementEnabled(ctx) && denom != testnetSettlementVoucher { return fmt.Errorf("Testnet-2 market requires the verified Injective testnet USDC voucher") }')
+        replace_once(app, 'app.RegisterValidatorMaintenanceUpgrade()', 'app.RegisterValidatorMaintenanceUpgrade()\napp.RegisterTestnetSettlementUpgrade()')
+        subprocess.run(["gofmt","-w",str(asset),str(app),str(target/"evmd/testnet_settlement.go"),str(target/"evmd/testnet_settlement_test.go")],check=True)
         replace_once(target/"evmd/founding_funding_init_test.go", "g.ChainID, 9653", f"g.ChainID, {network.evm_id}")
         replace_once(root, 'config.InitAppConfig("yoke", 9653)', f'config.InitAppConfig("yoke", {network.evm_id})')
         replace_once(testnet, 'evm.EVMChainID = 9653', f'evm.EVMChainID = {network.evm_id}')
