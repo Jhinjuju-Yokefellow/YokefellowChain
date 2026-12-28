@@ -4,6 +4,9 @@ from pathlib import Path
 import re
 import tomllib
 import unittest
+import os
+import subprocess
+import tempfile
 
 HERE=Path(__file__).resolve().parent
 from manage import render, validate, pending_count
@@ -42,8 +45,17 @@ class RelayerProfileTest(unittest.TestCase):
         d=tomllib.loads(render(self.profile(),Path("/tmp/relayer-test")))
         self.assertFalse(d["mode"]["clients"]["enabled"])
         self.assertFalse(d["mode"]["packets"]["enabled"])
+        self.assertEqual(d["rest"], {"enabled":False,"host":"127.0.0.1","port":39003})
+        self.assertEqual(d["telemetry"]["host"],"127.0.0.1")
         self.assertTrue(all(c["packet_filter"]["list"]==[] for c in d["chains"]))
         self.assertTrue(all(c["trusted_node"] is False for c in d["chains"]))
+
+    @unittest.skipUnless(os.environ.get('HERMES_BIN'), 'set HERMES_BIN to the verified Hermes executable')
+    def test_real_hermes_parser(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg=Path(td)/'config.toml'
+            cfg.write_text(render(self.profile(),Path(td)/'keys'))
+            subprocess.run([os.environ['HERMES_BIN'], '--config', str(cfg), 'config', 'validate'], check=True, timeout=30)
 
     def test_active_requires_evidence_and_exact_identifiers(self):
         p=self.profile()

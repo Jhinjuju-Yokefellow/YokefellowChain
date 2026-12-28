@@ -109,6 +109,8 @@ clear_on_start = true
 tx_confirmation = true
 [rest]
 enabled = false
+host = '127.0.0.1'
+port = 39003
 [telemetry]
 enabled = true
 host = '127.0.0.1'
