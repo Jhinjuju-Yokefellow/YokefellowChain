@@ -1,0 +1,91 @@
+name: Publish verified combined Testnet-2 prerelease
+on:
+  push:
+    branches: [work/testnet2-combined-upgrade]
+    paths:
+      - '.github/workflows/publish-testnet-combined-v1.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-testnet-combined-v1
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      VERIFIED_HEAD: 2daa3acfa6ab80995c7d7dd2fd29ca1213b68eab
+      VERIFIED_RUN: 52386514863
+      VERIFIED_JOB: 162040006377
+      VERIFIED_ARTIFACT: 18087273840
+      BINARY_SHA: 4b8a6ec63051e7ef58c938c580ce3402da202efdedb4c35359d2821097607581
+      RC3_BINARY_SHA: 5be95e41101ea9afba729f6d10fdf776a56aabecd7a5ce278f1f2d415c7fa4ad
+      UPSTREAM: b700a9e3c674efde774304da7528bc75c6652582
+      REGISTRATION_HEAD: 8d14a8f173886a6d4610f4fbf1a49a427fcc6c0f
+      REGISTRATION_RUN: 52391840104
+      REGISTRATION_JOB: 162058104335
+      EVIDENCE_SHA: 45faed76db4525fb5dbefb10f0082e079f26f2cd5b66f37486add086c7279d85
+      TAG: v1.0.0-testnet.combined.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact source, prior successful native and process steps, and archived executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$VERIFIED_HEAD" HEAD
+          git diff --exit-code "$VERIFIED_HEAD" HEAD -- chain/source scripts/mainnet_prepare.py scripts/mainnet_genesis.py scripts/network_profile.py scripts/native_yes_devnet.py scripts/maintenance_reference deploy/node/node.py chain/mainnet chain/testnet
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" | jq -e --arg head "$VERIFIED_HEAD" '.head_sha == $head and .status == "completed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$VERIFIED_JOB" | jq -e --argjson run "$VERIFIED_RUN" '.run_id == $run and any(.steps[]; .name == "Verify prior release, mainnet isolation and exact genesis" and .conclusion == "success") and any(.steps[]; .name == "Prepare and verify native testnet candidate" and .conclusion == "success") and any(.steps[]; .name == "Build single exact candidate" and .conclusion == "success") and any(.steps[]; .name == "Archive candidate before process test (not a release)" and .conclusion == "success") and any(.steps[]; .name == "Rehearse one combined upgrade with 14 disposable validators" and .conclusion == "success")'
+          artifact="testnet-combined-upgrade-not-release-$VERIFIED_HEAD"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$VERIFIED_ARTIFACT" | jq -e --arg name "$artifact" --arg head "$VERIFIED_HEAD" --argjson run "$VERIFIED_RUN" '.name == $name and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $head'
+          mkdir "$RUNNER_TEMP/verified-evmd"
+          cd "$RUNNER_TEMP/verified-evmd"
+          gh run download "$VERIFIED_RUN" --repo "$GITHUB_REPOSITORY" --name "$artifact"
+          sha256sum -c SHA256SUMS
+          printf '%s  evmd\n' "$BINARY_SHA" | sha256sum -c -
+          grep -Fx "workflow_head=$VERIFIED_HEAD" provenance.txt
+          grep -Fx "workflow_run=$VERIFIED_RUN" provenance.txt
+          grep -Fx "prior_binary_sha=$RC3_BINARY_SHA" provenance.txt
+      - name: Verify successful registration gate and identical release source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$REGISTRATION_HEAD" HEAD
+          git diff --exit-code "$REGISTRATION_HEAD" HEAD -- chain/source scripts/mainnet_prepare.py scripts/mainnet_genesis.py scripts/network_profile.py scripts/native_yes_devnet.py scripts/maintenance_reference deploy/node/node.py chain/mainnet chain/testnet rehearsal/ibc/testnet_combined_test.go rehearsal/ibc/prepare_testnet_combined.py .github/workflows/testnet-combined-upgrade-verify.yml
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REGISTRATION_RUN" | jq -e --arg head "$REGISTRATION_HEAD" '.head_sha == $head and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$REGISTRATION_JOB" | jq -e --argjson run "$REGISTRATION_RUN" '.run_id == $run and .conclusion == "success" and any(.steps[]; .name == "Run only the remaining positive registration fixture" and .conclusion == "success")'
+          printf '%s  %s\n' "$EVIDENCE_SHA" rehearsal/ibc/testnet2-live-settlement-evidence-2026-12-28.json | sha256sum -c -
+      - name: Package the exact rehearsed binary without rebuilding
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/dist"
+          pkg=yokefellow-testnet-combined-v1-linux-amd64
+          mkdir -p "$dist/$pkg"
+          install -m 0555 "$RUNNER_TEMP/verified-evmd/evmd" "$dist/$pkg/evmd"
+          printf '%s  evmd\n' "$BINARY_SHA" > "$dist/$pkg/evmd.sha256"
+          cp "$RUNNER_TEMP/verified-evmd/go-version.txt" "$dist/$pkg/go-version.txt"
+          cp docs/testnet-combined-v1-operators.md "$dist/README.md"
+          cp docs/testnet-combined-v1-operators.md "$dist/$pkg/README.md"
+          cp rehearsal/ibc/testnet2-live-settlement-evidence-2026-12-28.json "$dist/$pkg/settlement-evidence.json"
+          jq -n --arg chain yokefellow-testnet-2 --arg plan yokefellow-testnet-maintenance-settlement-v1 --arg binary_sha "$BINARY_SHA" --arg build_commit "$VERIFIED_HEAD" --arg build_run "$VERIFIED_RUN" --arg registration_commit "$REGISTRATION_HEAD" --arg registration_run "$REGISTRATION_RUN" --arg evidence_sha "$EVIDENCE_SHA" '{chain_id:$chain, evm_chain_id:9653002, plan:$plan, binary_sha256:$binary_sha, build_commit:$build_commit, build_run:$build_run, registration_commit:$registration_commit, registration_run:$registration_run, evidence_sha256:$evidence_sha, genesis_sha256:"59704af44b8d33eb2ae6aeddde91282dc4ea78cc8f8e2be0ceb8ea5e507764fd", testnet_only:true}' > "$dist/$pkg/manifest.json"
+          cd "$dist"
+          (cd "$pkg" && sha256sum -c evmd.sha256)
+          tar -czf "$pkg.tar.gz" "$pkg"
+          sha256sum "$pkg.tar.gz" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          tar -xOzf "$pkg.tar.gz" "$pkg/evmd" | sha256sum | grep -Fx "$BINARY_SHA  -"
+      - name: Publish Testnet-2 prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/dist"
+          gh release create "$TAG" yokefellow-testnet-combined-v1-linux-amd64.tar.gz SHA256SUMS README.md --repo "$GITHUB_REPOSITORY" --target "$VERIFIED_HEAD" --title "Testnet-2 combined maintenance and settlement v1" --notes-file README.md --prerelease --latest=false
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets
