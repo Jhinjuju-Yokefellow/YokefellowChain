@@ -54,3 +54,16 @@ func TestYokefellowTestnetSettlementRejectAliases(t *testing.T) {
         })
     }
 }
+
+
+func TestYokefellowTestnetSettlementCombinedAuthorization(t *testing.T) {
+    hash := strings.Repeat("b",64)
+    p,err := testnetCombinedRegistrationProposal(testnetRegistrationInfoPrefix+hash)
+    if err != nil || !isApprovedTestnetUSDC(p) { t.Fatalf("valid combined registration rejected: %v",err) }
+    if p.EvidenceSha256 != hash { t.Fatal("evidence digest changed") }
+    for _,info := range []string{"", hash, testnetRegistrationInfoPrefix+strings.Repeat("0",64),
+        testnetRegistrationInfoPrefix+strings.ToUpper(hash), testnetRegistrationInfoPrefix+hash+"x",
+        testnetRegistrationInfoPrefix+"bad"} {
+        if _,err:=testnetCombinedRegistrationProposal(info);err==nil { t.Fatal("malformed or absent authorization accepted") }
+    }
+}

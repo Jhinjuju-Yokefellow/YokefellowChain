@@ -245,7 +245,7 @@ def receipt_event(node, height, event):
     return any(e["type"] == event for e in events)
 
 
-def main(old, new, root, settlement=None):
+def main(old, new, root, settlement=None, combined=False):
     terms = mg.read(ROOT / "chain/mainnet/founding-terms.proposed.json")
     nodes = [Fixture(root / f"node-{i}", i, old, new) for i in range(N)]
     observer, target, second, company = nodes[0], nodes[1], nodes[2], nodes[-1]
@@ -290,10 +290,11 @@ def main(old, new, root, settlement=None):
         print("RC.3 chain established; all 14 agree", flush=True)
 
         height = observer.height() + 35
+        info_args = ["--upgrade-info", "yokefellow-testnet-usdc-evidence-sha256=" + "a"*64] if combined else []
         receipt = observer.send(old, company, "upgrade", "software-upgrade", PLAN,
                                "--upgrade-height", height, "--title", "Disposable maintenance rehearsal",
                                "--summary", "CI-only; no public upgrade authorization",
-                               "--deposit", str(ATOM)+"yoke", "--no-validate")
+                               "--deposit", str(ATOM)+"yoke", "--no-validate", *info_args)
         proposals = observer.query(old, "gov", "proposals")["proposals"]
         assert len(proposals) == 1, "Unexpected proposal count on fresh chain"
         proposal_id = str(proposals[0]["id"])
@@ -328,6 +329,11 @@ def main(old, new, root, settlement=None):
         assert observer.validators(height+5) == expected
         wait_for("maintenance status API", observer.status)
         print("Upgrade activated in existing ledger and all validators agree", flush=True)
+        if combined:
+            assert receipt_event(observer, height, "yokefellow_testnet_usdc_settlement_activated"), "settlement activation missing"
+            assert receipt_event(observer, height, "yokefellow_testnet_usdc_registration_deferred"), "missing route must defer, not halt"
+            print("Combined plan activated both features; missing live IBC route safely deferred registration", flush=True)
+
 
         # Create a real prior missed-vote history before reporting maintenance.
         # This tests preservation of nonzero counters, not only zero defaults.
@@ -469,12 +475,15 @@ def main(old, new, root, settlement=None):
 
 
 if __name__ == "__main__":
+    combined = len(sys.argv) == 4 and sys.argv[3] == "--combined"
     if os.environ.get("GITHUB_ACTIONS") != "true" or "RUNNER_TEMP" not in os.environ or len(sys.argv) not in (3, 4):
         raise SystemExit("CI-only disposable rehearsal; never pass live node data")
-    binaries = [Path(p).resolve(strict=True) for p in sys.argv[1:]]
+    if combined:
+        PLAN = "yokefellow-testnet-maintenance-settlement-v1"
+    binaries = [Path(p).resolve(strict=True) for p in (sys.argv[1:3] if combined else sys.argv[1:])]
     if len(set(binaries)) != len(binaries):
         raise SystemExit("Require distinct baseline and upgrade executables")
     old, new = binaries[:2]
     settlement = binaries[2] if len(binaries) == 3 else None
     with tempfile.TemporaryDirectory(prefix="yf-upgrade-rehearsal-", dir=os.environ["RUNNER_TEMP"]) as tmp:
-        main(old, new, Path(tmp), settlement)
+        main(old, new, Path(tmp), settlement, combined)

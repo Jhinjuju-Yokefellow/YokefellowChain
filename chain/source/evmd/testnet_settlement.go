@@ -98,4 +98,86 @@ func (app *EVMD) RegisterTestnetSettlementUpgrade() {
                 sdk.NewAttribute("source_denom", testnetSettlementSourceDenom)))
             return toVM, nil
         })
+    app.RegisterTestnetCombinedUpgrade()
+}
+
+
+// A new, independently named proposal is required. Never reuse the old
+// maintenance proposal with a different binary or silently change its scope.
+const testnetCombinedUpgrade = "yokefellow-testnet-maintenance-settlement-v1"
+const testnetRegistrationInfoPrefix = "yokefellow-testnet-usdc-evidence-sha256="
+
+// The new governance proposal explicitly authorizes this single asset using
+// its evidence digest in the scheduled plan. It cannot select another token,
+// channel, name, symbol, precision, or mint arbitrary balances.
+func testnetCombinedRegistrationProposal(info string) (*RegisterIBCAssetProposal, error) {
+    digest, ok := strings.CutPrefix(info, testnetRegistrationInfoPrefix)
+    if !ok || !ibcAssetHashPattern.MatchString(digest) || digest == strings.Repeat("0",64) {
+        return nil, fmt.Errorf("no valid explicitly approved testnet USDC evidence digest")
+    }
+    p := &RegisterIBCAssetProposal{
+        Title: "Register verified Testnet-2 USDC",
+        Description: "Approved by the combined Testnet-2 software upgrade; requires live IBC provenance and positive voucher supply.",
+        DestinationDenom: testnetSettlementVoucher,
+        SourceChainId: testnetSettlementSourceChain,
+        LocalChannelId: "channel-0",
+        SourceChannelId: "channel-77200",
+        SourceDenom: testnetSettlementSourceDenom,
+        ConnectionId: "connection-0",
+        ClientId: "07-tendermint-0",
+        Name: "Testnet USD Coin",
+        Symbol: "USDC",
+        Decimals: 6,
+        EvidenceSha256: digest,
+    }
+    if err := p.ValidateBasic(); err != nil { return nil, err }
+    return p, nil
+}
+
+func (app *EVMD) RegisterTestnetCombinedUpgrade() {
+    app.UpgradeKeeper.SetUpgradeHandler(testnetCombinedUpgrade,
+        func(c context.Context, plan upgradetypes.Plan, fromVM module.VersionMap) (module.VersionMap, error) {
+            ctx := sdk.UnwrapSDKContext(c)
+            if ctx.ChainID() != testnetSettlementChain || plan.Name != testnetCombinedUpgrade ||
+                plan.Height != ctx.HeaderInfo().Height { return nil, fmt.Errorf("wrong Testnet-2 combined upgrade") }
+            mintStore := ctx.KVStore(app.keys[minttypes.StoreKey])
+            exchangeStore := ctx.KVStore(app.keys[exchangeStoreKey])
+            // RC.3 -> combined only; keep the earlier sequential plans intact.
+            if mintStore.Has(validatorMaintenanceActivationKey) || mintStore.Has(maintenanceStateKey) ||
+                !exchangeStore.Has(exchangeConfigKey) || exchangeStore.Has(testnetSettlementActivationKey) {
+                return nil, fmt.Errorf("unexpected pre-combined-upgrade state")
+            }
+            if exchangeStore.Has(assetSymbolKey("USDC")) {
+                return nil, fmt.Errorf("existing USDC registry entry; review before scheduling")
+            }
+            toVM, err := app.ModuleManager.RunMigrations(c, app.Configurator(), fromVM)
+            if err != nil { return nil, err }
+            mintStore.Set(validatorMaintenanceActivationKey, []byte{1})
+            exchangeStore.Set(testnetSettlementActivationKey, []byte{1})
+            maintenanceEvent(ctx, "yokefellow_maintenance_upgrade_activated", "", 0, "testnet-only maintenance and onboarding")
+            ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_testnet_usdc_settlement_activated",
+                sdk.NewAttribute("denom", testnetSettlementVoucher),
+                sdk.NewAttribute("source_chain", testnetSettlementSourceChain),
+                sdk.NewAttribute("source_denom", testnetSettlementSourceDenom)))
+
+            // Existing governance registration handler independently checks the
+            // live trace, open path, active client, supply, ERC20 and metadata.
+            // Its cached write is atomic. If any check fails, the new features
+            // still activate and the ledger continues. Registration is then
+            // deferred to a separate regular governance action, not bypassed.
+            p, registrationErr := testnetCombinedRegistrationProposal(plan.Info)
+            if registrationErr == nil {
+                registrationErr = app.ibcAssetGovHandler(ctx, p)
+            }
+            if registrationErr != nil {
+                ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_testnet_usdc_registration_deferred",
+                    sdk.NewAttribute("denom", testnetSettlementVoucher),
+                    sdk.NewAttribute("reason", registrationErr.Error())))
+            } else {
+                ctx.EventManager().EmitEvent(sdk.NewEvent("yokefellow_testnet_usdc_registration_combined",
+                    sdk.NewAttribute("denom", testnetSettlementVoucher),
+                    sdk.NewAttribute("evidence_sha256", p.EvidenceSha256)))
+            }
+            return toVM, nil
+        })
 }
