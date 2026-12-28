@@ -149,10 +149,15 @@ until its active-set membership and vote are observed. An already absent operato
 need not reduce observed signing power, but must pass all other eligibility gates.
 Evaluate count and power floors/caps against deterministic projected membership,
 not off-chain heartbeats. Include constraints against repeated sequential exits
-shrinking the set into an unsafe concentration. Policy parameters (minimum active
-count, maximum concurrent or cumulative paused power, observation freshness,
-minimum pause/resume interval and anti-abuse rate limit) need owner/governance
-approval and adversarial multi-node tests; no production values are chosen here.
+shrinking the set into an unsafe concentration. The owner approved a minimum of **13 active validators for Testnet-2** on
+December 28, 2026, in addition to the stake-weighted transition gate. At the
+initial 18-member set, no more than five accepted voluntary removals may be
+projected simultaneously; after effective removals the same count floor applies.
+This is a Testnet-2 acceptance policy, not an active native rule or a mainnet
+parameter. Pending or unobserved entrants do not count toward satisfying the
+floor. Additional cumulative paused-power constraints, observation freshness,
+minimum pause/resume interval and anti-abuse limits still require review and
+adversarial multi-node tests.
 If capacity or safety gate rejects a report, say so clearly; never falsely promise
 protection. A halted chain cannot accept requests. No policy can guarantee liveness
 if arbitrary additional operators fail after their latest observed vote.

@@ -6,6 +6,9 @@ must derive and validate these; this module deliberately has no network access.
 """
 from dataclasses import dataclass, field
 
+# Owner-approved Testnet-2 acceptance floor; not native activation or mainnet policy.
+TESTNET2_MIN_ACTIVE = 13
+
 
 class Rejected(ValueError):
     """Policy rejection; native implementation must revert atomically."""
@@ -58,7 +61,7 @@ class Validator:
 @dataclass
 class AcceptanceReference:
     validators: dict[str, Validator]
-    min_active: int  # Explicit fixture value; this is not production policy.
+    min_active: int  # Explicit policy input; mainnet has not been selected.
     observation: Observation
     max_guard_heights: int = 2  # Fixture only; derive the real bound from consensus timing.
     pending: set[str] = field(default_factory=set)

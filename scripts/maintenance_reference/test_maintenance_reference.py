@@ -1,6 +1,7 @@
 import unittest
 from maintenance_reference import (AcceptanceReference, Observation, Rejected,
-                                   Validator, participation_opportunity, transition_safe)
+                                   Validator, participation_opportunity, transition_safe,
+                                   TESTNET2_MIN_ACTIVE)
 
 
 class MaintenanceAcceptance(unittest.TestCase):
@@ -8,7 +9,7 @@ class MaintenanceAcceptance(unittest.TestCase):
         self.names = {f"v{i}" for i in range(18)}
         self.vals = {v: Validator(v, missed_before_report=4999, signed_before_report=100, penalties_already_applied=1) for v in self.names}
         self.obs = Observation(10001, dict.fromkeys(self.names, 750000), frozenset(self.names))
-        self.ref = AcceptanceReference(self.vals, 4, self.obs)
+        self.ref = AcceptanceReference(self.vals, TESTNET2_MIN_ACTIVE, self.obs)
 
     def pause(self, name="v0"):
         self.ref.report(name, name, 0, 10002)
@@ -52,12 +53,21 @@ class MaintenanceAcceptance(unittest.TestCase):
         p = dict.fromkeys(self.names, 1)
         p["v0"] = 100
         obs = Observation(1, p, frozenset(p))
-        self.assertFalse(transition_safe(obs, {"v0"}, 4))
+        self.assertFalse(transition_safe(obs, {"v0"}, TESTNET2_MIN_ACTIVE))
 
     def test_absent_request_does_not_double_subtract_signing_power(self):
         obs = Observation(1, self.obs.power, frozenset(self.names - {"v0", "v1", "v2", "v3", "v4"}))
         self.assertTrue(transition_safe(obs, {"v0"}, 4))
-        self.assertFalse(transition_safe(obs, {"v5"}, 4))
+        self.assertFalse(transition_safe(obs, {"v5"}, TESTNET2_MIN_ACTIVE))
+
+    def test_testnet2_floor_after_effective_removals(self):
+        # An updated 13-validator set has its own voting-power denominator, but
+        # the count floor independently blocks the next voluntary exit.
+        remaining = self.names - {f"v{i}" for i in range(5)}
+        obs = Observation(10005, {v: self.obs.power[v] for v in remaining}, frozenset(remaining))
+        self.assertEqual(len(remaining), TESTNET2_MIN_ACTIVE)
+        self.assertTrue(transition_safe(obs, set(), TESTNET2_MIN_ACTIVE))
+        self.assertFalse(transition_safe(obs, {"v5"}, TESTNET2_MIN_ACTIVE))
 
     def test_minimum_count_floor(self):
         self.assertFalse(transition_safe(self.obs, {"v0", "v1"}, 17))
