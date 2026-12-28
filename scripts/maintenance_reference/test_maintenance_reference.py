@@ -1,7 +1,7 @@
 import unittest
 from maintenance_reference import (AcceptanceReference, Observation, Rejected,
                                    Validator, participation_opportunity, transition_safe,
-                                   TESTNET2_MIN_ACTIVE)
+                                   TESTNET2_MIN_ACTIVE, transition_snapshots_safe)
 
 
 class MaintenanceAcceptance(unittest.TestCase):
@@ -68,6 +68,40 @@ class MaintenanceAcceptance(unittest.TestCase):
         self.assertEqual(len(remaining), TESTNET2_MIN_ACTIVE)
         self.assertTrue(transition_safe(obs, set(), TESTNET2_MIN_ACTIVE))
         self.assertFalse(transition_safe(obs, {"v5"}, TESTNET2_MIN_ACTIVE))
+
+    def test_snapshot_gate_accepts_safe_five_equal_power_exits(self):
+        remove = {f"v{i}" for i in range(5)}
+        projected = {v: p for v, p in self.obs.power.items() if v not in remove}
+        self.assertTrue(transition_snapshots_safe(self.obs, [self.obs.power], projected, remove, TESTNET2_MIN_ACTIVE))
+
+    def test_snapshot_gate_rejects_unobserved_replacement_credit(self):
+        remove = {f"v{i}" for i in range(6)}
+        projected = {v: p for v, p in self.obs.power.items() if v not in remove}
+        projected["new"] = 750000
+        self.assertFalse(transition_snapshots_safe(self.obs, [self.obs.power], projected, remove, TESTNET2_MIN_ACTIVE))
+
+    def test_snapshot_gate_rejects_increased_unwitnessed_power(self):
+        remove = {"v0"}
+        scheduled = dict(self.obs.power)
+        scheduled["v1"] = 100 * 750000
+        projected = {v: p for v, p in scheduled.items() if v not in remove}
+        self.assertTrue(transition_safe(self.obs, remove, TESTNET2_MIN_ACTIVE))
+        self.assertFalse(transition_snapshots_safe(self.obs, [scheduled], projected, remove, TESTNET2_MIN_ACTIVE))
+
+    def test_snapshot_gate_rechecks_post_transaction_projection(self):
+        remove = {f"v{i}" for i in range(4)}
+        projected = {v: p for v, p in self.obs.power.items() if v not in remove}
+        self.assertTrue(transition_snapshots_safe(self.obs, [self.obs.power], projected, remove, TESTNET2_MIN_ACTIVE))
+        # A later transaction or governance action concentrates enough projected
+        # power in an entrant that the earlier request must not gain protection.
+        projected["new"] = 100 * 750000
+        self.assertFalse(transition_snapshots_safe(self.obs, [self.obs.power], projected, remove, TESTNET2_MIN_ACTIVE))
+
+    def test_snapshot_gate_requires_scheduled_set_evidence(self):
+        projected = {v: p for v, p in self.obs.power.items() if v != "v0"}
+        with self.assertRaises(Rejected):
+            transition_snapshots_safe(self.obs, [], projected, {"v0"}, TESTNET2_MIN_ACTIVE)
+
 
     def test_minimum_count_floor(self):
         self.assertFalse(transition_safe(self.obs, {"v0", "v1"}, 17))

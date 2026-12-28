@@ -43,6 +43,46 @@ def transition_safe(obs: Observation, removals: set[str], min_active: int) -> bo
     return len(remaining) >= min_active and 3 * retained_signed_power > 2 * sum(obs.power.values())
 
 
+
+def transition_snapshots_safe(obs: Observation, scheduled_sets: list[dict[str, int]],
+                              projected: dict[str, int], removals: set[str],
+                              min_active: int) -> bool:
+    """Conservative v1 reference for the delayed-set and end-block safety gate.
+
+    `scheduled_sets` are authoritative power maps already scheduled to sign
+    during the transition. `projected` is the candidate post-removal set after
+    all block transactions and governance effects. `obs` is the latest actual
+    finalized previous-commit observation, including absent members. All inputs
+    are hypothetical here; the native implementation must derive them from
+    consensus-backed state and reject stale or missing history.
+
+    Do not credit an entrant until it appears in an observed set and signs.
+    Never credit more than the lesser of the observed and scheduled powers.
+    Count only observed retained members toward the active-validator floor.
+    Check each set's own total power, not only the latest snapshot.
+    """
+    obs.validate()
+    snapshots = [obs.power, *scheduled_sets, projected]
+    if min_active < 1 or not scheduled_sets:
+        raise Rejected("missing transition snapshots or invalid floor")
+    if any(not snapshot or any(type(p) is not int or p <= 0 for p in snapshot.values())
+           for snapshot in snapshots):
+        raise Rejected("invalid transition snapshot")
+    if not removals <= set().union(*(snapshot.keys() for snapshot in snapshots)):
+        raise Rejected("unknown removal")
+    if removals & projected.keys():
+        raise Rejected("post-removal projection still includes a reserved removal")
+    for power in snapshots:
+        present = power.keys() - removals
+        witnessed = present & obs.power.keys()
+        if len(witnessed) < min_active:
+            return False
+        signed_power = sum(min(power[v], obs.power[v]) for v in witnessed & obs.signed)
+        if 3 * signed_power <= 2 * sum(power.values()):
+            return False
+    return True
+
+
 @dataclass
 class Validator:
     operator: str

@@ -162,6 +162,54 @@ If capacity or safety gate rejects a report, say so clearly; never falsely promi
 protection. A halted chain cannot accept requests. No policy can guarantee liveness
 if arbitrary additional operators fail after their latest observed vote.
 
+### Pinned SDK integration candidate (review before native implementation)
+
+Source inspection of SDK v0.54.3 confirms that the application can wrap the
+existing staking and slashing AppModules, rather than fork the SDK dependency
+or overload fault jailing. This is a candidate implementation path, not a
+validated change:
+
+- Preserve the staking module's services, genesis, migrations and normal
+  EndBlock logic. Place the maintenance exclusion and final safety recheck
+  immediately **inside a wrapper of staking AppModule.EndBlock**, after all
+  transactions and the preceding governance EndBlock, before
+  `ApplyAndReturnValidatorSetUpdates`. Remove paused validators from the power
+  index at this authority boundary, including any index entries recreated by
+  stake changes or precompile calls. Re-add on recovery only if ordinary
+  staking and fault eligibility still hold. Verify no other post-genesis
+  consensus-set update path bypasses this boundary.
+- A report transaction queues a request in transaction order; its message
+  response cannot promise protection by itself. Re-evaluate all reserved
+  requests at the authoritative staking boundary using the latest actual
+  previous-commit votes, already-scheduled transition sets and post-transaction
+  projected ranks and powers. Publish an explicit accepted or rejected
+  end-block event and persisted result. If the final gate rejects a request,
+  leave the validator eligible and leave its slashing state untouched. The
+  reference `transition_snapshots_safe` caps observed signed-power credit at
+  the lesser of the observed and projected weight and checks every transition
+  denominator and the 13 observed-member floor; it rejects missing snapshots.
+  An entrant that has never appeared in the finalized commit cannot count
+  toward the floor or signed power. This is deliberately conservative.
+- Wrap the existing slashing AppModule.BeginBlock using the original vote
+  observations, passing a filtered SDK context only to the native downtime
+  handler for explicitly protected transitional obligations. Do not alter the
+  votes seen by distribution, evidence, staking, or participation accounting.
+  Keep a bounded record of the actual transitional vote facts; distinguish
+  skipped protected obligations from signed credit. An unresolved expiry
+  fails closed. Confirm the exact transition timing against CometBFT.
+- Wrap the native slashing staking hook for maintenance-related re-bond
+  only. Preserve the pre-report signing bitmap, index offset and missed count;
+  preserve remaining effective signing-window grace rather than resetting it
+  to a full window or letting it elapse while inactive. Native fault jail
+  and tombstone always override the recovery path. The standard slashing
+  BeginBlock and staking hooks apply unchanged outside approved maintenance.
+
+The snapshot-gate reference tests deliberately include a same-block stake
+change after a report, newly scheduled but not yet witnessed entrants, a
+power increase unsupported by a finalized vote, missing snapshot evidence,
+and five safe equal-power exits. Actual SDK integration, message signing,
+reward effects and CometBFT timing still require native tests.
+
 ## UI and CLI workstream
 
 After the native message/query API is stable, implement in the validator workspace
