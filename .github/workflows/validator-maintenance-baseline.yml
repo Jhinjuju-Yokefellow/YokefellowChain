@@ -41,9 +41,10 @@ jobs:
         run: |
           set -euo pipefail
           git merge-base --is-ancestor "$RC3_SOURCE" HEAD
-          git diff --exit-code "$RC3_SOURCE" HEAD -- chain/source scripts/native_yes_devnet.py scripts/mainnet_prepare.py scripts/bootstrap-upstream.sh scripts/network_profile.py chain/mainnet/profile.json chain/testnet/profile.json
+          git diff --exit-code "$RC3_SOURCE" HEAD -- chain/source scripts/native_yes_devnet.py scripts/mainnet_prepare.py scripts/bootstrap-upstream.sh scripts/network_profile.py chain/mainnet/profile.json chain/testnet/profile.json deploy/node/node.py
           python3 -m unittest discover -s scripts/maintenance_reference -v
-      - name: Prepare exact RC.3 fixture build inputs
+      - name: Prepare full RC.3 rebuild inputs
+        if: ${{ inputs.rebuild == true }}
         run: |
           set -euo pipefail
           bash scripts/bootstrap-upstream.sh
@@ -65,6 +66,27 @@ jobs:
           sha256sum build/evmd
           cd "$GITHUB_WORKSPACE"
           python3 scripts/verify_mainnet_candidate.py ".sandbox/yokefellow-testnet/build/evmd" testnet
+      - name: Recover only pinned fixture dependency locks
+        if: ${{ inputs.rebuild != true }}
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dest="$GITHUB_WORKSPACE/.sandbox/yokefellow-testnet"
+          mkdir -p "$dest/evmd"
+          cd "$dest"
+          # The fixture imports only SDK and CometBFT packages, not the EVM
+          # application source. Keep its identical module graph and checksums.
+          origin="https://raw.githubusercontent.com/cosmos/evm/b700a9e3c674efde774304da7528bc75c6652582"
+          for path in go.mod go.sum evmd/go.mod evmd/go.sum; do
+            curl --fail --silent --show-error --location --retry 2 --connect-timeout 10 --max-time 60 "$origin/$path" --output "$path"
+          done
+          cat > "$RUNNER_TEMP/rc3-module-locks.sha256" <<'LOCKS'
+          468aaa4a3e3c562719b2e6bca63d6f48ace21b9b9dcbe01886304d1a7346bb2e  go.mod
+          6917113eb1ed888ecb6a321490e20e59c007264724df5916aa01411cc230e167  go.sum
+          744f5ee6b070c1d3012f81bc2e88a6c652efc6b5dc754525eb7fe617792918ac  evmd/go.mod
+          e129d88f8161b3f9119e2da9026d75c14b32cbd174f692e931db20a55d10e6b4  evmd/go.sum
+          LOCKS
+          sha256sum -c "$RUNNER_TEMP/rc3-module-locks.sha256"
       - name: Recover the previously tested offline binary
         if: ${{ inputs.rebuild != true }}
         env:
@@ -124,6 +146,7 @@ jobs:
           done
           diff -u "$dest/original.modules" "$dest/rebuilt.modules"
       - name: Compare actual standalone application state transitions
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           original="$RUNNER_TEMP/rc3-original"
@@ -135,7 +158,7 @@ jobs:
             sha256sum "$original/evmd" "$rebuilt"
           fi
           cd "$GITHUB_WORKSPACE/.sandbox/yokefellow-testnet/evmd"
-          go build -o "$RUNNER_TEMP/offline-abci-fixture" "$GITHUB_WORKSPACE/scripts/maintenance_reference/abci_baseline_fixture.go"
+          go build -mod=readonly -o "$RUNNER_TEMP/offline-abci-fixture" "$GITHUB_WORKSPACE/scripts/maintenance_reference/abci_baseline_fixture.go"
           fixture_root="$(mktemp -d "$RUNNER_TEMP/rc3-fixtures.XXXXXX")"
           pid=""
           cleanup() {
@@ -151,8 +174,9 @@ jobs:
               cd "$home"
               "$binary" init "offline-fixture" --chain-id yokefellow-testnet-2 --home "$home" > init.log 2>&1
               cp "$original/genesis.json" "$home/config/genesis.json"
+              python3 "$GITHUB_WORKSPACE/scripts/maintenance_reference/configure_fixture.py" "$home"
               "$binary" genesis validate-genesis --home "$home" > verify.log 2>&1
-            ) || { echo "Offline $name initialization or genesis validation failed"; exit 1; }
+            ) || { echo "Offline $name initialization or genesis validation failed"; cat "$home/init.log" "$home/verify.log" 2>/dev/null || true; exit 1; }
             (
               cd "$home"
               exec "$binary" start --home "$home" --with-cometbft=false --chain-id yokefellow-testnet-2 --evm.evm-chain-id 9653002 --address tcp://127.0.0.1:27658 --grpc.enable=false --api.enable=false --json-rpc.enable=false --minimum-gas-prices 100000000000yoke
