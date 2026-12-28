@@ -1,0 +1,52 @@
+name: Validator maintenance RC.3 baseline
+on:
+  push:
+    branches: [work/validator-maintenance-recovery-20261226]
+    paths: ['.github/workflows/validator-maintenance-baseline.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: validator-maintenance-baseline
+  cancel-in-progress: false
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      RC3_SOURCE: 5cad034480f06bc609cf887730688eb9f5219b8d
+      RC3_BINARY_SHA256: 5be95e41101ea9afba729f6d10fdf776a56aabecd7a5ce278f1f2d415c7fa4ad
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.10'
+          cache: false
+      - name: Confirm unchanged native baseline inputs
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$RC3_SOURCE" HEAD
+          git diff --exit-code "$RC3_SOURCE" HEAD -- chain/source scripts/native_yes_devnet.py scripts/mainnet_prepare.py scripts/bootstrap-upstream.sh scripts/network_profile.py chain/mainnet/profile.json chain/testnet/profile.json
+          python3 -m unittest discover -s scripts/maintenance_reference -v
+      - name: Reproduce published RC.3 build
+        run: |
+          set -euo pipefail
+          bash scripts/bootstrap-upstream.sh
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          python3 scripts/mainnet_prepare.py --network testnet
+          cd .sandbox/yokefellow-testnet
+          printf 'Upstream commit: %s\n' "$(git rev-parse HEAD)"
+          sha256sum go.mod go.sum
+          make build
+          ./build/evmd version --long
+          sha256sum build/evmd
+          printf '%s  %s\n' "$RC3_BINARY_SHA256" build/evmd | sha256sum -c -
+      - name: Record the baseline gate
+        run: |
+          printf '%s\n' 'Exact published RC.3 executable reproduced in an isolated runner. No network activation, upgrade release, or proposal was performed.' >> "$GITHUB_STEP_SUMMARY"
