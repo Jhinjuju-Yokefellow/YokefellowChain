@@ -92,6 +92,9 @@ def render(p, keydir):
     active=p["mode"]=="active"
     q=json.dumps
     b=lambda value: "true" if value else "false"
+    # Hermes 1.13.2 refuses every mode disabled. Keep packet mode enabled,
+    # deny all channels in bootstrap, and disable periodic/startup clearing.
+    # start-check separately requires an explicitly approved active profile.
     s=f"""[global]
 log_level = 'info'
 [mode.clients]
@@ -103,9 +106,9 @@ enabled = false
 [mode.channels]
 enabled = false
 [mode.packets]
-enabled = {b(active)}
-clear_interval = 10
-clear_on_start = true
+enabled = true
+clear_interval = {10 if active else 0}
+clear_on_start = {b(active)}
 tx_confirmation = true
 [rest]
 enabled = false

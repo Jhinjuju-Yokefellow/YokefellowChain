@@ -41,10 +41,14 @@ class RelayerProfileTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(json.loads((HERE/"profile.example.json").read_text()))
 
-    def test_bootstrap_has_no_workers_or_paths(self):
+    def test_bootstrap_has_no_permitted_paths_or_automatic_clearing(self):
         d=tomllib.loads(render(self.profile(),Path("/tmp/relayer-test")))
         self.assertFalse(d["mode"]["clients"]["enabled"])
-        self.assertFalse(d["mode"]["packets"]["enabled"])
+        self.assertFalse(d["mode"]["connections"]["enabled"])
+        self.assertFalse(d["mode"]["channels"]["enabled"])
+        self.assertTrue(d["mode"]["packets"]["enabled"])  # Required by Hermes validator.
+        self.assertFalse(d["mode"]["packets"]["clear_on_start"])
+        self.assertEqual(d["mode"]["packets"]["clear_interval"],0)
         self.assertEqual(d["rest"], {"enabled":False,"host":"127.0.0.1","port":39003})
         self.assertEqual(d["telemetry"]["host"],"127.0.0.1")
         self.assertTrue(all(c["packet_filter"]["list"]==[] for c in d["chains"]))
@@ -67,6 +71,8 @@ class RelayerProfileTest(unittest.TestCase):
         p["path_evidence_sha256"]="b"*64
         d=tomllib.loads(render(p,Path("/tmp/relayer-test")))
         self.assertTrue(d["mode"]["packets"]["enabled"])
+        self.assertTrue(d["mode"]["packets"]["clear_on_start"])
+        self.assertEqual(d["mode"]["packets"]["clear_interval"],10)
         self.assertFalse(d["mode"]["connections"]["enabled"])
         self.assertEqual(d["chains"][0]["packet_filter"]["list"],[["transfer","channel-10"]])
         self.assertEqual(d["chains"][1]["packet_filter"]["list"],[["transfer","channel-11"]])

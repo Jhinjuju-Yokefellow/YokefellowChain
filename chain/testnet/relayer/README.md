@@ -77,7 +77,12 @@ unbonding period, gas prices in atomic units and RPC compatibility overrides
 only if necessary. The Yokefellow RC.3 minimum is 100000000000 atomic yoke/gas.
 No guessed values for Injective gas, compatibility, or unbonding period.
 Check live query support and signing type, including current Comet version.
-Keep `mode=bootstrap` and all route IDs null.
+Keep `mode=bootstrap` and all route IDs null. Hermes 1.13.2 requires at least one
+operation mode enabled in its parser. Bootstrap therefore enables the packet
+mode with an **empty allowlist**, disables automatic clearing, and disables all
+client, connection and channel workers. Never run `hermes start` in bootstrap;
+`manage.py start-check` also refuses bootstrap. Only reviewed manual handshake
+commands are permitted during commissioning.
 
 ```bash
 python3 manage.py render --profile "$D/profile.json" --config "$D/config.toml" --keydir "$D/keys"
