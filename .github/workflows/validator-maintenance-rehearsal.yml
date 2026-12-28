@@ -68,9 +68,8 @@ jobs:
           set -euo pipefail
           command -v protoc || (sudo apt-get update && sudo apt-get install -y protobuf-compiler)
           python3 scripts/mainnet_prepare.py --network testnet
-          cd .sandbox/yokefellow-testnet/evmd
+          cd .sandbox/yokefellow-testnet
           make build
-          cd ..
           test -x build/evmd
           sha256sum build/evmd
           build/evmd version --long
