@@ -1,4 +1,4 @@
-name: Publish verified combined Testnet-2 prerelease
+name: Package verified combined Testnet-2 prerelease
 on:
   push:
     branches: [work/testnet2-combined-upgrade]
@@ -6,7 +6,7 @@ on:
       - '.github/workflows/publish-testnet-combined-v1.yml'
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
   actions: read
 concurrency:
   group: publish-testnet-combined-v1
@@ -81,11 +81,16 @@ jobs:
           sha256sum "$pkg.tar.gz" > SHA256SUMS
           sha256sum -c SHA256SUMS
           tar -xOzf "$pkg.tar.gz" "$pkg/evmd" | sha256sum | grep -Fx "$BINARY_SHA  -"
-      - name: Publish Testnet-2 prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Archive verified release package for owner publication
+        uses: actions/upload-artifact@v4
+        with:
+          name: yokefellow-testnet-combined-v1-release-package
+          path: |
+            ${{ runner.temp }}/dist/yokefellow-testnet-combined-v1-linux-amd64.tar.gz
+            ${{ runner.temp }}/dist/SHA256SUMS
+            ${{ runner.temp }}/dist/README.md
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record owner publication requirement
         run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/dist"
-          gh release create "$TAG" yokefellow-testnet-combined-v1-linux-amd64.tar.gz SHA256SUMS README.md --repo "$GITHUB_REPOSITORY" --target "$VERIFIED_HEAD" --title "Testnet-2 combined maintenance and settlement v1" --notes-file README.md --prerelease --latest=false
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets
+          printf '%s\n' 'Verified release package, ready for repository owner publication. No recompilation; no live upgrade scheduled. The repository integration cannot create GitHub Releases.' >> "$GITHUB_STEP_SUMMARY"
