@@ -7,6 +7,7 @@ import (
     "testing"
     "time"
 
+    "cosmossdk.io/core/header"
     sdkmath "cosmossdk.io/math"
     sdk "github.com/cosmos/cosmos-sdk/types"
     minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
@@ -75,6 +76,11 @@ func TestYokefellowCombinedSettlementIBC(t *testing.T) {
     require.NotEmpty(t,decoded.Result)
     require.Empty(t,decoded.Error)
     ctx:=dest.GetContext()
+    // GetContext uses NewContextLegacy, which populates Comet's header but
+    // not the SDK's header.Info. Actual FinalizeBlock supplies both.
+    // Mirror the real current header, rather than invent an upgrade height.
+    require.Positive(t,ctx.BlockHeight())
+    ctx=ctx.WithHeaderInfo(header.Info{Height:ctx.BlockHeight(), Time:ctx.BlockTime(), ChainID:ctx.ChainID()})
     require.True(t,app.BankKeeper.GetBalance(ctx,receiver,voucher).Amount.Equal(amount))
     yesSupply:=app.BankKeeper.GetSupply(ctx,"yoke").Amount
     voucherSupply:=app.BankKeeper.GetSupply(ctx,voucher).Amount
