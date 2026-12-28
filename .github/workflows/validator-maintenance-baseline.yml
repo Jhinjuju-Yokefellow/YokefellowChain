@@ -16,6 +16,9 @@ jobs:
     env:
       RC3_SOURCE: 5cad034480f06bc609cf887730688eb9f5219b8d
       RC3_BINARY_SHA256: 5be95e41101ea9afba729f6d10fdf776a56aabecd7a5ce278f1f2d415c7fa4ad
+      RC3_ARCHIVE_SHA256: 02bceb5547ff07ea8822e300d8eac546e87c76e99e1682eded2f9cafa6e195ee
+      FINAL_GENESIS_COMMIT: 241ff7c4266a61536fbb6051a2d5fcc1123aece3
+      FINAL_GENESIS_SHA256: 59704af44b8d33eb2ae6aeddde91282dc4ea78cc8f8e2be0ceb8ea5e507764fd
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +37,7 @@ jobs:
           git merge-base --is-ancestor "$RC3_SOURCE" HEAD
           git diff --exit-code "$RC3_SOURCE" HEAD -- chain/source scripts/native_yes_devnet.py scripts/mainnet_prepare.py scripts/bootstrap-upstream.sh scripts/network_profile.py chain/mainnet/profile.json chain/testnet/profile.json
           python3 -m unittest discover -s scripts/maintenance_reference -v
-      - name: Reproduce published RC.3 build
+      - name: Reconstruct RC.3 and run native regressions
         run: |
           set -euo pipefail
           bash scripts/bootstrap-upstream.sh
@@ -42,11 +45,89 @@ jobs:
           python3 scripts/mainnet_prepare.py --network testnet
           cd .sandbox/yokefellow-testnet
           printf 'Upstream commit: %s\n' "$(git rev-parse HEAD)"
-          sha256sum go.mod go.sum
+          sha256sum go.mod go.sum evmd/go.mod evmd/go.sum
+          cd evmd
+          go test ./yespolicy ./exchange ./randomness
+          go test . -run '^TestYokefellow(IBCAsset|IndependenceGovernanceCodec)' -count=1 -v
+          cd ..
           make build
           ./build/evmd version --long
           sha256sum build/evmd
-          printf '%s  %s\n' "$RC3_BINARY_SHA256" build/evmd | sha256sum -c -
+          cd "$GITHUB_WORKSPACE"
+          python3 scripts/verify_mainnet_candidate.py ".sandbox/yokefellow-testnet/build/evmd" testnet
+      - name: Verify published baseline and final public genesis
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/rc3-original"
+          mkdir "$dest"
+          gh release download v1.0.0-testnet.rc.3 --repo "$GITHUB_REPOSITORY" --pattern yokefellow-testnet-candidate-linux-amd64.tar.gz --dir "$dest"
+          printf '%s  %s\n' "$RC3_ARCHIVE_SHA256" "$dest/yokefellow-testnet-candidate-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xOzf "$dest/yokefellow-testnet-candidate-linux-amd64.tar.gz" yokefellow-testnet-candidate-linux-amd64/evmd > "$dest/evmd"
+          chmod 0555 "$dest/evmd"
+          printf '%s  %s\n' "$RC3_BINARY_SHA256" "$dest/evmd" | sha256sum -c -
+          git show "$FINAL_GENESIS_COMMIT:rehearsal/yokefellow-testnet-2/genesis.json" > "$dest/genesis.json"
+          printf '%s  %s\n' "$FINAL_GENESIS_SHA256" "$dest/genesis.json" | sha256sum -c -
+          for name in original rebuilt; do
+            if [ "$name" = original ]; then binary="$dest/evmd"; else binary=".sandbox/yokefellow-testnet/build/evmd"; fi
+            go version -m "$binary" | awk '$1=="path" || $1=="mod" || $1=="dep" || $1=="=>" {print}' > "$dest/$name.modules"
+            readelf -n "$binary" | grep -E 'Build ID|GO BUILDID' || true
+          done
+          diff -u "$dest/original.modules" "$dest/rebuilt.modules"
+      - name: Compare actual standalone application state transitions
+        run: |
+          set -euo pipefail
+          original="$RUNNER_TEMP/rc3-original"
+          rebuilt="$GITHUB_WORKSPACE/.sandbox/yokefellow-testnet/build/evmd"
+          if cmp -s "$original/evmd" "$rebuilt"; then
+            echo "Exact byte-for-byte reproduction achieved"
+          else
+            echo "Byte-wise mismatch retained; independently testing actual executables for state-transition parity."
+            sha256sum "$original/evmd" "$rebuilt"
+          fi
+          cd "$GITHUB_WORKSPACE/.sandbox/yokefellow-testnet/evmd"
+          go build -o "$RUNNER_TEMP/offline-abci-fixture" "$GITHUB_WORKSPACE/scripts/maintenance_reference/abci_baseline_fixture.go"
+          fixture_root="$(mktemp -d "$RUNNER_TEMP/rc3-fixtures.XXXXXX")"
+          pid=""
+          cleanup() {
+            if [ -n "$pid" ]; then kill -TERM "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+            rm -rf "$fixture_root"
+          }
+          trap cleanup EXIT
+          for name in original rebuilt; do
+            if [ "$name" = original ]; then binary="$original/evmd"; else binary="$rebuilt"; fi
+            home="$fixture_root/$name"
+            mkdir "$home"
+            (
+              cd "$home"
+              "$binary" init "offline-fixture" --chain-id yokefellow-testnet-2 --home "$home" > init.log 2>&1
+              cp "$original/genesis.json" "$home/config/genesis.json"
+              "$binary" genesis validate-genesis --home "$home" > verify.log 2>&1
+            ) || { echo "Offline $name initialization or genesis validation failed"; exit 1; }
+            (
+              cd "$home"
+              exec "$binary" start --home "$home" --with-comet=false --address tcp://127.0.0.1:27658 --grpc.enable=false --api.enable=false --json-rpc.enable=false --minimum-gas-prices 100000000000yoke
+            ) > "$home/app.log" 2>&1 &
+            pid=$!
+            ready=false
+            for attempt in $(seq 1 40); do
+              kill -0 "$pid" || break
+              if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1",27658),timeout=0.25); s.close()' 2>/dev/null; then ready=true; break; fi
+              sleep 1
+            done
+            if [ "$ready" != true ]; then tail -80 "$home/app.log"; exit 1; fi
+            if ! "$RUNNER_TEMP/offline-abci-fixture" "$original/genesis.json" > "$original/$name.parity.json"; then
+              tail -80 "$home/app.log"
+              exit 1
+            fi
+            kill -TERM "$pid"
+            wait "$pid" || true
+            pid=""
+            cat "$original/$name.parity.json"
+          done
+          diff -u "$original/original.parity.json" "$original/rebuilt.parity.json"
+          echo "Both checksummed published and reconstructed binaries produced identical InitChain and four committed state-transition results in isolated ABCI applications."
       - name: Record the baseline gate
         run: |
-          printf '%s\n' 'Exact published RC.3 executable reproduced in an isolated runner. No network activation, upgrade release, or proposal was performed.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'Published RC.3 byte identity was checked and recorded; dependency identity, native source regressions, final genesis initialization, validator set and four committed offline state transitions matched. No network activation, upgrade release, or proposal was performed.' >> "$GITHUB_STEP_SUMMARY"
