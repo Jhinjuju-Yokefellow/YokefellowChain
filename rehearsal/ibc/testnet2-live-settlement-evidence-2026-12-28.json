@@ -1,0 +1,37 @@
+{
+  "schema": "yokefellow-testnet2-ibc-settlement-evidence-v1",
+  "environment": "testnet only",
+  "provenance": "Operator-provided live command output, December 28, 2026; no independent direct RPC access from release workflow.",
+  "checked_at_utc": "2026-12-28T21:38:43Z",
+  "route": {
+    "source_chain": "injective-888",
+    "source_client": "07-tendermint-566",
+    "source_connection": "connection-469",
+    "source_port": "transfer",
+    "source_channel": "channel-77200",
+    "destination_chain": "yokefellow-testnet-2",
+    "destination_client": "07-tendermint-0",
+    "destination_connection": "connection-0",
+    "destination_port": "transfer",
+    "destination_channel": "channel-0",
+    "ordering": "UNORDERED",
+    "version": "ics20-1",
+    "source_denom": "erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d",
+    "decimals": 6,
+    "destination_trace": "transfer/channel-0/erc20:0x0C382e685bbeeFE5d3d9C29e29E341fEE8E84C5d",
+    "destination_denom": "ibc/2547906198C60129474CC58DEA82084E5B6D39E993D29E345D83925C2B988A7F"
+  },
+  "round_trip": {
+    "inbound_sequence": "1",
+    "inbound_amount_atoms": "1000000",
+    "inbound_acknowledgement": "{\"result\":\"AQ==\"}",
+    "outbound_sequence": "1",
+    "outbound_amount_atoms": "500000",
+    "outbound_send_height": "3409",
+    "observed_destination_voucher_supply_atoms": "500000",
+    "observed_injective_usdc_balance_after_return_atoms": "19500000",
+    "observed_pending_packets": 0,
+    "observed_pending_acknowledgements": 0,
+    "notes": "Hermes query packet pending reported empty unreceived packets and acknowledgements in both directions; live total supply query returned 500000 atoms."
+  }
+}
