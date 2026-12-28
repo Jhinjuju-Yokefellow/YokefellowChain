@@ -1,0 +1,80 @@
+name: Publish verified Testnet-2 settlement prerelease
+on:
+  push:
+    branches: [work/testnet2-native-usdc-settlement]
+    paths: ['.github/workflows/publish-testnet-settlement-v1.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERIFIED_HEAD: 51095c2bf5fad18a1aadb2dc995c466a66de3666
+      VERIFIED_RUN: 52382840907
+      VERIFIED_ARTIFACT: 18088055663
+      BINARY_SHA: 5ebf97ec2564ae703cafcda6d6188feb059c4bb7555142ecc11ce4c64c3ada8f
+      PRIOR_BINARY_SHA: 9dec9655be3ecb7c39c9ad261a38123b70d4ed093783d13bdadaad1d0ef5967e
+      TAG: v1.0.0-testnet.settlement.1
+      PACKAGE: yokefellow-testnet-settlement-v1-linux-amd64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require successful immutable verification and unchanged source
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$VERIFIED_HEAD" HEAD
+          git diff --exit-code "$VERIFIED_HEAD" HEAD -- chain/source scripts/mainnet_prepare.py scripts/mainnet_genesis.py scripts/network_profile.py scripts/native_yes_devnet.py scripts/maintenance_reference/upgrade_rehearsal.py deploy/node/node.py chain/mainnet .github/workflows/testnet-usdc-settlement-verify.yml
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" | jq -e --arg head "$VERIFIED_HEAD" '.head_sha == $head and .conclusion == "success"'
+          artifact="testnet-usdc-settlement-not-release-$VERIFIED_HEAD"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$VERIFIED_ARTIFACT" | jq -e --arg name "$artifact" --arg head "$VERIFIED_HEAD" --argjson run "$VERIFIED_RUN" '.name == $name and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $head'
+          mkdir "$RUNNER_TEMP/verified-evmd"
+          cd "$RUNNER_TEMP/verified-evmd"
+          gh run download "$VERIFIED_RUN" --repo "$GITHUB_REPOSITORY" --name "$artifact"
+          sha256sum -c SHA256SUMS
+          printf '%s  evmd\n' "$BINARY_SHA" | sha256sum -c -
+          grep -Fx "workflow_head=$VERIFIED_HEAD" provenance.txt
+          grep -Fx "workflow_run=$VERIFIED_RUN" provenance.txt
+          grep -Fx "prior_binary_sha=$PRIOR_BINARY_SHA" provenance.txt
+          grep -Fx "status=NOT_RELEASE" provenance.txt
+      - name: Package exact rehearsed executable and operator instructions
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/settlement-release"
+          mkdir -p "$dest/$PACKAGE"
+          install -m 0555 "$RUNNER_TEMP/verified-evmd/evmd" "$dest/$PACKAGE/evmd"
+          install -m 0444 "$RUNNER_TEMP/verified-evmd/go-version.txt" "$dest/$PACKAGE/go-version.txt"
+          install -m 0444 docs/testnet-settlement-v1-operators.md "$dest/$PACKAGE/README-UPGRADE.md"
+          cd "$dest"
+          jq -n --arg binary "$BINARY_SHA" --arg prior "$PRIOR_BINARY_SHA" --arg source "$VERIFIED_HEAD" --argjson run "$VERIFIED_RUN" '{
+            status:"TESTNET_UPGRADE_PRERELEASE_NOT_ACTIVATION_AUTHORITY",
+            chain_id:"yokefellow-testnet-2", evm_chain_id:9653002, architecture:"linux-amd64",
+            upgrade_name:"yokefellow-testnet-usdc-settlement-v1",
+            required_applied_upgrade:"yokefellow-validator-maintenance-v1",
+            genesis_sha256:"59704af44b8d33eb2ae6aeddde91282dc4ea78cc8f8e2be0ceb8ea5e507764fd",
+            prior_binary_sha256:$prior, binary_sha256:$binary,
+            source_commit:$source, build_workflow_run:$run, rehearsal_workflow_run:$run,
+            asset_registration:"SEPARATE_GOVERNANCE_REQUIRED"
+          }' > "$PACKAGE/manifest.json"
+          printf '%s  evmd\n' "$BINARY_SHA" > "$PACKAGE/evmd.sha256"
+          (cd "$PACKAGE"; sha256sum -c evmd.sha256)
+          tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+          sha256sum "$PACKAGE.tar.gz" > SHA256SUMS
+          tar -tzf "$PACKAGE.tar.gz"
+          cp "$PACKAGE/README-UPGRADE.md" README-UPGRADE.md
+      - name: Publish immutable prerelease (no schedule or activation)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/settlement-release"
+          sha256sum -c SHA256SUMS
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release exists; refusing to overwrite"
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$VERIFIED_HEAD" --prerelease --latest=false --title "Yokefellow Testnet-2 — Native USDC Settlement Upgrade v1" --notes-file README-UPGRADE.md "$PACKAGE.tar.gz" SHA256SUMS README-UPGRADE.md

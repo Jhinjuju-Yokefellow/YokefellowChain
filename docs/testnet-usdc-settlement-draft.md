@@ -1,4 +1,4 @@
-# Testnet-2 USDC settlement upgrade — DRAFT, NOT RELEASED
+# Testnet-2 USDC settlement upgrade — verified design
 
 Observed December 28, 2026: direct unordered ICS-20 transfer path between
 `yokefellow-testnet-2` and `injective-888` was established with Hermes 1.13.2.
@@ -21,7 +21,7 @@ and 19.5 USDC on the originating account. This is testnet only, no real funds.
 | Injective client | 07-tendermint-566 |
 | Yokefellow voucher | ibc/2547906198C60129474CC58DEA82084E5B6D39E993D29E345D83925C2B988A7F |
 
-**Draft upgrade name:** `yokefellow-testnet-usdc-settlement-v1`. The source overlay
+**Upgrade name:** `yokefellow-testnet-usdc-settlement-v1`. The source overlay
 is applied only when preparing the **testnet** source tree; the mainnet source
 and canonical mainnet USDC checks are unchanged. Existing maintenance proposal
 and released maintenance binary are unaffected. Do not install this source
@@ -56,5 +56,4 @@ as quote asset while the platform labels it explicitly as testnet USDC.
 - Run a durable relayer on trusted infrastructure, not an unattended public
   validator API; monitor both clients, gas and packet acknowledgements.
 
-The current artifact is uncompiled source and test fixtures, not approval of a
-binary or an operational upgrade schedule.
+Native and 14-validator sequential upgrade verification passed in [run 52382840907](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/52382840907). See [operator instructions](testnet-settlement-v1-operators.md) for the verified binary, staging and coordinated cutover. The live registration and native market test are still pending.
