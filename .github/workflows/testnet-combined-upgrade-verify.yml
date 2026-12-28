@@ -1,11 +1,8 @@
-name: Testnet-2 combined maintenance and settlement (offline)
+name: Testnet-2 combined maintenance and settlement (registration gate)
 on:
   push:
     branches: [work/testnet2-combined-upgrade]
     paths:
-      - 'chain/source/evmd/testnet_settlement*.go'
-      - 'scripts/mainnet_prepare.py'
-      - 'scripts/maintenance_reference/upgrade_rehearsal.py'
       - 'rehearsal/ibc/testnet_combined_test.go'
       - 'rehearsal/ibc/prepare_testnet_combined.py'
       - '.github/workflows/testnet-combined-upgrade-verify.yml'
@@ -17,55 +14,42 @@ concurrency:
   group: testnet-combined-upgrade-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  combined:
+  registration:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 25
     env:
-      UPSTREAM: b700a9e3c674efde774304da7528bc75c6652582
-      MAINTENANCE_HEAD: 7cbebb814e5d871d11c9b05c252dca66d0b89855
-      MAINTENANCE_REHEARSAL_HEAD: f905ad2eaabc0636d10960800f41c8a453124f05
-      MAINTENANCE_REHEARSAL_RUN: 52341230947
-      MAINTENANCE_BINARY_SHA: 9dec9655be3ecb7c39c9ad261a38123b70d4ed093783d13bdadaad1d0ef5967e
-      RC3_ARCHIVE_SHA: 02bceb5547ff07ea8822e300d8eac546e87c76e99e1682eded2f9cafa6e195ee
+      VERIFIED_HEAD: 2daa3acfa6ab80995c7d7dd2fd29ca1213b68eab
+      VERIFIED_RUN: 52386514863
+      VERIFIED_JOB: 162040006377
+      VERIFIED_ARTIFACT: 18087273840
+      BINARY_SHA: 4b8a6ec63051e7ef58c938c580ce3402da202efdedb4c35359d2821097607581
       RC3_BINARY_SHA: 5be95e41101ea9afba729f6d10fdf776a56aabecd7a5ce278f1f2d415c7fa4ad
-      FINAL_GENESIS_COMMIT: 241ff7c4266a61536fbb6051a2d5fcc1123aece3
-      FINAL_GENESIS_SHA: 59704af44b8d33eb2ae6aeddde91282dc4ea78cc8f8e2be0ceb8ea5e507764fd
+      UPSTREAM: b700a9e3c674efde774304da7528bc75c6652582
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Verify prior release, mainnet isolation and exact genesis
+      - name: Verify exact source, prior successful native and process steps, and archived executable
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git merge-base --is-ancestor "$MAINTENANCE_HEAD" HEAD
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MAINTENANCE_REHEARSAL_RUN" | jq -e --arg head "$MAINTENANCE_REHEARSAL_HEAD" '.head_sha == $head and .conclusion == "success"'
-          git diff --exit-code "$MAINTENANCE_HEAD" HEAD -- chain/source ':!chain/source/evmd/testnet_settlement.go' ':!chain/source/evmd/testnet_settlement_test.go' chain/mainnet scripts/mainnet_genesis.py scripts/network_profile.py scripts/native_yes_devnet.py deploy/node/node.py
-          python3 - <<'PY'
-          from pathlib import Path
-          import os, subprocess
-          old = subprocess.check_output(["git", "show", os.environ["MAINTENANCE_HEAD"] + ":scripts/mainnet_prepare.py"], text=True)
-          new = Path("scripts/mainnet_prepare.py").read_text()
-          begin = new.index("        # Testnet-only settlement activation.")
-          end = new.index('        replace_once(target/"evmd/founding_funding_init_test.go"', begin)
-          assert new[:begin] + new[end:] == old, "mainnet generator changed outside exact testnet overlay"
-          PY
-          git show "$FINAL_GENESIS_COMMIT:rehearsal/yokefellow-testnet-2/genesis.json" > "$RUNNER_TEMP/testnet2-public-genesis.json"
-          printf '%s  %s\n' "$FINAL_GENESIS_SHA" "$RUNNER_TEMP/testnet2-public-genesis.json" | sha256sum -c -
-          python3 -m unittest discover -s scripts/maintenance_reference -v
-          mkdir "$RUNNER_TEMP/rc3"
-          gh release download v1.0.0-testnet.rc.3 --repo "$GITHUB_REPOSITORY" --pattern yokefellow-testnet-candidate-linux-amd64.tar.gz --dir "$RUNNER_TEMP/rc3"
-          cd "$RUNNER_TEMP/rc3"
-          printf '%s  %s\n' "$RC3_ARCHIVE_SHA" yokefellow-testnet-candidate-linux-amd64.tar.gz | sha256sum -c -
-          tar -xOzf yokefellow-testnet-candidate-linux-amd64.tar.gz yokefellow-testnet-candidate-linux-amd64/evmd > evmd
-          printf '%s  evmd\n' "$RC3_BINARY_SHA" | sha256sum -c -
-          chmod 0555 evmd
-      - name: Fetch pinned upstream
+          git merge-base --is-ancestor "$VERIFIED_HEAD" HEAD
+          git diff --exit-code "$VERIFIED_HEAD" HEAD -- chain/source scripts/mainnet_prepare.py scripts/mainnet_genesis.py scripts/network_profile.py scripts/native_yes_devnet.py scripts/maintenance_reference deploy/node/node.py chain/mainnet chain/testnet
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" | jq -e --arg head "$VERIFIED_HEAD" '.head_sha == $head and .status == "completed"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$VERIFIED_JOB" | jq -e --argjson run "$VERIFIED_RUN" '.run_id == $run and any(.steps[]; .name == "Verify prior release, mainnet isolation and exact genesis" and .conclusion == "success") and any(.steps[]; .name == "Prepare and verify native testnet candidate" and .conclusion == "success") and any(.steps[]; .name == "Build single exact candidate" and .conclusion == "success") and any(.steps[]; .name == "Archive candidate before process test (not a release)" and .conclusion == "success") and any(.steps[]; .name == "Rehearse one combined upgrade with 14 disposable validators" and .conclusion == "success")'
+          artifact="testnet-combined-upgrade-not-release-$VERIFIED_HEAD"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$VERIFIED_ARTIFACT" | jq -e --arg name "$artifact" --arg head "$VERIFIED_HEAD" --argjson run "$VERIFIED_RUN" '.name == $name and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $head'
+          mkdir "$RUNNER_TEMP/verified-evmd"
+          cd "$RUNNER_TEMP/verified-evmd"
+          gh run download "$VERIFIED_RUN" --repo "$GITHUB_REPOSITORY" --name "$artifact"
+          sha256sum -c SHA256SUMS
+          printf '%s  evmd\n' "$BINARY_SHA" | sha256sum -c -
+          grep -Fx "workflow_head=$VERIFIED_HEAD" provenance.txt
+          grep -Fx "workflow_run=$VERIFIED_RUN" provenance.txt
+          grep -Fx "prior_binary_sha=$RC3_BINARY_SHA" provenance.txt
+      - name: Fetch pinned upstream for fixture only
         timeout-minutes: 7
         run: |
           set -euo pipefail
@@ -82,49 +66,19 @@ jobs:
           cache-dependency-path: |
             .sandbox/cosmos-evm/go.sum
             .sandbox/cosmos-evm/evmd/go.sum
-      - name: Prepare and verify native testnet candidate
-        timeout-minutes: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run only the remaining positive registration fixture
+        timeout-minutes: 18
         run: |
           set -euo pipefail
           command -v protoc || (sudo apt-get update && sudo apt-get install -y protobuf-compiler)
           python3 scripts/mainnet_prepare.py --network testnet
-          cd .sandbox/yokefellow-testnet/evmd
-          export YF_TEST_MAINTENANCE_GENESIS="$RUNNER_TEMP/testnet2-public-genesis.json"
-          go test . -run '^TestYokefellow(TestnetSettlement|IBCAsset|MaintenanceQuorumSnapshots|MaintenanceActualGenesis)' -count=1 -v
-          go test ./yespolicy ./exchange ./randomness
-      - name: Build single exact candidate
-        timeout-minutes: 12
-        run: |
-          set -euo pipefail
-          cd .sandbox/yokefellow-testnet
-          make build
-          test -x build/evmd
-          dest="$RUNNER_TEMP/combined-candidate"
-          mkdir "$dest"
-          install -m 0555 build/evmd "$dest/evmd"
-          cd "$dest"
-          sha256sum evmd | tee SHA256SUMS
-          go version -m evmd > go-version.txt
-          printf 'workflow_head=%s\nworkflow_run=%s\nprior_binary_sha=%s\nstatus=NOT_RELEASE\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$RC3_BINARY_SHA" > provenance.txt
-      - name: Archive candidate before process test (not a release)
-        uses: actions/upload-artifact@v4
-        with:
-          name: testnet-combined-upgrade-not-release-${{ github.sha }}
-          path: ${{ runner.temp }}/combined-candidate/*
-          if-no-files-found: error
-          retention-days: 3
-      - name: Rehearse one combined upgrade with 14 disposable validators
-        timeout-minutes: 18
-        run: |
-          set -euo pipefail
-          python3 -u scripts/maintenance_reference/upgrade_rehearsal.py "$RUNNER_TEMP/rc3/evmd" "$RUNNER_TEMP/combined-candidate/evmd" --combined
-      - name: Verify positive registration with disposable real ICS-20 packet proof
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
           python3 rehearsal/ibc/prepare_testnet_combined.py
+          gofmt -w .sandbox/yokefellow-testnet/testutil/ibc/testing_app.go .sandbox/yokefellow-testnet/evmd/tests/ibc/testnet_combined_test.go
           cd .sandbox/yokefellow-testnet/evmd
-          go test ./tests/ibc -run '^TestYokefellowCombinedSettlementIBC$' -count=1 -v
-      - name: Record validation boundary
+          go test -tags=test ./tests/ibc -run '^TestYokefellowCombinedSettlementIBC$' -count=1 -v -timeout 15m
+      - name: Record successful combined verification boundary
         run: |
-          printf '%s\n' 'PASS: one combined governance software upgrade from exact RC.3, 14 disposable validators, maintenance safety and recovery, previous ledger and YES supply, nonfatal missing-route registration fallback, and actual two-chain proof fixture registration of exact source and voucher. No public proposal, live changes or release.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'PASS: exact previously built and rehearsed binary retained; real proof fixture successfully registered exact testnet voucher through combined handler without monetary supply changes. Prior 14-validator upgrade and fallback tests verified separately. No live changes, schedule, or release publication.' >> "$GITHUB_STEP_SUMMARY"
