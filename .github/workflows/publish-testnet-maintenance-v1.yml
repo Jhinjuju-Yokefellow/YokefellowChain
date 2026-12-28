@@ -1,0 +1,83 @@
+name: Publish verified Testnet-2 maintenance prerelease
+on:
+  push:
+    branches: [work/validator-maintenance-recovery-20261226]
+    paths: ['.github/workflows/publish-testnet-maintenance-v1.yml']
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NATIVE_HEAD: 210bc1871349d8714749c4c2620e3a3c33eb1a9a
+      NATIVE_RUN: 52336481887
+      BUILD_HEAD: e1e32a17f5ff2b6492e9e081e8024684c4e68745
+      BUILD_RUN: 52339501282
+      BUILD_ARTIFACT: 18066574785
+      REHEARSAL_HEAD: f905ad2eaabc0636d10960800f41c8a453124f05
+      REHEARSAL_RUN: 52341230947
+      BINARY_SHA: 9dec9655be3ecb7c39c9ad261a38123b70d4ed093783d13bdadaad1d0ef5967e
+      TAG: v1.0.0-testnet.maintenance.1
+      PACKAGE: yokefellow-testnet-maintenance-v1-linux-amd64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify immutable gates and exact artifact lineage
+        run: |
+          set -euo pipefail
+          for sha in "$NATIVE_HEAD" "$BUILD_HEAD" "$REHEARSAL_HEAD"; do git merge-base --is-ancestor "$sha" HEAD; done
+          git diff --exit-code "$NATIVE_HEAD" HEAD -- chain/source scripts/mainnet_prepare.py scripts/mainnet_genesis.py scripts/network_profile.py scripts/native_yes_devnet.py deploy/node/node.py chain/mainnet
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$NATIVE_RUN" | jq -e --arg head "$NATIVE_HEAD" '.head_sha == $head and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REHEARSAL_RUN" | jq -e --arg head "$REHEARSAL_HEAD" '.head_sha == $head and .conclusion == "success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" | jq -e --arg head "$BUILD_HEAD" '.head_sha == $head and .status == "completed"'
+          artifact="maintenance-rehearsal-build-not-release-$BUILD_HEAD"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$BUILD_ARTIFACT" | jq -e --arg name "$artifact" --arg head "$BUILD_HEAD" --argjson run "$BUILD_RUN" '.name == $name and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $head'
+          mkdir "$RUNNER_TEMP/verified-evmd"
+          cd "$RUNNER_TEMP/verified-evmd"
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name "$artifact"
+          sha256sum -c SHA256SUMS
+          printf '%s  evmd\n' "$BINARY_SHA" | sha256sum -c -
+          grep -Fx "native_source=$NATIVE_HEAD" provenance.txt
+          grep -Fx "workflow_head=$BUILD_HEAD" provenance.txt
+          grep -Fx "workflow_run=$BUILD_RUN" provenance.txt
+      - name: Package only the verified executable and public documents
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/maintenance-release"
+          mkdir -p "$dest/$PACKAGE"
+          install -m 0555 "$RUNNER_TEMP/verified-evmd/evmd" "$dest/$PACKAGE/evmd"
+          install -m 0444 "$RUNNER_TEMP/verified-evmd/go-version.txt" "$dest/$PACKAGE/go-version.txt"
+          install -m 0444 docs/testnet-maintenance-v1-operators.md "$dest/$PACKAGE/README-UPGRADE.md"
+          cd "$dest"
+          jq -n --arg binary "$BINARY_SHA" --arg source "$NATIVE_HEAD" --arg build "$BUILD_RUN" --arg rehearsal "$REHEARSAL_RUN" --arg buildhead "$BUILD_HEAD" --arg rehearsalhead "$REHEARSAL_HEAD" '{
+            status:"TESTNET_UPGRADE_PRERELEASE_NOT_ACTIVATION_AUTHORITY",
+            chain_id:"yokefellow-testnet-2", evm_chain_id:9653002, architecture:"linux-amd64",
+            upgrade_name:"yokefellow-validator-maintenance-v1",
+            genesis_sha256:"59704af44b8d33eb2ae6aeddde91282dc4ea78cc8f8e2be0ceb8ea5e507764fd",
+            prior_binary_sha256:"5be95e41101ea9afba729f6d10fdf776a56aabecd7a5ce278f1f2d415c7fa4ad",
+            binary_sha256:$binary, source_commit:$source, build_commit:$buildhead, build_workflow_run:$build,
+            rehearsal_commit:$rehearsalhead, rehearsal_workflow_run:$rehearsal
+          }' > "$PACKAGE/manifest.json"
+          printf '%s  evmd\n' "$BINARY_SHA" > "$PACKAGE/evmd.sha256"
+          (cd "$PACKAGE"; sha256sum -c evmd.sha256)
+          tar -czf "$PACKAGE.tar.gz" "$PACKAGE"
+          sha256sum "$PACKAGE.tar.gz" > SHA256SUMS
+          tar -tzf "$PACKAGE.tar.gz"
+          cp "$PACKAGE/README-UPGRADE.md" README-UPGRADE.md
+      - name: Publish immutable prerelease; not a governance submission
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/maintenance-release"
+          sha256sum -c SHA256SUMS
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$REHEARSAL_HEAD" --prerelease --latest=false --title "Yokefellow Testnet-2 — Validator Maintenance Upgrade v1" --notes-file README-UPGRADE.md "$PACKAGE.tar.gz" SHA256SUMS README-UPGRADE.md
