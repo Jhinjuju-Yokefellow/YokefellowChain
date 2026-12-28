@@ -1,6 +1,6 @@
 # Validator maintenance and outage recovery — proposed native upgrade
 
-**Status: RC.3 baseline gate passed; native onboarding implementation draft under review; maintenance handler, native candidate build, multi-node upgrade and activation not yet complete.**
+**Status: RC.3 baseline gate passed; native testnet onboarding and maintenance handler drafts under review; native build, multi-node upgrade and activation not yet complete.**
 
 Baseline result: [run 52333692670](https://github.com/Jhinjuju-Yokefellow/YokefellowChain/actions/runs/52333692670) at source `b6f58661afcdc606f674f4574615906d0608707c`. The verified RC.3 and separately rebuilt executable differed byte-for-byte, but had matching native dependency lists, 18 initialized validators with 13,500,000 total voting power, identical InitChain response and validator-set digests, and identical response/app-state digests across four committed offline blocks, including one missed signature. Native regression checks passed in the originating build. This establishes equivalence within the tested fixture, not byte reproduction or a comprehensive proof of all behavior.
 
@@ -67,9 +67,7 @@ proposing any upgrade. No release workflow is triggered by this reference draft.
 
 ## Proposed consensus state and authorization
 
-Use typed, versioned native messages (`MsgReportValidatorOutage`,
-`MsgResumeValidator`) and read-only query/status APIs; exact names and proto
-service signatures are implementation proposals. Signer must be derived by the
+The Testnet-2 draft preserves the existing audited-design native authorization pattern: a single SDK-signed one-atomic-yoke self-transfer with the versioned memo `yokefellow:maintenance:v1:report:GENERATION` or `yokefellow:maintenance:v1:resume:GENERATION`, plus a committed read-only status API. Typed SDK messages remain a later interface refinement. The sender is derived from the native message and SDK ante authorization; the memo cannot name a different operator. Do not treat these draft commands as live or release-authorized. Signer must be derived by the
 SDK from the canonical operator account, matching the validator operator address;
 no service key can act as that operator. Define an outage generation, committed
 request height/time, removal-effective height, resume request and effective
@@ -168,8 +166,7 @@ if arbitrary additional operators fail after their latest observed vote.
 
 Source inspection of SDK v0.54.3 confirms that the application can wrap the
 existing staking and slashing AppModules, rather than fork the SDK dependency
-or overload fault jailing. This is a candidate implementation path, not a
-validated change:
+or overload fault jailing. This is the implemented draft path, pending compilation and native/multi-node verification:
 
 - Preserve the staking module's services, genesis, migrations and normal
   EndBlock logic. Place the maintenance exclusion and final safety recheck
@@ -315,3 +312,5 @@ Run the standalone acceptance reference from repository root:
 ```bash
 python3 -m unittest discover -s scripts/maintenance_reference -v
 ```
+
+The first native candidate compiles only after the successful baseline workflow. No release job is attached. Its keeper test uses the checksummed public 18-validator genesis in a discarded cache with synthetic votes, not live keys or nodes. The record cap (1,024 distinct consensus identities) and queue cap (100 per block) are testnet-only provisional bounds; they do not select mainnet parameters.

@@ -1,0 +1,78 @@
+name: Validator maintenance native candidate (offline)
+on:
+  push:
+    branches: [work/validator-maintenance-recovery-20261226]
+    paths:
+      - 'chain/source/evmd/validator_maintenance*.go'
+      - 'chain/source/evmd/independence*.go'
+      - 'chain/source/evmd/founding_settlement.go'
+      - 'scripts/mainnet_prepare.py'
+      - '.github/workflows/validator-maintenance-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: validator-maintenance-native
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASELINE_HEAD: b6f58661afcdc606f674f4574615906d0608707c
+      BASELINE_RUN: 52333692670
+      UPSTREAM: b700a9e3c674efde774304da7528bc75c6652582
+      FINAL_GENESIS_COMMIT: 241ff7c4266a61536fbb6051a2d5fcc1123aece3
+      FINAL_GENESIS_SHA256: 59704af44b8d33eb2ae6aeddde91282dc4ea78cc8f8e2be0ceb8ea5e507764fd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the successful immutable RC.3 baseline gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$BASELINE_HEAD" HEAD
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASELINE_RUN" | jq -e --arg expected "$BASELINE_HEAD" '.conclusion == "success" and .head_sha == $expected'
+          python3 -m unittest discover -s scripts/maintenance_reference -v
+      - name: Fetch only the pinned upstream commit (shallow)
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          mkdir -p .sandbox/cosmos-evm
+          git -C .sandbox/cosmos-evm init
+          git -C .sandbox/cosmos-evm remote add origin https://github.com/cosmos/evm.git
+          git -C .sandbox/cosmos-evm fetch --depth=1 --no-tags origin "$UPSTREAM"
+          git -C .sandbox/cosmos-evm checkout --detach FETCH_HEAD
+          test "$(git -C .sandbox/cosmos-evm rev-parse HEAD)" = "$UPSTREAM"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.10'
+          cache: true
+          cache-dependency-path: |
+            .sandbox/cosmos-evm/go.sum
+            .sandbox/cosmos-evm/evmd/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare the isolated candidate source
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          python3 scripts/mainnet_prepare.py --network testnet
+          git show "$FINAL_GENESIS_COMMIT:rehearsal/yokefellow-testnet-2/genesis.json" > "$RUNNER_TEMP/testnet2-public-genesis.json"
+          printf '%s  %s\n' "$FINAL_GENESIS_SHA256" "$RUNNER_TEMP/testnet2-public-genesis.json" | sha256sum -c -
+      - name: Compile and test actual native keeper integration
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          cd .sandbox/yokefellow-testnet/evmd
+          export YF_TEST_MAINTENANCE_GENESIS="$RUNNER_TEMP/testnet2-public-genesis.json"
+          go test . -run '^TestYokefellow(MaintenanceQuorumSnapshots|MaintenanceActualGenesis)$' -count=1 -v
+          go test ./yespolicy ./exchange ./randomness
+      - name: Record draft validation boundary
+        run: |
+          printf '%s\n' 'Offline native candidate checks passed. This does not establish multi-node upgrade safety, signed transaction or public release approval. No node, live signing key, release artifact, or upgrade proposal was created.' >> "$GITHUB_STEP_SUMMARY"

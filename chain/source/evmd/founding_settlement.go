@@ -392,6 +392,7 @@ func (app *EVMD) rewardSettlementPostHandler(ctx sdk.Context,tx sdk.Tx,simulate,
  memo,ok:=tx.(sdk.TxWithMemo)
  if ok&&strings.HasPrefix(memo.GetMemo(),restakeMemoPrefix){return app.setPersonalRestake(ctx,tx)}
  if ok&&strings.HasPrefix(memo.GetMemo(),buyoutMemoPrefix){return app.setVoluntaryBuyout(ctx,tx)}
+ if ok&&strings.HasPrefix(memo.GetMemo(),validatorMaintenancePrefix){return app.maintenanceCommand(ctx,tx)}
  if ok&&strings.HasPrefix(memo.GetMemo(),independencePrefix){return app.independenceCommand(ctx,tx)}
  if ok&&strings.HasPrefix(memo.GetMemo(),infrastructurePayoutPrefix){return app.infrastructurePayout(ctx,tx)}
  return app.yesIssuancePostHandler(ctx,tx,simulate,success)
